@@ -286,6 +286,8 @@ owns one status condition; a phase that fails or waits records why there, so
    `dotvirt.io/path` beside it scopes the project to a folder of that repo, for a
    repo that holds something else too. It only locates content: Argo and the forge
    grant by repo, so a repo is one project's, and two projects naming one are refused.
+   The console names why, or why a project's folders disagree, only to who may
+   list namespaces cluster-wide: the cause reads namespaces others may not see.
    Platform space (`openshift-*`, `kube-*`, the dotvirt, operator and ArgoCD
    namespaces) is never a destination, and a repo that does not resolve to one URL
    admits no source. The rules live in `pkg/tenancy`, shared with the app's plugin

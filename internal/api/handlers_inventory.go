@@ -59,7 +59,7 @@ func (s *Server) InventoryForIdentity(ctx context.Context, id auth.Identity) (mo
 	}
 	visible := v.names
 	all := s.state.Namespaces()
-	projects := s.resolver.Resolve(all, visible)
+	projects := s.explained(ctx, id, userCluster, s.resolver.Resolve(all, visible))
 	narrow := s.narrowRepos(ctx, v, projects)
 
 	// Live state + topology come from the SA-owned snapshot: the hot path reads
