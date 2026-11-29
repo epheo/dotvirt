@@ -373,6 +373,30 @@ for (const [scenario, whole] of [
 		await expect(manifest).toHaveValue(/name: allow-https/);
 		expect((await manifest.inputValue()).includes('web-canary')).toBe(whole);
 	});
+
+	// An object's history lists a merge that changed only another object of
+	// its file to a reader of the whole repo alone: anyone else would learn who
+	// changed what they may not read, and when.
+	test(`a ${whole ? 'reader of the whole repo' : 'caller who sees part of a project'} gets ${whole ? "every merge to an object's file" : 'only the merges that changed the object'}`, async ({
+		page,
+	}) => {
+		await setScenario(page, scenario);
+		await login(page);
+		const main = page.locator('main');
+
+		await page.goto('/networking/web-prod/web-net?tab=history');
+		await expect(main.getByText(`Showing ${whole ? 3 : 2} versions.`)).toBeVisible();
+		const neighbour = main.locator('li', {
+			hasText: whole ? 'Widen canary-net' : 'Change by carol',
+		});
+		await expect(neighbour).toHaveCount(whole ? 1 : 0);
+		if (whole) {
+			await neighbour.getByRole('button', { name: 'Diff', exact: true }).click();
+			await expect(
+				main.getByText("This change touched web-net's file, not web-net."),
+			).toBeVisible();
+		}
+	});
 }
 
 // A merge's title speaks for every file it changed, so an object's history

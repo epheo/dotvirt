@@ -645,7 +645,7 @@ func (d lockdownReader) ObjectSpec(_ project.ProjectInfo, _ string, _ []model.Ki
 	return model.ObjectSpec{Name: name, SourceFile: "cluster/lockdown.yaml"}, nil
 }
 
-func (d lockdownReader) ObjectHistory(_ project.ProjectInfo, _ []model.Kind, _, name string, _ int) ([]model.Commit, error) {
+func (d lockdownReader) ObjectHistory(_ project.ProjectInfo, _ []model.Kind, _, name string, _ int, _ bool) ([]model.Commit, error) {
 	if name != "lockdown" {
 		return nil, fmt.Errorf("%w: %s", model.ErrNotFound, name)
 	}
