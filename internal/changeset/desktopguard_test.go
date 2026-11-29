@@ -1,11 +1,15 @@
 package changeset
 
 import (
+	"encoding/json"
 	"errors"
+	"os"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/epheo/dotvirt/internal/auth"
+	"github.com/epheo/dotvirt/internal/draft"
 	"github.com/epheo/dotvirt/internal/model"
 	"github.com/epheo/dotvirt/internal/project"
 	"github.com/epheo/dotvirt/pkg/tenancy"
@@ -69,7 +73,7 @@ func TestDesktopEditsDeskuBeRefusesAreRefused(t *testing.T) {
 			"metadata.ownerReferences names VdiPool lab"},
 		{"restart", "desktop", "solo", soloManifest("  annotations:\n    vdi.desku.be/restart: r2\n", soloSpec), "metadata.annotations vdi.desku.be/restart asks DeskuBe for a restart"},
 		{"pool restart", "desktoppool", "lab", labManifest("  annotations:\n    vdi.desku.be/restart: r2\n", labSpec), "metadata.annotations vdi.desku.be/restart"},
-		{"no class nor image", "desktop", "solo", soloManifest(kept, "  owner: alice\n"), "spec needs a className or an image"},
+		{"no class nor image", "desktop", "solo", soloManifest(kept, "  owner: alice\n"), "spec.className or spec.image is required"},
 		{"idle timeout", "desktop", "solo", soloManifest(kept, soloSpec+"  idleTimeout: soon\n"), "spec.idleTimeout soon is not a duration"},
 		{"no class", "desktoppool", "lab", labManifest("", "  seats: 4\n"), "spec.className is required"},
 		{"no seat", "desktoppool", "lab", labManifest("", "  className: workstation\n  seats: 0\n"), "spec.seats is required, a whole number of at least 1"},
@@ -137,5 +141,65 @@ func TestRestoringADesktopStripsItsRestart(t *testing.T) {
 	}
 	if got, want := view.Items[0].YAML, soloManifest(kept, soloSpec); got != want {
 		t.Errorf("restored = %q, want %q: the version without its restart, every other byte kept", got, want)
+	}
+}
+
+// The create forms say what the guard refuses before they send: each case of
+// testdata/desktopspecs.json, rendered as its route renders it, is refused
+// naming the manifest path the case names, or passes. The forms' validation
+// (web/src/lib/desktopspec.test.ts) answers the same cases alike.
+func TestDesktopFormCasesAsTheGuardWeighsThem(t *testing.T) {
+	raw, err := os.ReadFile("testdata/desktopspecs.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	type formCase struct {
+		Case    string
+		Spec    json.RawMessage
+		Refuses string
+	}
+	var cases struct {
+		Durations            struct{ Read, Refused []string }
+		Pool, Desktop, Class []formCase
+	}
+	if err := json.Unmarshal(raw, &cases); err != nil {
+		t.Fatal(err)
+	}
+	for _, d := range cases.Durations.Read {
+		if _, err := time.ParseDuration(d); err != nil {
+			t.Errorf("Go does not read %q: %v", d, err)
+		}
+	}
+	for _, d := range cases.Durations.Refused {
+		if _, err := time.ParseDuration(d); err == nil {
+			t.Errorf("Go reads %q", d)
+		}
+	}
+	for form, list := range map[draft.Resource][]formCase{
+		draft.ResourceDesktopPool:  cases.Pool,
+		draft.ResourceDesktop:      cases.Desktop,
+		draft.ResourceDesktopClass: cases.Class,
+	} {
+		if len(list) < 3 {
+			t.Fatalf("%d cases for %s", len(list), form)
+		}
+		for _, c := range list {
+			e, err := renderers[form](c.Spec)
+			if err != nil {
+				t.Errorf("%s %q does not render: %v", form, c.Case, err)
+				continue
+			}
+			objs, err := argoObjects(e.SourceFile, []byte(e.Manifest))
+			if err != nil || len(objs) != 1 {
+				t.Fatalf("%s %q renders %v %+v", form, c.Case, err, objs)
+			}
+			err = desktopFields(objs[0], nil)
+			switch {
+			case c.Refuses == "" && err != nil:
+				t.Errorf("%s %q refused: %v", form, c.Case, err)
+			case c.Refuses != "" && (!errors.Is(err, model.ErrInvalid) || !strings.Contains(err.Error(), ": "+c.Refuses)):
+				t.Errorf("%s %q: %v, want refused naming %s", form, c.Case, err, c.Refuses)
+			}
+		}
 	}
 }

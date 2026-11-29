@@ -1,9 +1,14 @@
 <script lang="ts">
 	import type { Scope } from '#lib/lenses.js';
+	import { ACCESS_UNKNOWN } from '#lib/authoring.js';
 	import { joinClaims, poolState, unlistedLines } from '#lib/desktops.js';
 	import { plural } from '#lib/format.js';
+	import { DESKTOPS_HELD, desktopCreateGate } from '#lib/gates.js';
 	import { hrefForScope, trailForScope } from '#lib/nav.js';
+	import { CHECKING } from '#lib/state/caps.svelte.js';
 	import { desktops } from '#lib/state/desktops.svelte.js';
+	import { ui } from '#lib/state/ui.svelte.js';
+	import Button from '#lib/components/Button.svelte';
 	import Card from '#lib/components/Card.svelte';
 	import DesktopTable from './DesktopTable.svelte';
 	import DesktopsFrame from './DesktopsFrame.svelte';
@@ -54,13 +59,43 @@
 		return one ? [size, `in ${desktops.title(scope.project)}`].filter(Boolean).join(' ') : size;
 	});
 	const lines = $derived(data ? unlistedLines(data.unlisted, namespaces, !!one) : []);
+
+	// A new pool or desktop lands in the first namespace in scope that takes
+	// one. Where none does, the page says why and who can, once known.
+	const newPool = $derived(desktopCreateGate('desktoppool', namespaces));
+	const newDesktop = $derived(desktopCreateGate('desktop', namespaces));
+	const newWhy = $derived.by(() => {
+		if (newPool.ok || newDesktop.ok) return '';
+		const whys = [newPool.why, newDesktop.why];
+		if (whys.includes(DESKTOPS_HELD)) return `${DESKTOPS_HELD} Then add pools and desktops here.`;
+		if (whys.includes(ACCESS_UNKNOWN)) return ACCESS_UNKNOWN;
+		return newPool.why && newPool.why !== CHECKING
+			? `You may not create desktop pools or desktops in ${title}. A project admin can add them.`
+			: '';
+	});
+	const create = (make: 'pool' | 'desktop', namespace: string) =>
+		(ui.modal = { kind: 'newDesktop', make, namespace });
 </script>
+
+{#snippet acts()}
+	{#if newPool.ok}
+		<Button variant="outline" size="sm" onclick={() => create('pool', newPool.namespace)}>
+			New pool
+		</Button>
+	{/if}
+	{#if newDesktop.ok}
+		<Button variant="outline" size="sm" onclick={() => create('desktop', newDesktop.namespace)}>
+			New desktop
+		</Button>
+	{/if}
+{/snippet}
 
 <DesktopsFrame
 	trail={trailForScope(scope, 'Desktops', (p) => desktops.title(p), 'desktops')}
 	{title}
 	status={stuck ? { tone: 'danger', text: `${plural(stuck, 'pool')} without a class` } : undefined}
 	{context}
+	actions={newPool.ok || newDesktop.ok ? acts : undefined}
 >
 	{#snippet children(d)}
 		{#if !known}
@@ -81,6 +116,7 @@
 				</a>
 			</p>
 		{:else}
+			{#if newWhy}<p class="text-[13px] text-ink-muted">{newWhy}</p>{/if}
 			<UnlistedNote {lines} />
 			<MissingClasses {pools} />
 			{#if pools.length === 0 && loose.length === 0 && lines.length === 0}

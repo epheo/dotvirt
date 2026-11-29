@@ -37,24 +37,22 @@
 	// change (cluster.platform is the union of the platform-tier fields).
 	const platform = $derived(clusterGate.platform());
 	const canCreate = $derived(inventory.namespaces.length > 0 || platform.ok);
-	// The console makes no desktop yet: New there would open on another
-	// section's kind.
 	const inDesktops = $derived(sectionOf(page.url.pathname) === 'desktops');
 </script>
 
 <Button
 	onclick={() =>
 		(ui.modal = newFromHere(page.url.pathname + page.url.search, scopeNamespace, scopeNamespaces))}
-	disabled={!canCreate || inDesktops}
-	title={inDesktops
-		? "Desktops are not made here yet: declare pools and desktops in a project's repo"
-		: canCreate
-			? vmsOff()
+	disabled={!canCreate}
+	title={canCreate
+		? inDesktops
+			? 'Create a desktop pool, desktop or class'
+			: vmsOff()
 				? 'Create a network, rule or project'
 				: 'Create a VM, network, rule or project'
-			: inventory.accessUnknown || platform.why === ACCESS_UNKNOWN
-				? ACCESS_UNKNOWN
-				: 'No project you may change yet'}
+		: inventory.accessUnknown || platform.why === ACCESS_UNKNOWN
+			? ACCESS_UNKNOWN
+			: 'No project you may change yet'}
 >
 	<Plus size={14} /> New
 </Button>

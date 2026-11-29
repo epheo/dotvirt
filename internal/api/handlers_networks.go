@@ -32,7 +32,7 @@ type nsPeek struct {
 	Namespace string `json:"namespace"`
 }
 
-// stageCreate is every network-family create's tail, past its gates: stage
+// stageCreate is every create form's tail, past its gates: stage
 // the form, or render it for a dry run.
 func (s *Server) stageCreate(w http.ResponseWriter, r *http.Request, sc scope, resource draft.Resource, raw []byte) {
 	if isDryRun(r) {
@@ -47,7 +47,7 @@ func (s *Server) stageCreate(w http.ResponseWriter, r *http.Request, sc scope, r
 // platformCreate builds the handler for a cluster-scoped create form on kind:
 // always the platform tier, opened by the right to create or update the kind;
 // the coordinator checks the one the rendered form needs.
-func (s *Server) platformCreate(kind model.Kind, resource draft.Resource) http.HandlerFunc {
+func (s *Server) platformCreate(kind model.Kind, resource draft.Resource, checks ...func(context.Context, []byte) error) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		raw, ok := readRaw(w, r)
 		if !ok {
@@ -56,6 +56,12 @@ func (s *Server) platformCreate(kind model.Kind, resource draft.Resource) http.H
 		sc, ok := s.platformForm(w, r, kind)
 		if !ok {
 			return
+		}
+		for _, check := range checks {
+			if err := check(r.Context(), raw); err != nil {
+				fail(w, err)
+				return
+			}
 		}
 		s.stageCreate(w, r, sc, resource, raw)
 	}

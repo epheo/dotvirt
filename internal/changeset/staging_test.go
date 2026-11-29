@@ -132,15 +132,15 @@ func TestStageCreateCommitsPreviewedManifest(t *testing.T) {
 	}
 }
 
-// Every network-family resource in the kind table has a create form here and
-// nothing outside the family does: the route table, the object routes and
-// adoption all read the family from the table.
-func TestRenderersCoverTheNetworkFamily(t *testing.T) {
+// Every network-family resource in the kind table, and every adopted one
+// (DeskuBe's), has a create form here and nothing else does: the route table,
+// the object routes and adoption all read both from the table.
+func TestRenderersCoverTheFormResources(t *testing.T) {
 	seen := 0
 	for _, r := range model.Resources() {
 		_, ok := renderers[draft.Resource(r.Name)]
-		if ok != r.NetworkFamily {
-			t.Errorf("%s: renderer %v, network family %v", r.Name, ok, r.NetworkFamily)
+		if ok != (r.NetworkFamily || r.Adopted) {
+			t.Errorf("%s: renderer %v, network family %v, adopted %v", r.Name, ok, r.NetworkFamily, r.Adopted)
 		}
 		if ok {
 			seen++

@@ -4,7 +4,8 @@ import { clusterGate } from '#lib/gates.js';
 import { networksOff, vmsOff } from '#lib/state/modules.svelte.js';
 import type { AppModal } from '#lib/state/ui.svelte.js';
 
-export type SheetType = 'vm' | 'template' | 'image' | 'network' | 'rule' | 'outbound' | 'project';
+export type SheetType =
+	'vm' | 'template' | 'image' | 'network' | 'rule' | 'outbound' | 'desktop' | 'project';
 
 // The chips, in board order, with what each one stages.
 export const SHEET_TYPES: { id: SheetType; label: string; title: string }[] = [
@@ -14,6 +15,7 @@ export const SHEET_TYPES: { id: SheetType; label: string; title: string }[] = [
 	{ id: 'network', label: 'Network', title: 'New network' },
 	{ id: 'rule', label: 'Firewall rule', title: 'New firewall rule' },
 	{ id: 'outbound', label: 'Fixed outbound IP', title: 'New fixed outbound IP' },
+	{ id: 'desktop', label: 'Desktop', title: 'New desktop' },
 	{ id: 'project', label: 'Project', title: 'New project' },
 ];
 
@@ -29,6 +31,7 @@ export type CreateModal = Extract<
 			| 'adminFw'
 			| 'egressFw'
 			| 'clusterEdge'
+			| 'newDesktop'
 			| 'newProject';
 	}
 >;
@@ -42,6 +45,7 @@ const CREATE_KINDS = new Set<AppModal['kind']>([
 	'adminFw',
 	'egressFw',
 	'clusterEdge',
+	'newDesktop',
 	'newProject',
 ]);
 
@@ -63,6 +67,8 @@ export function typeOf(m: CreateModal): SheetType {
 			return 'rule';
 		case 'clusterEdge':
 			return 'outbound';
+		case 'newDesktop':
+			return 'desktop';
 		case 'newProject':
 			return 'project';
 	}
@@ -82,6 +88,13 @@ export function newFromHere(
 		vmsOff() && networksOff() ? rule : { kind: 'newNetwork', namespace: ns };
 	if (path.startsWith('/networking')) {
 		return /[?&]tab=(security|firewall)/.test(path) ? rule : network;
+	}
+	if (path.startsWith('/desktops')) {
+		return {
+			kind: 'newDesktop',
+			make: /[?&]tab=classes/.test(path) ? 'class' : 'pool',
+			namespace: ns,
+		};
 	}
 	if (vmsOff()) {
 		// New opens on what the section in view makes most.
@@ -121,15 +134,23 @@ export function stagePath<K extends CreateKind>(kind: K, body: CreateBodies[K]):
 			return `externalroutes/${name}.yaml`;
 		case 'project':
 			return `namespaces/${String(b.namespace || name)}.yaml`;
+		case 'desktopPool':
+			return `${ns}/desktop-pools/${name}.yaml`;
+		case 'desktop':
+			return `${ns}/desktops/${name}.yaml`;
+		case 'desktopClass':
+			return `desktop-classes/${name}.yaml`;
 		default:
 			return '';
 	}
 }
 
 // The sheet's link to the form inside it: the form registers its submit for
-// Ctrl+Enter, and pins the sheet while closing would lose work in flight.
+// Ctrl+Enter, and pins the sheet while closing would lose work in flight. A
+// form making one of several kinds names the one it makes in title.
 export class SheetCtl {
 	pinned = $state(false);
+	title = $state('');
 	submit: (() => void) | null = null;
 }
 

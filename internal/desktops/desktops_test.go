@@ -580,10 +580,10 @@ func TestAPoolsSpecIsRead(t *testing.T) {
 	}
 	lab, plain := got[0], got[1]
 	body, err := json.Marshal(struct {
-		Assignment   string `json:"assignment"`
-		Subjects     any    `json:"subjects"`
-		IdleTimeout  string `json:"idleTimeout"`
-		ReleaseAfter string `json:"releaseAfter"`
+		Assignment   model.DesktopAssignment `json:"assignment"`
+		Subjects     any                     `json:"subjects"`
+		IdleTimeout  string                  `json:"idleTimeout"`
+		ReleaseAfter string                  `json:"releaseAfter"`
 	}{lab.Assignment, lab.Subjects, lab.IdleTimeout, lab.ReleaseAfter})
 	if err != nil {
 		t.Fatal(err)
