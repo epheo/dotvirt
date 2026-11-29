@@ -57,8 +57,10 @@ import (
 // implementation needn't depend on this package.
 type Reader interface {
 	// Read-only git views: the coordinator owns branch names and source-file
-	// matching, so the transport never reads the repo tree itself.
-	Manifest(proj project.ProjectInfo, namespace, name string) (path string, content []byte, err error)
+	// matching, so the transport never reads the repo tree itself. whole, on
+	// Manifest and ObjectSpec, is readsWholeRepo's verdict: the file to that
+	// caller, else the object's own document of it.
+	Manifest(proj project.ProjectInfo, namespace, name string, whole bool) (path string, content []byte, err error)
 	History(proj project.ProjectInfo, limit int) ([]model.Commit, error)
 	NamespaceHistory(proj project.ProjectInfo, namespace string, limit int) ([]model.Commit, error)
 	// ObjectHistory lists the merged changes to one object's manifest; empty
@@ -91,7 +93,7 @@ type Reader interface {
 	// DeclaredKinds lists every kind proj's base branch declares, and where.
 	DeclaredKinds(proj project.ProjectInfo) ([]changeset.DeclaredKind, error)
 	// ObjectSpec reads a declared object back as the spec its create form accepts.
-	ObjectSpec(proj project.ProjectInfo, resource string, kinds []model.Kind, namespace, name string) (model.ObjectSpec, error)
+	ObjectSpec(proj project.ProjectInfo, resource string, kinds []model.Kind, namespace, name string, whole bool) (model.ObjectSpec, error)
 	DRSState(proj project.ProjectInfo) (model.DRSGitState, error)
 	VMDrift(proj project.ProjectInfo, namespace, name string) (model.DriftResult, error)
 }

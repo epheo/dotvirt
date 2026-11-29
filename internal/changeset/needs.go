@@ -101,7 +101,7 @@ func (c *Coordinator) DisableDRSNeeds(proj project.ProjectInfo) ([]Access, error
 // applying its declared object, a create the authorizer weighs as the update
 // of a running VM, or a delete and a create when its sync options replace it.
 func (c *Coordinator) ResyncNeeds(proj project.ProjectInfo, namespace, name string) ([]Access, error) {
-	path, content, err := c.Manifest(proj, namespace, name)
+	path, content, err := c.Manifest(proj, namespace, name, true)
 	if err != nil {
 		return nil, err
 	}

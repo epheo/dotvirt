@@ -329,15 +329,15 @@ func (s *Server) handleResync(w http.ResponseWriter, r *http.Request) {
 	respond(w, result, err)
 }
 
-// handleManifest returns the VM's manifest file as it exists on the base branch -
-// the "Download manifest" action. The git file IS the VM's full definition, so
-// this is dotvirt's VM-export path.
+// handleManifest returns the VM's declaration as it exists on the base branch -
+// the "Download manifest" action, dotvirt's VM-export path: its file to a
+// reader of the whole repo, its own document to anyone else.
 func (s *Server) handleManifest(w http.ResponseWriter, r *http.Request) {
 	sc, ns, name, ok := s.vmScope(w, r, dotvirtReads)
 	if !ok {
 		return
 	}
-	p, content, err := s.reader.Manifest(sc.proj, ns, name)
+	p, content, err := s.reader.Manifest(sc.proj, ns, name, s.readsWholeRepo(r.Context(), sc))
 	if err != nil {
 		fail(w, err)
 		return

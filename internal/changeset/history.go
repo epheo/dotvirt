@@ -399,6 +399,24 @@ func ownDocument(path string, content []byte, id GroupRef) (document, bool) {
 	return document{}, false
 }
 
+// ownDeclaration is ownDocument for (namespace, name) as the first of kinds
+// content declares it as.
+func ownDeclaration(path string, content []byte, kinds []model.Kind, namespace, name string) (document, bool) {
+	for _, k := range kinds {
+		if doc, ok := ownDocument(path, content, GroupRef{ObjectRef: refOf(k, namespace, name), Group: k.Group}); ok {
+			return doc, true
+		}
+	}
+	return document{}, false
+}
+
+// readApart refuses a reader of one object alone the object whose document
+// in path no separator sets apart from other text.
+func readApart(path, namespace, name string) error {
+	return fmt.Errorf("%w: %s holds %s in a document it shares with other text; reading it needs a read of the whole repo, or a separator in git",
+		model.ErrForbidden, path, qualified(namespace, name))
+}
+
 // newDocument is chunk of the file at path, declaring ref.
 func newDocument(path, chunk string, ref model.ObjectRef) document {
 	doc := document{ref: ref, raw: strings.TrimSpace(chunk) + "\n"}

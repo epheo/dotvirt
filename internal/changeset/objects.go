@@ -137,8 +137,10 @@ func (r *Reader) DeclaredKinds(proj project.ProjectInfo) ([]DeclaredKind, error)
 // create route accepts, so the same form can edit it. A manifest the form
 // cannot represent (hand-written settings) is refused, never approximated.
 // kinds are those of resource the reader may list where the object lives:
-// one of any other kind reads as undeclared.
-func (r *Reader) ObjectSpec(proj project.ProjectInfo, resource string, kinds []model.Kind, namespace, name string) (model.ObjectSpec, error) {
+// one of any other kind reads as undeclared. A reader of the whole repo
+// (whole) reads the file; anyone else the object's own document of it.
+// BaseBlob is the file's either way, as the edit replaces the file.
+func (r *Reader) ObjectSpec(proj project.ProjectInfo, resource string, kinds []model.Kind, namespace, name string, whole bool) (model.ObjectSpec, error) {
 	read, err := r.read(proj)
 	if err != nil {
 		return model.ObjectSpec{}, err
@@ -151,7 +153,15 @@ func (r *Reader) ObjectSpec(proj project.ProjectInfo, resource string, kinds []m
 	if err != nil {
 		return model.ObjectSpec{}, err
 	}
-	out := model.ObjectSpec{Resource: resource, Namespace: namespace, Name: name, SourceFile: path, Manifest: string(content), BaseBlob: git.BlobID(content)}
+	out := model.ObjectSpec{Resource: resource, Namespace: namespace, Name: name, SourceFile: path, BaseBlob: git.BlobID(content)}
+	if !whole {
+		doc, ok := ownDeclaration(path, content, kinds, namespace, name)
+		if !ok {
+			return model.ObjectSpec{}, readApart(path, namespace, name)
+		}
+		content = []byte(doc.raw)
+	}
+	out.Manifest = string(content)
 	spec, err := netgen.Decode(content)
 	if err != nil {
 		out.Reason = err.Error()

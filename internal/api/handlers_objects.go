@@ -98,13 +98,14 @@ func (s *Server) readKinds(r *http.Request, sc scope, resource, ns string) []mod
 	return kinds
 }
 
-// handleObjectSpec reads a declared object back as the spec its form edits.
+// handleObjectSpec reads a declared object back as the spec its form edits:
+// its file to a reader of the whole repo, its own document to anyone else.
 func (s *Server) handleObjectSpec(w http.ResponseWriter, r *http.Request) {
 	sc, resource, ns, name, ok := s.objectScope(w, r)
 	if !ok {
 		return
 	}
-	spec, err := s.reader.ObjectSpec(sc.proj, resource, s.readKinds(r, sc, resource, ns), ns, name)
+	spec, err := s.reader.ObjectSpec(sc.proj, resource, s.readKinds(r, sc, resource, ns), ns, name, s.readsWholeRepo(r.Context(), sc))
 	respond(w, spec, err)
 }
 
