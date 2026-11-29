@@ -184,7 +184,7 @@ func (c *Coordinator) entryAccess(read *git.Repo, idx declaredIndex, proj projec
 		if err != nil {
 			return nil, err
 		}
-		return fileAccess(c.kindRule(), proj, idx, fileChange{path: e.SourceFile, before: before, after: []byte(e.Manifest), declared: c.declaredBody(read, idx)}, expected(*e))
+		return fileAccess(c.kindRule(), proj, idx, fileChange{path: e.SourceFile, before: before, after: []byte(e.Manifest), declared: c.declaredBody(read, idx), live: c.desktops}, expected(*e))
 	case removal:
 		before, err := c.based(read, e)
 		if err != nil || before == nil {
@@ -334,6 +334,8 @@ type fileChange struct {
 	// declared is what base declares of an object in another file, nil when
 	// none does: a desktop's owner holds wherever git keeps it.
 	declared func(model.ObjectRef) map[string]any
+	// live is DeskuBe's pools and desktops as they run, nil for unknown.
+	live DesktopsLive
 }
 
 // fileAccess validates what ch leaves at its path and derives the accesses it
@@ -398,7 +400,7 @@ func fileAccess(rule KindRule, proj project.ProjectInfo, idx declaredIndex, ch f
 			return nil, err
 		}
 		held := prev.body
-		if !inFile && onBranch && o.kind == model.KindVdiInstance && ch.declared != nil {
+		if !inFile && onBranch && (o.kind == model.KindVdiInstance || o.kind == model.KindVdiPool) && ch.declared != nil {
 			held = ch.declared(o.ref)
 		}
 		if err := desktopFields(o, held); err != nil {
@@ -409,6 +411,7 @@ func fileAccess(rule KindRule, proj project.ProjectInfo, idx declaredIndex, ch f
 			return nil, err
 		}
 		need = append(need, a...)
+		need = append(need, desktopGrants(o, held, ch.live)...)
 		var had []string
 		if inFile {
 			had = cloneSources(prev)

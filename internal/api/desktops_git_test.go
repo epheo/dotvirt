@@ -211,9 +211,10 @@ func TestDesktopObjectRoutes(t *testing.T) {
 		map[string]string{"desktop-classes/workstation.yaml": classManifest("workstation", 2)},
 	)
 
-	// tenant may do anything to pools and desktops in team-a-dev; poolsOnly
-	// lists its pools alone; blind may author both and list neither.
-	const poolsOnly, blind = "pools-only", "blind"
+	// tenant may do anything to pools and desktops in team-a-dev, and no
+	// more; owner may do anything there, as a project admin with desktops on;
+	// poolsOnly lists its pools alone; blind may author both and list neither.
+	const poolsOnly, blind, owner = "pools-only", "blind", "owner"
 	fc := newFakeCluster(t)
 	fc.namespaces[0].Annotations["dotvirt.io/repo"] = repo
 	fc.readsVMs = func(token, ns string) bool { return token != adminToken && ns == "team-a-dev" }
@@ -223,6 +224,8 @@ func TestDesktopObjectRoutes(t *testing.T) {
 		}
 		desk := a.Group == desktops.Group && a.Namespace == "team-a-dev" && (a.Resource == "vdipools" || a.Resource == "vdiinstances")
 		switch token {
+		case owner:
+			return a.Namespace == "team-a-dev"
 		case tenantToken:
 			return desk
 		case poolsOnly:
@@ -350,7 +353,13 @@ func TestDesktopObjectRoutes(t *testing.T) {
 		!strings.Contains(v.Warning, "team-a-dev: desktop pools apply only where a platform admin has turned desktops on.") {
 		t.Errorf("design adopted = %+v", v)
 	}
-	if v := adopt(tenantToken, desk("carol"), http.StatusOK); !staged(v, "desktop", "carol") || !strings.Contains(v.Warning, "desktops apply only where") {
+	// carol's owner is a grant git never held: DeskuBe asks its writer for
+	// what its manager then grants her, the right to bind among them.
+	rec = do(s, tenantToken, http.MethodPost, desk("carol")+"/adopt", "")
+	if rec.Code != http.StatusForbidden || !strings.Contains(rec.Body.String(), "you may not create rolebindings in team-a-dev") {
+		t.Errorf("carol adopted by a caller who may not bind = %d %q", rec.Code, rec.Body.String())
+	}
+	if v := adopt(owner, desk("carol"), http.StatusOK); !staged(v, "desktop", "carol") || !strings.Contains(v.Warning, "desktops are not on there") {
 		t.Errorf("carol adopted = %+v", v)
 	}
 	if v := adopt(adminToken, class("cad"), http.StatusOK); !staged(v, "desktopclass", "cad") {
@@ -440,6 +449,78 @@ func TestDesktopCapsFollowTheTenantKindRule(t *testing.T) {
 			if cl.DesktopClass.Create != c.classes || cl.DesktopClass.Update != c.classes || cl.DesktopClass.Delete {
 				t.Errorf("class caps %+v, want %v", cl.DesktopClass, c.classes)
 			}
+		})
+	}
+}
+
+// A desktop's first owner and a pool's changed subjects are grants DeskuBe's
+// admission asks their writer for: Argo CD would apply them as the project's
+// sync account, which holds every such right, so each write path asks the
+// caller instead and names what it lacks.
+func TestDesktopGrantsAskTheCallerWhatDeskuBeAsks(t *testing.T) {
+	withSubjects := strings.Replace(poolManifest("lab", 2), "  seats: 2\n", "  seats: 2\n  subjects:\n  - kind: Group\n    name: engineers\n", 1)
+	owned := strings.Replace(instanceManifest("fresh"), "owner: alice", "owner: bob", 1)
+	unowned := strings.Replace(instanceManifest("fresh"), "  owner: alice\n", "", 1)
+	repo, c, _ := seedCommits(t, map[string]string{"team-a-dev/side.yaml": "x: 1\n"},
+		map[string]string{"team-a-dev/desktop-pools/lab.yaml": withSubjects, "team-a-dev/desktops/fresh.yaml": owned},
+		map[string]string{"team-a-dev/desktop-pools/lab.yaml": poolManifest("lab", 2), "team-a-dev/desktops/fresh.yaml": unowned},
+	)
+	// tenant may do anything to pools and desktops in team-a-dev and bind
+	// nothing; owner may do anything there.
+	const owner = "owner"
+	fc := newFakeCluster(t)
+	fc.namespaces[0].Annotations["dotvirt.io/repo"] = repo
+	fc.readsVMs = func(token, ns string) bool { return ns == "team-a-dev" }
+	fc.ssar = func(token string, a *authzv1.ResourceAttributes) bool {
+		return a.Namespace == "team-a-dev" && (token == owner ||
+			token == tenantToken && a.Group == desktops.Group && (a.Resource == "vdipools" || a.Resource == "vdiinstances"))
+	}
+	fc.dryRuns = fc.ssar
+	fc.serveKinds(model.KindVdiPool, model.KindVdiInstance)
+	vdi := "/apis/vdi.desku.be/v1alpha1/namespaces/team-a-dev/"
+	running := func(kind, name string, spec map[string]any) map[string]any {
+		return map[string]any{"apiVersion": "vdi.desku.be/v1alpha1", "kind": kind, "metadata": map[string]any{"name": name, "namespace": "team-a-dev"}, "spec": spec}
+	}
+	// What runs holds both grants already: DeskuBe would weigh no write of
+	// them against what runs, and git's version is what a re-create grants.
+	fc.on(http.MethodGet, vdi+"vdiinstances", unstructuredList("vdi.desku.be/v1alpha1", "VdiInstance",
+		running("VdiInstance", "fresh", map[string]any{"className": "workstation", "owner": "bob"})))
+	fc.on(http.MethodGet, vdi+"vdipools", unstructuredList("vdi.desku.be/v1alpha1", "VdiPool",
+		running("VdiPool", "lab", map[string]any{"className": "workstation", "seats": int64(2), "subjects": []any{map[string]any{"kind": "Group", "name": "engineers"}}})))
+
+	store, err := draft.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	repos := git.NewRepoSet(t.Context(), "", "", nil, false, nil, time.Hour)
+	kinds := tenancy.Policy{Allowed: []tenancy.GroupKind{{Group: desktops.Group, Kind: "VdiPool"}, {Group: desktops.Group, Kind: "VdiInstance"}}}
+	co := changeset.New(store, repos, nil, nil, nil, nil, "main", "dotvirt/proposed").WithTenantKinds(kinds)
+	s := fc.server(co, Config{BaseBranch: "main", TenantKinds: kinds})
+	co.UseAuthorizer(s)
+
+	put := func(yaml string) string {
+		raw, _ := json.Marshal(model.UpdateManifestRequest{YAML: yaml})
+		return string(raw)
+	}
+	restore := `{"hash":"` + c[0] + `"}`
+	for _, w := range []struct {
+		name, method, path, body, lacks string
+	}{
+		{"a first owner, edited", http.MethodPut, "/api/objects/desktop/team-a-dev/fresh", put(owned),
+			"you may not create rolebindings in team-a-dev, or get secrets fresh-sunshine-admin in team-a-dev, or create vdipairings in team-a-dev"},
+		{"a first owner, restored", http.MethodPost, "/api/objects/desktop/team-a-dev/fresh/restore", restore, "you may not create rolebindings in team-a-dev"},
+		{"a first owner, adopted", http.MethodPost, "/api/objects/desktop/team-a-dev/fresh/adopt", "", "you may not create rolebindings in team-a-dev"},
+		{"subjects, edited", http.MethodPut, "/api/objects/desktoppool/team-a-dev/lab", put(withSubjects),
+			"you may not create rolebindings in team-a-dev, or create vdiclaims in team-a-dev"},
+		{"subjects, restored", http.MethodPost, "/api/objects/desktoppool/team-a-dev/lab/restore", restore, "you may not create rolebindings in team-a-dev"},
+		{"subjects, adopted", http.MethodPost, "/api/objects/desktoppool/team-a-dev/lab/adopt", "", "you may not create rolebindings in team-a-dev"},
+	} {
+		t.Run(w.name, func(t *testing.T) {
+			rec := do(s, tenantToken, w.method, w.path, w.body)
+			if rec.Code != http.StatusForbidden || !strings.Contains(rec.Body.String(), w.lacks) {
+				t.Errorf("a caller who may not bind: %d %q, want 403 naming %q", rec.Code, rec.Body.String(), w.lacks)
+			}
+			wantStatus(t, do(s, owner, w.method, w.path, w.body), http.StatusOK)
 		})
 	}
 }

@@ -129,6 +129,7 @@ A class's file goes to who may create classes; its apply error too, the other cl
 Adopting one asks create or update on its kind, and a repo that may declare it; until then a caller who could is told what holds it back.
 No route deletes one, and no one adopts a pool's desktop.
 Staging one refuses, by field, what DeskuBe would refuse at sync: an owner git holds changed or removed, a pool's labels or owner reference, a restart request, and DeskuBe's rules on the spec; restoring a version drops a restart it carried.
+A desktop's owner, and a pool's subjects, that git or the cluster does not hold yet ask their writer for what DeskuBe asks of whoever grants them: the project's account, which applies them, holds it all.
 
 ## What the platform sync account may bind
 

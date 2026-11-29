@@ -426,6 +426,27 @@ func (s *Snapshot) Instance(namespace, name string) (model.Desktop, bool) {
 	return d, ok
 }
 
+// LiveOwner is the owner of desktop namespace/name as it runs, "" for none
+// or no such desktop; known is false while the desktops may be behind.
+func (s *Snapshot) LiveOwner(namespace, name string) (owner string, known bool) {
+	if !s.Fresh(GVRInstance) {
+		return "", false
+	}
+	d, _ := s.Instance(namespace, name)
+	return d.Owner, true
+}
+
+// LiveSubjects are the subjects of pool namespace/name as it runs, none for
+// no such pool; known is false while the pools may be behind.
+func (s *Snapshot) LiveSubjects(namespace, name string) (subjects []model.DesktopSubject, known bool) {
+	if !s.Fresh(GVRPool) {
+		return nil, false
+	}
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.pools.Rows[namespace+"/"+name].Subjects, true
+}
+
 // HasPod reports whether a desktop's phase shows its pod: Ready, or Starting
 // on a node. Any other has no session a restart would end: a Stopping or
 // Stopped one stays stopped, a Provisioning one has no pod yet, a Failed one
