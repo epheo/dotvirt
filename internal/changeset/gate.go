@@ -76,6 +76,15 @@ type Authorizer interface {
 	// Tellable is those of refs id may be told of by name: what its RBAC
 	// would show it in Kubernetes. A failed review tells none.
 	Tellable(id auth.Identity, refs []model.ObjectRef) []model.ObjectRef
+	// ReadsRepo reports whether id reads all of proj's repo, as the read
+	// routes weigh it; anyone else reads an object's own document of a
+	// file. A failed review reads as no.
+	ReadsRepo(id auth.Identity, proj project.ProjectInfo) bool
+}
+
+// readsRepo is the authorizer's ReadsRepo, no without one.
+func (c *Coordinator) readsRepo(id auth.Identity, proj project.ProjectInfo) bool {
+	return c.authz != nil && c.authz.ReadsRepo(id, proj)
 }
 
 // UseAuthorizer attaches the caller's RBAC to every stage, propose, restore
@@ -283,9 +292,9 @@ func (m *movedPin) Unwrap() []error { return []error{model.ErrConflict, &m.BaseM
 // disks from its templates included. What the edit writes is checked where it
 // is applied: staging's dry run and the commit (keepsDeclared).
 func fieldEditAccess(path string, content []byte, namespace, name string) ([]Access, error) {
-	objs, err := argoObjects(path, content)
+	objs, err := standing(path, content)
 	if err != nil {
-		return nil, fmt.Errorf("%w: %s as it stands %v; change it in git", model.ErrConflict, path, err)
+		return nil, err
 	}
 	for _, o := range objs {
 		if o.kind == model.KindVM && o.ref.Namespace == namespace && o.ref.Name == name {
@@ -301,9 +310,9 @@ func fieldEditAccess(path string, content []byte, namespace, name string) ([]Acc
 // decoding; this is Argo's, so a value breaking into another document adds no
 // object no gate weighed.
 func keepsDeclared(rule KindRule, proj project.ProjectInfo, path string, content, out []byte) error {
-	before, err := argoObjects(path, content)
+	before, err := standing(path, content)
 	if err != nil {
-		return fmt.Errorf("%w: %s as it stands %v; change it in git", model.ErrConflict, path, err)
+		return err
 	}
 	after, err := argoObjects(path, out)
 	if err == nil && len(after) == len(before) {
@@ -316,7 +325,42 @@ func keepsDeclared(rule KindRule, proj project.ProjectInfo, path string, content
 	if err != nil || len(after) != len(before) {
 		return fmt.Errorf("%w: the settings edit would change what %s declares", model.ErrInvalid, path)
 	}
-	return requirePlacement(rule, proj, path, out)
+	if err := requirePlacement(rule, proj, path, out); err != nil {
+		return &WholeFileError{Path: path, Err: err}
+	}
+	return nil
+}
+
+// standing is content, the file at path as base holds it, read as Argo reads
+// it.
+func standing(path string, content []byte) ([]object, error) {
+	objs, err := argoObjects(path, content)
+	if err != nil {
+		return nil, &WholeFileError{Path: path, Err: fmt.Errorf("%w: %s as it stands %v; change it in git", model.ErrConflict, path, err)}
+	}
+	return objs, nil
+}
+
+// WholeFileError is a refusal read off the whole of the file at Path, which
+// may declare objects beside the one asked about (a settings edit is made in
+// such a file): Err may quote any document of it or name any object it
+// declares, so a caller who may not read all of the file hears Withheld.
+type WholeFileError struct {
+	Path string
+	Err  error
+}
+
+func (e *WholeFileError) Error() string { return e.Err.Error() }
+
+func (e *WholeFileError) Unwrap() error { return e.Err }
+
+// Withheld is e without its cause, of the same kind.
+func (e *WholeFileError) Withheld() error {
+	kind := model.ErrConflict
+	if errors.Is(e.Err, model.ErrInvalid) {
+		kind = model.ErrInvalid
+	}
+	return fmt.Errorf("%w: the console cannot act on %s as it stands; someone who can read the whole repo can see why and change it in git", kind, e.Path)
 }
 
 const (
@@ -357,8 +401,8 @@ func fileAccess(rule KindRule, proj project.ProjectInfo, idx declaredIndex, ch f
 	var before, after []object
 	if ch.before != nil {
 		var err error
-		if before, err = argoObjects(ch.path, ch.before); err != nil {
-			return nil, fmt.Errorf("%w: %s as it stands %v; change it in git", model.ErrConflict, ch.path, err)
+		if before, err = standing(ch.path, ch.before); err != nil {
+			return nil, err
 		}
 	}
 	if !ch.remove {

@@ -187,8 +187,10 @@ type Draft interface {
 	ResyncNeeds(proj project.ProjectInfo, namespace, name string) ([]changeset.Access, error)
 	Revert(id auth.Identity, proj project.ProjectInfo, hash string, ack model.PruneSet) (model.ProposeResult, error)
 	RevertPrune(id auth.Identity, proj project.ProjectInfo, hash string) (model.PruneSet, error)
-	// RestoreVersion stages one VM's manifest as a past commit held it: the
-	// object-level undo, through the caller's draft like any edit.
+	// RestoreVersion stages one object's manifest as a past commit held it:
+	// the object-level undo, through the caller's draft like any edit. A
+	// caller who does not read the whole repo (changeset.Authorizer's
+	// ReadsRepo) restores the object's own document alone.
 	RestoreVersion(id auth.Identity, proj project.ProjectInfo, resource, namespace, name, hash string) (model.DraftView, error)
 }
 

@@ -397,6 +397,47 @@ for (const [scenario, whole] of [
 			).toBeVisible();
 		}
 	});
+
+	// A staged edit or restore of an object reviews, to a reader of it alone,
+	// its own document on either side: never the text beside it in its file,
+	// as it is now or as the restored version held it.
+	test(`a ${whole ? 'reader of the whole repo' : 'caller who sees part of a project'} reviews ${whole ? "an object's file" : "an object's own document"} in a staged edit and restore`, async ({
+		page,
+	}) => {
+		await setScenario(page, scenario);
+		await login(page);
+		const main = page.locator('main');
+		const manifestDiff = async () => {
+			await page.goto('/changes/team-web');
+			await main.getByText('Manifest diff').click();
+		};
+
+		await page.goto('/networking?tab=firewall');
+		const rule = main.locator('li', { hasText: 'allow-https' }).first();
+		await rule.getByRole('button', { name: 'Edit', exact: true }).click();
+		const dialog = page.getByRole('dialog');
+		const manifest = dialog.getByLabel('Manifest');
+		await expect(manifest).toHaveValue(/port: 443/);
+		// Only a reader of the file sees, and so edits, the text beside the rule.
+		const read = await manifest.inputValue();
+		await manifest.fill(
+			read.replace('port: 443', 'port: 444').replace('8443 rule', '8443 rule, reviewed'),
+		);
+		await dialog.getByRole('button', { name: 'Stage edit' }).click();
+		await expect(dialog).toHaveCount(0);
+		await manifestDiff();
+		await expect(main.getByText(/^\+\s+- port: 444$/)).toBeVisible();
+		await expect(main.getByText(/web-canary/)).toHaveCount(whole ? 2 : 0);
+
+		await page.goto('/networking?tab=firewall');
+		await rule.getByRole('button', { name: 'History', exact: true }).click();
+		await rule.getByRole('button', { name: 'Restore this version' }).last().click();
+		await expect(page.getByText(/Restore of allow-https to c39c39c3 staged/)).toBeVisible();
+		await manifestDiff();
+		await expect(main.getByText('version c39c39c3')).toBeVisible();
+		await expect(main.getByText(/^\+\s+- port: 8443$/)).toBeVisible();
+		await expect(main.getByText(/web-canary/)).toHaveCount(whole ? 2 : 0);
+	});
 }
 
 // A merge's title speaks for every file it changed, so an object's history

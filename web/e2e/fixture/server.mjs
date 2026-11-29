@@ -223,6 +223,9 @@ function readsWholeRepo(s, ns) {
 
 // Files declaring an object beside others: each read of one of them answers
 // a reader of the whole repo with the file, anyone else with its own document.
+// was is the file as networkCommits' oldest held it.
+const allowHTTPS = (port) =>
+	`apiVersion: networking.k8s.io/v1\nkind: NetworkPolicy\nmetadata:\n  name: allow-https\n  namespace: web-prod\nspec:\n  podSelector: {}\n  ingress:\n  - ports:\n    - port: ${port}\n`;
 const OWN_DOCUMENTS = {
 	'vms/web-prod/web-2': {
 		file: 'vms/web-2.yaml',
@@ -236,8 +239,9 @@ const OWN_DOCUMENTS = {
 	},
 	'objects/networkpolicy/web-prod/allow-https': {
 		file: 'policies/allow-https.yaml',
-		own: 'apiVersion: networking.k8s.io/v1\nkind: NetworkPolicy\nmetadata:\n  name: allow-https\n  namespace: web-prod\nspec:\n  podSelector: {}\n  ingress:\n  - ports:\n    - port: 443\n',
+		own: allowHTTPS(443),
 		rest: '# web-canary keeps its own 8443 rule\n',
+		was: { own: allowHTTPS(8443), rest: '# web-canary opened 8443 here first\n' },
 	},
 };
 
@@ -249,6 +253,15 @@ function ownDocument(s, key, ns) {
 	if (!d) return null;
 	const whole = d.rest && readsWholeRepo(s, ns);
 	return { file: d.file, content: whole ? `${d.rest}---\n${d.own}` : d.own };
+}
+
+// A whole-file edit or a restore of one of OWN_DOCUMENTS, staged as the draft
+// shows it: the file on either side to a reader of the whole repo, the
+// object's own document alone to anyone else.
+function stageOwnDocument(res, s, resource, ns, name, item) {
+	const doc = ownDocument(s, `objects/${resource}/${ns}/${name}`, ns);
+	if (!doc) return sendText(res, 404, `not found: ${ns}/${name} not on main`);
+	return stage(res, ns, name, { kind: 'edit', resource, baseYAML: doc.content, ...item });
 }
 
 // A history narrower than its repo (an object's, a namespace's), as the server
@@ -863,6 +876,26 @@ async function handleAPI(req, res, url) {
 			manifest: doc.content,
 			baseBlob: 'f00d',
 			...(DESKTOP_RESOURCES.has(resource) ? {} : { reason: 'the form holds one port per rule' }),
+		});
+	}
+	if (m && req.method === 'PUT') {
+		const [, resource, ns, name] = m;
+		const body = await readBody(req);
+		return stageOwnDocument(res, s, resource, ns, name, {
+			changes: [{ field: 'Edit project rule', action: 'change', to: `${ns}/${name}` }],
+			yaml: body?.yaml ?? '',
+		});
+	}
+	m = path.match(/^\/api\/objects\/([^/]+)\/([^/]+)\/([^/]+)\/restore$/);
+	if (m && req.method === 'POST') {
+		const [, resource, ns, name] = m;
+		const body = await readBody(req);
+		const was = OWN_DOCUMENTS[`objects/${resource}/${ns}/${name}`]?.was;
+		if (!was || !body?.hash?.startsWith('c39c39c39c'))
+			return sendText(res, 404, 'not found: commit');
+		return stageOwnDocument(res, s, resource, ns, name, {
+			changes: [{ field: 'Restore', action: 'change', to: `version ${body.hash.slice(0, 8)}` }],
+			yaml: readsWholeRepo(s, ns) ? `${was.rest}---\n${was.own}` : was.own,
 		});
 	}
 	// One running object adopted: a create of its manifest, into the platform

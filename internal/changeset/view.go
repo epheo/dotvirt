@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"sync"
 
 	"github.com/epheo/dotvirt/internal/auth"
 	"github.com/epheo/dotvirt/internal/draft"
@@ -92,6 +93,7 @@ func (c *Coordinator) render(id auth.Identity, proj project.ProjectInfo, entries
 	if err != nil {
 		return model.DraftView{}, err
 	}
+	whole := sync.OnceValue(func() bool { return c.readsRepo(id, proj) })
 	for _, e := range entries {
 		item := model.DraftItem{Kind: string(e.Kind), Resource: string(e.Resource), Namespace: e.Namespace, Name: e.Name}
 		switch e.Kind {
@@ -105,10 +107,11 @@ func (c *Coordinator) render(id auth.Identity, proj project.ProjectInfo, entries
 				} else {
 					item.Changes = []model.Change{{Field: e.Resource.EditLabel(), Action: "change", To: objectLabel(e)}}
 				}
-				item.YAML = e.Manifest
-				if current, ok, err := read.LookupOnBranch(c.baseBranch, e.SourceFile); err == nil && ok {
-					item.BaseYAML = editBase(e, current)
+				var current []byte
+				if b, ok, err := read.LookupOnBranch(c.baseBranch, e.SourceFile); err == nil && ok {
+					current = b
 				}
+				item.YAML, item.BaseYAML = editSides(e, current, whole)
 				break
 			}
 			current, _, err := findVM(read, c.baseBranch, e.Namespace, e.Name)
@@ -142,17 +145,37 @@ func (c *Coordinator) render(id auth.Identity, proj project.ProjectInfo, entries
 	return view, nil
 }
 
-// editBase is the base a whole-file edit's diff shows: current while it is
-// the version staging weighed and pinned e to; once base moved, e's
-// object's own document of it, since the file may declare others by now.
-func editBase(e draft.Entry, current []byte) string {
-	if e.BaseBlob == git.BlobID(current) {
-		return string(current)
+// editSides is what a whole-file edit's diff shows: e's manifest over base's
+// file (current, nil when absent) while it is the version staging weighed and
+// pinned e to; once base moved, over e's object's own document of it, since
+// the file may declare others by now. A caller who does not read the whole
+// repo (whole, asked only then) sees the own document of either side that
+// holds more: a restore keeps the file's text beside it, and base holds it.
+func editSides(e draft.Entry, current []byte, whole func() bool) (yaml, base string) {
+	if (beside(e, []byte(e.Manifest)) || beside(e, current)) && !whole() {
+		return ownText(e, []byte(e.Manifest)), ownText(e, current)
 	}
-	if doc, ok := ownDeclaration(e.SourceFile, current, kindsOf(e.Resource), e.Namespace, e.Name); ok {
-		return doc.raw
+	switch {
+	case current == nil:
+	case e.BaseBlob == git.BlobID(current):
+		base = string(current)
+	default:
+		base = ownText(e, current)
 	}
-	return ""
+	return e.Manifest, base
+}
+
+// ownText is e's object's own document of content, "" when content sets none
+// apart.
+func ownText(e draft.Entry, content []byte) string {
+	doc, _ := ownDeclaration(e.SourceFile, content, kindsOf(e.Resource), e.Namespace, e.Name)
+	return doc.raw
+}
+
+// beside reports whether content holds anything but e's object's own
+// document.
+func beside(e draft.Entry, content []byte) bool {
+	return content != nil && strings.TrimSpace(string(content))+"\n" != ownText(e, content)
 }
 
 // fieldChanges lists what field edit e changes on current, declared in

@@ -589,6 +589,22 @@ func (s *Server) Tellable(id auth.Identity, refs []model.ObjectRef) []model.Obje
 	return out
 }
 
+// ReadsRepo implements changeset.Authorizer: readsWholeRepo's verdict on
+// proj, the caller's view of the project, under id's own token, off the
+// cached reviews.
+func (s *Server) ReadsRepo(id auth.Identity, proj project.ProjectInfo) bool {
+	if s.clusterF == nil {
+		return false
+	}
+	c, err := s.clusterF.For(id.Token)
+	if err != nil {
+		return false
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), authorizeTimeout)
+	defer cancel()
+	return s.readsWholeRepo(ctx, scope{id: id, cluster: c, proj: proj})
+}
+
 // weighAll weighs every access of need, each distinct one once, at most
 // authConcurrency at once: the ones denied, or the first weighing that
 // failed. A create the change pairs with a delete is a replace and stays a

@@ -185,7 +185,9 @@ func (r *Reader) ObjectSpec(proj project.ProjectInfo, resource string, kinds []m
 // exactly the object it replaces: a renamed or extra object is a different
 // change. req.BaseBlob, when set, is the version the editor loaded
 // (ObjectSpec), of the file or of the object's own document in it: one that
-// is no longer base's is refused, since the edit was made on it.
+// is no longer base's is refused, since the edit was made on it. A caller who
+// does not read the whole repo replaces the object's own document alone, in
+// place: the text beside it, which they never read, stays as it is.
 func (c *Coordinator) StageUpdateManifest(id auth.Identity, proj project.ProjectInfo, resource, namespace, name string, req model.UpdateManifestRequest) (model.DraftView, error) {
 	yaml := req.YAML
 	read, err := c.read(proj)
@@ -208,7 +210,16 @@ func (c *Coordinator) StageUpdateManifest(id auth.Identity, proj project.Project
 	if err := loadedCurrent(req.BaseBlob, loaded, namespace+"/"+name, c.baseBranch); err != nil {
 		return model.DraftView{}, err
 	}
-	if manifest.SameDocument(current, []byte(yaml)) {
+	file, was := yaml, current
+	if !c.readsRepo(id, proj) {
+		own, ok := ownDeclaration(path, current, kinds, namespace, name)
+		if !ok {
+			return model.DraftView{}, readApart(path, namespace, name)
+		}
+		in, _ := withOwnDocument(path, current, kinds, namespace, name, yaml)
+		file, was = string(in), []byte(own.raw)
+	}
+	if manifest.SameDocument(was, []byte(yaml)) {
 		return model.DraftView{}, fmt.Errorf("%w: %s/%s already matches git", model.ErrInvalid, namespace, name)
 	}
 	return c.stage(id, proj, draft.Entry{
@@ -217,7 +228,7 @@ func (c *Coordinator) StageUpdateManifest(id auth.Identity, proj project.Project
 		Namespace:  namespace,
 		Name:       name,
 		SourceFile: path,
-		Manifest:   yaml,
+		Manifest:   file,
 		BaseBlob:   git.BlobID(current),
 	})
 }
