@@ -2,6 +2,8 @@ package cluster
 
 import (
 	"context"
+	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -12,6 +14,7 @@ import (
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	dynamicfake "k8s.io/client-go/dynamic/fake"
 	clienttesting "k8s.io/client-go/testing"
+	"sigs.k8s.io/yaml"
 
 	"github.com/epheo/dotvirt/pkg/tenancy"
 )
@@ -85,6 +88,7 @@ func TestAdoptPathMatchesGeneratorLayout(t *testing.T) {
 		{"networking.k8s.io/v1", "NetworkPolicy", "team-a/networkpolicies/web.yaml"},
 		{"k8s.ovn.org/v1", "EgressFirewall", "team-a/egressfirewalls/default.yaml"},
 		{"vdi.desku.be/v1alpha1", "VdiPool", "team-a/desktop-pools/web.yaml"},
+		{"vdi.desku.be/v1alpha1", "VdiInstance", "team-a/desktops/web.yaml"},
 	} {
 		if got := adoptPath(liveObj(tc.apiVersion, tc.kind, "team-a", "web", nil)); got != tc.want {
 			t.Errorf("%s: got %s, want %s", tc.kind, got, tc.want)
@@ -199,22 +203,58 @@ func TestAdoptManifestStripsRevisionName(t *testing.T) {
 	}
 }
 
-// A pool comes under git, its desktops never: a capture never lists them, as
-// each carries its pending pairing PIN.
-func TestAdoptableDesktopPools(t *testing.T) {
+// A pool and a desktop made one by one come under git; a pool's own desktop
+// never, held by its owner reference or by a label a pool reads alone.
+func TestAdoptableDesktops(t *testing.T) {
+	const v = "vdi.desku.be/v1alpha1"
+	pooled := func(name string, meta map[string]any) *unstructured.Unstructured {
+		return liveObj(v, "VdiInstance", "team-a", name, meta)
+	}
 	dc := dynamicfake.NewSimpleDynamicClientWithCustomListKinds(runtime.NewScheme(), adoptableListKinds(),
-		liveObj("vdi.desku.be/v1alpha1", "VdiPool", "team-a", "design", nil),
+		liveObj(v, "VdiPool", "team-a", "design", nil),
+		liveObj(v, "VdiInstance", "team-a", "alice-desk", nil),
+		pooled("design-bob", map[string]any{"ownerReferences": []any{map[string]any{"apiVersion": v, "kind": "VdiPool", "name": "design"}}}),
+		pooled("design-carol", map[string]any{"labels": map[string]any{"vdi.desku.be/pool": "design"}}),
+		pooled("design-dave", map[string]any{"labels": map[string]any{"vdi.desku.be/claim": "dave"}}),
+		pooled("design-erin", map[string]any{"labels": map[string]any{"vdi.desku.be/claim-uid": "uid-erin"}}),
 	)
-	dc.PrependReactor("list", "vdiinstances", func(clienttesting.Action) (bool, runtime.Object, error) {
-		t.Error("the capture listed desktops")
-		return true, nil, nil
-	})
 	got, _, err := NewClient(nil, nil, dc).AdoptableObjects(context.Background(), []string{"team-a"}, nil)
 	if err != nil {
 		t.Fatalf("AdoptableObjects: %v", err)
 	}
-	if len(got) != 1 || got[0].Path != "team-a/desktop-pools/design.yaml" {
-		t.Fatalf("want the pool alone, got %v", got)
+	var paths []string
+	for _, o := range got {
+		paths = append(paths, o.Path)
+	}
+	slices.Sort(paths)
+	if want := []string{"team-a/desktop-pools/design.yaml", "team-a/desktops/alice-desk.yaml"}; !slices.Equal(paths, want) {
+		t.Errorf("captured %v, want %v", paths, want)
+	}
+}
+
+// A desktop enters git with its owner, which is set once, and without the
+// restart it last asked for, a live request.
+func TestAdoptManifestOfADesktop(t *testing.T) {
+	d := liveObj("vdi.desku.be/v1alpha1", "VdiInstance", "team-a", "alice-desk", map[string]any{
+		"annotations": map[string]any{"vdi.desku.be/restart": "2026-11-28T10:00:00Z", "team": "design"},
+		"uid":         "uid-1",
+	})
+	d.Object["spec"] = map[string]any{"className": "workstation", "owner": "alice"}
+	d.Object["status"] = map[string]any{"phase": "Ready", "restart": "2026-11-28T10:00:00Z"}
+	out, err := adoptManifest(d)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got map[string]any
+	if err := yaml.Unmarshal(out, &got); err != nil {
+		t.Fatal(err)
+	}
+	meta := got["metadata"].(map[string]any)
+	if ann := meta["annotations"]; !reflect.DeepEqual(ann, map[string]any{"team": "design"}) || meta["uid"] != nil || got["status"] != nil {
+		t.Errorf("metadata %v, status %v: want the restart, uid and status gone", meta, got["status"])
+	}
+	if spec := got["spec"].(map[string]any); spec["owner"] != "alice" || spec["className"] != "workstation" {
+		t.Errorf("spec %v, want its owner and class kept", spec)
 	}
 }
 

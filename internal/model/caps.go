@@ -213,7 +213,7 @@ type ProjectCaps struct {
 	// them. Set with PublishingOn or an allowed stage.
 	PublishingReach []string `json:"publishingReach,omitempty"`
 	// Desktops are the project's namespaces where the caller may stage
-	// turning desktops on: DeskuBe's pool writes and claim verbs there, to the
+	// turning desktops on: DeskuBe's pool and desktop writes there, to the
 	// namespace's admins and its repo, or what that grant lacks. Empty where
 	// the cluster serves no DeskuBe.
 	Desktops []string `json:"desktops,omitempty"`

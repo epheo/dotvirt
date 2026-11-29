@@ -724,6 +724,12 @@ as its tier's ServiceAccount:
 Both are names only: Argo impersonates by username and RBAC binds by name, so the
 platform repo's grants are all they are.
 
+Impersonation covers what Argo writes, not what its UI shows: the controller reads
+every kind a repo declares with its own account, so whoever Argo's own RBAC lets
+read an Application sees its live objects. The operator never reads or writes
+`argocd-rbac-cm`; keep Argo's Application read no wider than `view` in the
+project's namespaces.
+
 dotvirt stages the grants with every project, adoption and namespace it creates. A
 namespace joining a project is granted admin to the people the project's other
 `admin` grants name, never to its account alone, and never to someone holding a

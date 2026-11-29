@@ -193,9 +193,9 @@ rules:
   - apiGroups: ["portail.epheo.eu"]
     resources: ["gatewayparameters"]
     verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
-  # The kinds of desktop, from the platform repo. Never a project's pools: tenant repos
-  # declare those only once sync impersonation is in effect, and apply them as their
-  # projects' own accounts (dotvirt-tenant-desktops).
+  # The kinds of desktop, from the platform repo. Never a project's pools or desktops:
+  # tenant repos declare those only once sync impersonation is in effect, and apply them
+  # as their projects' own accounts (dotvirt-tenant-desktops).
   - apiGroups: ["vdi.desku.be"]
     resources: ["vdiclasses"]
     verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
@@ -255,10 +255,11 @@ rules:
   - apiGroups: ["portail.epheo.eu"]
     resources: ["gatewayparameters"]
     verbs: ["get", "list", "watch"]
-  # Never vdiinstances: Argo shows a pool's desktops as its children, each with its
-  # pending pairing PIN, to whoever may read the Application.
+  # Argo shows a pool's desktops as its children to whoever may read the Application: a
+  # desktop carries no pairing PIN, which its VdiPairing holds, and view reads desktops.
+  # Never vdipairings.
   - apiGroups: ["vdi.desku.be"]
-    resources: ["vdiclasses", "vdipools"]
+    resources: ["vdiclasses", "vdipools", "vdiinstances"]
     verbs: ["get", "list", "watch"]
 ---
 # The authoring SIGNAL the UI's SSAR-gate reads (create cudn/nncp/namespaces), and list,
@@ -378,14 +379,18 @@ rules:
     resources: ["certificates"]
     verbs: ["get", "list", "watch"]
 ---
-# DeskuBe's pool writes and claim verbs in a namespace with desktops on: the rules of
-# DeskuBe's vdipool editor and vdiclaim user roles, whose names carry a prefix each
-# DeskuBe install chooses (internal/install/testdata holds the copies they match). Its
-# admission asks whoever sets a pool's subjects for use on the pool and every claim verb.
-# Delete on pools lets its holders start, stop and release anyone's desktop of them.
-# Never `*` nor seat, nor desktops: each carries its pending pairing PIN. The platform
-# repo binds it per namespace to the subjects of that namespace's admin grant, its
-# project's Argo sync account among them (<ns>-desktops). The operator never binds it.
+# DeskuBe's pool and desktop writes in a namespace with desktops on: the rules of
+# DeskuBe's vdipool editor, vdiinstance editor and vdiclaim user roles, whose names carry
+# a prefix each DeskuBe install chooses, and create on vdipairings (internal/install/testdata
+# holds the copies they match). Its admission asks these of whoever sets a pool's subjects
+# or a desktop's owner; the admin grant beside it carries the rest it asks (rolebindings,
+# the desktop's admin Secret). A pairing request is made in its holder's own name only.
+# Delete on pools lets its holders start, stop and release anyone's desktop of them; the
+# desktop writes, restart or delete any desktop there. Never `*` nor seat, which alone
+# writes what makes a desktop a pool's, nor a read of vdipairings: a pending one carries
+# its PIN. The platform repo binds it per namespace to the subjects of that namespace's
+# admin grant, its project's Argo sync account among them (<ns>-desktops). The operator
+# never binds it.
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole
 metadata:
@@ -401,8 +406,17 @@ rules:
     resources: ["vdipools/status"]
     verbs: ["get"]
   - apiGroups: ["vdi.desku.be"]
+    resources: ["vdiinstances"]
+    verbs: ["create", "delete", "get", "list", "patch", "update", "watch"]
+  - apiGroups: ["vdi.desku.be"]
+    resources: ["vdiinstances/status"]
+    verbs: ["get"]
+  - apiGroups: ["vdi.desku.be"]
     resources: ["vdiclaims"]
     verbs: ["create", "delete", "get", "list", "patch", "update", "watch"]
+  - apiGroups: ["vdi.desku.be"]
+    resources: ["vdipairings"]
+    verbs: ["create"]
 ---
 # What the platform tier's Argo sync account needs beyond dotvirt-argocd-apply once
 # Argo syncs the platform repo as it: the Namespaces that repo declares, and `bind` on

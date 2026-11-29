@@ -33,15 +33,18 @@
 	</div>
 	<div class="flex flex-col gap-1.5">
 		<Consequence tone="info">
-			{project}'s admins and its repo may declare desktop pools in
+			{project}'s admins and its repo may declare desktop pools and desktops in
 			<span class="font-mono">{namespace}</span>.
 		</Consequence>
 		<Consequence tone="info">
 			Its admins may start, stop and release anyone's desktop of those pools with oc. The console
 			does so once it reads desktops, which comes with DeskuBe's VdiPairing.
 		</Consequence>
+		<Consequence tone="info">
+			Its admins may restart or delete any desktop there with oc, a pool's included.
+		</Consequence>
 		<Consequence>
-			Its repo applies pools only once Argo CD syncs it as the project's own account.
+			Its repo applies pools and desktops only once Argo CD syncs it as the project's own account.
 		</Consequence>
 		<Consequence>Nothing changes until the platform pull request merges.</Consequence>
 	</div>

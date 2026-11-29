@@ -50,8 +50,9 @@ const TenantRoutesRole = "dotvirt-tenant-routes"
 // (GatewayViewBinding), or by a provider's onboarding to its own groups.
 const TenantGatewayViewRole = "dotvirt-tenant-gateway-view"
 
-// TenantDesktopsRole is DeskuBe's pool writes and claim verbs in a namespace
-// with desktops on, which DeskuBe asks of whoever sets a pool's subjects.
+// TenantDesktopsRole is DeskuBe's pool and desktop writes, claim verbs and
+// pairing requests in a namespace with desktops on, which DeskuBe asks of
+// whoever sets a pool's subjects or a desktop's owner.
 // Bound there to the subjects of the namespace's admin grant, its project's
 // sync account among them (DesktopsBinding). dotvirt ships it so no binding
 // names the prefix a DeskuBe install gives its own roles.

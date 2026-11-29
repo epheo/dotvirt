@@ -300,7 +300,7 @@ func (r *DotvirtReconciler) tenantKinds(ctx context.Context, dv *dotvirtv1alpha1
 func impersonatedWaits(dv *dotvirtv1alpha1.Dotvirt, rc *reconcileCtx) string {
 	switch {
 	case !rc.desktopsServed:
-		return "the cluster serves DeskuBe"
+		return "the cluster serves DeskuBe with its VdiPairing, which keeps pending pairing PINs off desktops"
 	case !rc.argoGuarded:
 		return "the operator guard's " + adminobjects.GuardArgoName + " policy is installed, which keeps Argo CD's controllers from writing them: " + guardNextAction
 	case !seenInEffect(dv, "Enabled", "Degraded", "NotEnforced"):

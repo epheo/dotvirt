@@ -13,6 +13,7 @@ import (
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"sigs.k8s.io/yaml"
 
+	"github.com/epheo/dotvirt/internal/desktops"
 	"github.com/epheo/dotvirt/internal/model"
 	"github.com/epheo/dotvirt/internal/netgen"
 )
@@ -106,7 +107,9 @@ func (c *Client) LiveNamespace(ctx context.Context, name string) (*netgen.LiveNa
 // residue; skipping on it would strand the object.
 //
 // Skips ownerReferences: derived objects (dataVolumeTemplates DVs, UDN-rendered
-// NADs) must not be declared beside their owner.
+// NADs) must not be declared beside their owner. So a pool's desktop, and one
+// carrying a pool's labels past its pool (desktops.PoolHeld): DeskuBe makes
+// them, and refuses those labels to any other writer.
 //
 // Forbidden kinds are named in unreadable, never an error: capture runs under the
 // caller's token and standard admin roles miss some kinds; failing hard would put
@@ -154,7 +157,8 @@ func (c *Client) capture(ctx context.Context, kinds []schema.GroupVersionResourc
 		}
 		for i := range list.Items {
 			obj := &list.Items[i]
-			if claimedByForeignApp(obj, foreignApps) || len(obj.GetOwnerReferences()) > 0 {
+			if claimedByForeignApp(obj, foreignApps) || len(obj.GetOwnerReferences()) > 0 ||
+				gvr == desktops.GVRInstance && desktops.PoolHeld(obj) {
 				continue
 			}
 			// A terminating object still LISTs while a finalizer runs. adoptManifest

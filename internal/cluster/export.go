@@ -6,6 +6,7 @@ import (
 
 	kubevirtcorev1 "kubevirt.io/api/core/v1"
 
+	"github.com/epheo/dotvirt/internal/desktops"
 	"github.com/epheo/dotvirt/internal/model"
 )
 
@@ -20,6 +21,9 @@ var annotationsToStrip = []string{
 	"argocd.argoproj.io/tracking-id",
 	"restore.kubevirt.io/lastRestoreUID",    // restore/clone bookkeeping; churns on every restore
 	"nmstate.io/webhook-mutating-timestamp", // stamped by nmstate's webhook on every NNCP update
+	// A live request: put back from git over a newer one, it restarts the
+	// desktop again.
+	desktops.RestartAnnotation,
 }
 
 // ExportManifest serializes a live VM into a clean, deterministic YAML manifest:

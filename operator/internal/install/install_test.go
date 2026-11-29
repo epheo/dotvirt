@@ -609,11 +609,15 @@ func TestTenantAppProjectsAdmitNoNAD(t *testing.T) {
 	}
 }
 
-// A project's repo declares its desktop pools while Argo impersonates, never
-// a desktop or a claim, even named allowed; the platform repo the classes.
+// A project's repo declares its desktop pools and desktops while Argo
+// impersonates, never a claim, even named allowed; the platform repo the
+// classes.
 func TestAppProjectsAdmitDesktops(t *testing.T) {
 	dv := testDotvirt()
 	dv.Spec.ArgoCD.TenantKindsAllowed = []dotvirtv1alpha1.GroupKind{{Group: "vdi.desku.be", Kind: "VdiClaim"}}
+	// A provider naming them admits them no sooner than the operator does.
+	named := testDotvirt()
+	named.Spec.ArgoCD.TenantKindsAllowed = []dotvirtv1alpha1.GroupKind{{Group: "vdi.desku.be", Kind: "VdiPool"}, {Group: "vdi.desku.be", Kind: "VdiInstance"}}
 	admits := func(ap *unstructured.Unstructured, list, kind string) bool {
 		kinds, _, _ := unstructured.NestedSlice(ap.Object, "spec", list)
 		return slices.ContainsFunc(kinds, func(k any) bool {
@@ -621,27 +625,37 @@ func TestAppProjectsAdmitDesktops(t *testing.T) {
 			return m["group"] == "vdi.desku.be" && m["kind"] == kind
 		})
 	}
-	tenant := TenantAppProject(dv, "argocd", "dotvirt-p-a", "a", []string{"a"}, nil, TenantAllowed(dv, true, true))
-	if !admits(tenant, "namespaceResourceWhitelist", "VdiPool") {
-		t.Error("impersonating: a tenant AppProject refuses pools")
-	}
-	for _, kind := range []string{"VdiInstance", "VdiClaim", "VdiPairing", "VdiClass"} {
-		if admits(tenant, "namespaceResourceWhitelist", kind) {
-			t.Errorf("a tenant AppProject admits %s", kind)
+	for name, allowed := range map[string][]tenancy.GroupKind{
+		"impersonating":                   TenantAllowed(dv, true, true),
+		"impersonating, named a provider": TenantAllowed(named, true, true),
+	} {
+		tenant := TenantAppProject(dv, "argocd", "dotvirt-p-a", "a", []string{"a"}, nil, allowed)
+		for _, kind := range []string{"VdiPool", "VdiInstance"} {
+			if !admits(tenant, "namespaceResourceWhitelist", kind) {
+				t.Errorf("%s: a tenant AppProject refuses %s", name, kind)
+			}
+		}
+		for _, kind := range []string{"VdiClaim", "VdiPairing", "VdiClass"} {
+			if admits(tenant, "namespaceResourceWhitelist", kind) {
+				t.Errorf("%s: a tenant AppProject admits %s", name, kind)
+			}
 		}
 	}
 	// Not in effect, whatever the reason: the shared controller would apply
-	// the pool, with rights over it no project holds.
+	// them, with rights over them no project holds.
 	off := false
 	asked := testDotvirt()
 	asked.Spec.ArgoCD.SyncImpersonation.Enabled = &off
 	for name, allowed := range map[string][]tenancy.GroupKind{
-		"not impersonating yet":             TenantAllowed(dv, false, true),
-		"asked off":                         TenantAllowed(asked, true, true),
-		"impersonating, pools not admitted": TenantAllowed(dv, true, false),
+		"not impersonating yet":                         TenantAllowed(dv, false, true),
+		"asked off":                                     TenantAllowed(asked, true, true),
+		"impersonating, desktops not admitted":          TenantAllowed(dv, true, false),
+		"impersonating, not admitted, named a provider": TenantAllowed(named, true, false),
 	} {
-		if admits(TenantAppProject(dv, "argocd", "dotvirt-p-a", "a", []string{"a"}, nil, allowed), "namespaceResourceWhitelist", "VdiPool") {
-			t.Errorf("%s: a tenant AppProject admits pools", name)
+		for _, kind := range []string{"VdiPool", "VdiInstance"} {
+			if admits(TenantAppProject(dv, "argocd", "dotvirt-p-a", "a", []string{"a"}, nil, allowed), "namespaceResourceWhitelist", kind) {
+				t.Errorf("%s: a tenant AppProject admits %s", name, kind)
+			}
 		}
 	}
 	if admits(TenantsAppProject(dv, "argocd", "https://forge/dotvirt/platform.git", "ns"), "namespaceResourceWhitelist", "VdiPool") {
@@ -798,7 +812,7 @@ func TestDeploymentCarriesTheTenantKinds(t *testing.T) {
 	if v, _ := env(TenantAllowed(dv, true, false)); v != "apps/Deployment,/Service" {
 		t.Errorf("allowed: %q", v)
 	}
-	if v, _ := env(TenantAllowed(dv, true, true)); v != "apps/Deployment,/Service,vdi.desku.be/VdiPool" {
+	if v, _ := env(TenantAllowed(dv, true, true)); v != "apps/Deployment,/Service,vdi.desku.be/VdiPool,vdi.desku.be/VdiInstance" {
 		t.Errorf("allowed: %q", v)
 	}
 }

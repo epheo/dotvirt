@@ -29,6 +29,24 @@ rules:
 - apiGroups:
   - vdi.desku.be
   resources:
+  - vdiinstances
+  verbs:
+  - create
+  - delete
+  - get
+  - list
+  - patch
+  - update
+  - watch
+- apiGroups:
+  - vdi.desku.be
+  resources:
+  - vdiinstances/status
+  verbs:
+  - get
+- apiGroups:
+  - vdi.desku.be
+  resources:
   - vdiclaims
   verbs:
   - create
@@ -38,3 +56,9 @@ rules:
   - patch
   - update
   - watch
+- apiGroups:
+  - vdi.desku.be
+  resources:
+  - vdipairings
+  verbs:
+  - create

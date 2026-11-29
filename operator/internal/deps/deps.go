@@ -45,8 +45,11 @@ type Result struct {
 	// or failing discovery: OpenShift's own OAuth server runs, which MicroShift
 	// and an OpenShift signing in through an external OIDC issuer lack.
 	OpenShiftOAuth bool
-	// Desktops says the cluster serves DeskuBe's pools: tenant repos may then
-	// declare them, once Argo applies them as each project's own account.
+	// Desktops says the cluster serves DeskuBe's pools and its VdiPairing:
+	// tenant repos may then declare pools and desktops, once Argo applies them
+	// as each project's own account. A DeskuBe without VdiPairing keeps a
+	// pending pairing PIN on the desktop, which git, and Argo's tree of a
+	// pool's desktops, would show.
 	Desktops bool
 }
 
@@ -80,7 +83,7 @@ func classify(lists []*metav1.APIResourceList, err error) Result {
 		}
 	}
 
-	res := Result{OpenShiftOAuth: served["oauth.openshift.io/oauthclients"] || failed(err, "oauth.openshift.io"), Desktops: served["vdi.desku.be/vdipools"]}
+	res := Result{OpenShiftOAuth: served["oauth.openshift.io/oauthclients"] || failed(err, "oauth.openshift.io"), Desktops: served["vdi.desku.be/vdipools"] && served["vdi.desku.be/vdipairings"]}
 	for _, d := range Required {
 		ok := served[d.Group+"/"+d.Resource]
 		switch {

@@ -44,12 +44,15 @@ func TestClassifyOpenShiftOAuth(t *testing.T) {
 	}
 }
 
-// DeskuBe is served only where discovery lists its pools; a failing group
-// is not served, so nothing is offered on it.
+// DeskuBe is served only where discovery lists its pools and pairings; a
+// failing group is not served, so nothing is offered on it.
 func TestClassifyDesktops(t *testing.T) {
 	argo := list("argoproj.io/v1alpha1", "applications")
-	if !classify([]*metav1.APIResourceList{argo, list("vdi.desku.be/v1alpha1", "vdipools")}, nil).Desktops {
-		t.Error("pools served, Desktops false")
+	if !classify([]*metav1.APIResourceList{argo, list("vdi.desku.be/v1alpha1", "vdipools", "vdiinstances", "vdipairings")}, nil).Desktops {
+		t.Error("pools and pairings served, Desktops false")
+	}
+	if classify([]*metav1.APIResourceList{argo, list("vdi.desku.be/v1alpha1", "vdipools", "vdiinstances")}, nil).Desktops {
+		t.Error("a DeskuBe keeping the pairing PIN on its desktops, Desktops true")
 	}
 	down := &discovery.ErrGroupDiscoveryFailed{Groups: map[schema.GroupVersion]error{
 		{Group: "vdi.desku.be", Version: "v1alpha1"}: errors.New("the server is currently unable to handle the request"),
