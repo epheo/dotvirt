@@ -1589,6 +1589,32 @@ const residue = {
 	},
 };
 
+// ── refused: a project refused across namespaces (its repo is another's) ──────
+// Its cause reads namespaces a caller may not see, so the server tells it to a
+// platform admin alone (refused) and anyone else one generic line
+// (refusedtenant, seeing only the project's one namespace).
+
+function withRefused(sc, error) {
+	const ops = {
+		name: 'team-ops',
+		repo: '',
+		error,
+		namespaces: [{ namespace: 'ops-prod', canAuthor: true, vms: [] }],
+	};
+	return { ...sc, inventory: { ...sc.inventory, projects: [...sc.inventory.projects, ops] } };
+}
+const refused = {
+	...withRefused(base, "this repo is also another project's: give each project its own repo"),
+	name: 'refused',
+};
+const refusedtenant = {
+	...tenantView(
+		withRefused(base, "This project's repo settings need a platform admin."),
+		'team-ops',
+	),
+	name: 'refusedtenant',
+};
+
 // A tenant's view (team-web only): what the server serves a caller without
 // platform networking authority - project networks in its namespace, shared
 // networks published there, its own rules, no fabric, no cluster rules.
@@ -2649,6 +2675,8 @@ export const scenarios = {
 	noolm,
 	nomachineconfig,
 	residue,
+	refused,
+	refusedtenant,
 	sso,
 	oidcsessionless,
 	delegated,

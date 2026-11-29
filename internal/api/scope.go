@@ -262,7 +262,25 @@ func (s *Server) projectsFor(ctx context.Context, id auth.Identity, c *cluster.C
 	if err != nil {
 		return nil, err
 	}
-	return s.resolver.Resolve(s.state.Namespaces(), visible), nil
+	return s.explained(ctx, id, c, s.resolver.Resolve(s.state.Namespaces(), visible)), nil
+}
+
+// explained is projects with each Reason shown as Error to a platform admin
+// (canReadPlatform), who may list every namespace it was read across. It
+// asks only when a project carries one; a failed review explains none.
+func (s *Server) explained(ctx context.Context, id auth.Identity, c *cluster.Client, projects []project.ProjectInfo) []project.ProjectInfo {
+	if !slices.ContainsFunc(projects, func(p project.ProjectInfo) bool { return p.Reason != "" }) {
+		return projects
+	}
+	if admin, err := s.canReadPlatform(ctx, id, c); !admin || err != nil {
+		return projects
+	}
+	for i := range projects {
+		if projects[i].Reason != "" {
+			projects[i].Error = projects[i].Reason
+		}
+	}
+	return projects
 }
 
 // reviewTimeout bounds a shared review (see review), which no single

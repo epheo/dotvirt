@@ -29,8 +29,17 @@ type ProjectInfo struct {
 	Repo       string
 	Path       string // folder of Repo the project lives in; "" is all of it
 	Namespaces []string
-	Error      string
+	// Error is worded for any caller shown the project. A cause read across
+	// namespaces the caller may not see is NeedsPlatformAdmin there, and its
+	// own words in Reason, which only a platform admin is shown.
+	Error  string
+	Reason string
 }
+
+// NeedsPlatformAdmin is Error for a refusal read across namespaces. It is
+// one text whatever the cause and whoever asks: wording it by what a caller
+// sees would tell them about what they don't.
+const NeedsPlatformAdmin = "This project's repo settings need a platform admin."
 
 // Namespace is the input to resolution: a project-labeled namespace's name plus
 // the label/annotation maps the resolver reads. It is supplied from the SA-owned
@@ -84,7 +93,8 @@ type accum struct {
 // not in visible is dropped, so a user never learns a project (or its repo URL)
 // outside their RBAC: this filter is the authorization gate. A project whose
 // namespaces set no repo, or disagree on it, is returned with Error set and
-// Repo empty.
+// Repo empty; so is one refused across namespaces (folders, sharedRepos), with
+// Reason set too.
 //
 // Pure function - no cluster calls. The expensive parts (which namespaces exist,
 // what they're labeled) come from the shared snapshot; the only per-user input is
@@ -142,10 +152,13 @@ func (r *Resolver) Resolve(namespaces []Namespace, visible map[string]bool) []Pr
 			info.Error = "conflicting dotvirt.io/repo annotations across the project's namespaces"
 		}
 		if info.Error == "" {
-			info.Path, info.Error = folderOf(folders[name])
-		}
-		if info.Error == "" && shared[forge.NormalizeRepoURL(info.Repo)] {
-			info.Error = "this repo is also another project's: give each project its own repo"
+			info.Path, info.Reason = folderOf(folders[name])
+			if info.Reason == "" && shared[forge.NormalizeRepoURL(info.Repo)] {
+				info.Reason = "this repo is also another project's: give each project its own repo"
+			}
+			if info.Reason != "" {
+				info.Error = NeedsPlatformAdmin
+			}
 		}
 		if info.Error != "" {
 			info.Repo, info.Path = "", ""

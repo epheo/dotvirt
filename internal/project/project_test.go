@@ -173,7 +173,7 @@ func TestASharedRepoIsFoundUnderAnySpelling(t *testing.T) {
 	} {
 		nss := []Namespace{withPath(nsInfo("a", "team-a", c.a), "a"), nsInfo("b", "team-b", c.b)}
 		for _, p := range resolver().Resolve(nss, nil) {
-			if !strings.Contains(p.Error, "another project's") || p.Repo != "" {
+			if !strings.Contains(p.Reason, "another project's") || p.Repo != "" {
 				t.Errorf("%s: %s = %+v, want it refused as shared", c.name, p.Name, p)
 			}
 		}
@@ -199,6 +199,49 @@ func TestARepoIsOneProject(t *testing.T) {
 	refused("no folder", plain, nil)
 	refused("a folder", []Namespace{withPath(nsInfo("a", "team-a", repo), "a"), nsInfo("b", "team-b", repo)}, nil)
 	refused("a caller who sees one of them", plain, map[string]bool{"b": true})
+}
+
+// A refusal read across namespaces is worded the same for every caller, and
+// for every such cause, whatever the caller sees; its cause rides Reason. One
+// read from the caller's own namespaces keeps its words.
+func TestARefusalReadAcrossNamespacesNamesNoCause(t *testing.T) {
+	const repo = "https://forge/team-a.git"
+	for name, c := range map[string]struct {
+		nss    []Namespace
+		reason string
+	}{
+		"shared repo": {[]Namespace{nsInfo("a", "team-a", repo), nsInfo("b", "team-b", repo)},
+			"this repo is also another project's: give each project its own repo"},
+		"conflicting paths": {[]Namespace{withPath(nsInfo("a", "team-a", repo), "x"), withPath(nsInfo("b", "team-a", repo), "y")},
+			"conflicting dotvirt.io/path annotations across the project's namespaces"},
+		"invalid path": {[]Namespace{nsInfo("a", "team-a", repo), withPath(nsInfo("b", "team-a", repo), "../x")},
+			"invalid dotvirt.io/path annotation"},
+	} {
+		for _, visible := range []map[string]bool{nil, {"a": true}} {
+			infos := resolver().Resolve(c.nss, visible)
+			if len(infos) == 0 || infos[0].Name != "team-a" {
+				t.Fatalf("%s seeing %v: %+v", name, visible, infos)
+			}
+			if p := infos[0]; p.Error != NeedsPlatformAdmin || p.Reason != c.reason || p.Repo != "" || p.Path != "" {
+				t.Errorf("%s seeing %v: %+v, want refused with the generic Error and its cause in Reason", name, visible, p)
+			}
+		}
+	}
+
+	r := NewResolver("dotvirt.io/project", "dotvirt.io/repo", "")
+	for name, c := range map[string]struct {
+		nss   []Namespace
+		error string
+	}{
+		"no repo":        {[]Namespace{nsInfo("a", "team-a", ""), nsInfo("b", "team-a", repo)}, "no repo configured (set the dotvirt.io/repo annotation)"},
+		"relative ref":   {[]Namespace{nsInfo("a", "team-a", "dotvirt/team-a.git")}, "repo ref is relative but no forge is configured to resolve it"},
+		"repos disagree": {[]Namespace{nsInfo("a", "team-a", repo), nsInfo("c", "team-a", "https://forge/other.git")}, "conflicting dotvirt.io/repo annotations across the project's namespaces"},
+	} {
+		visible := map[string]bool{"a": true, "c": true}
+		if infos := r.Resolve(c.nss, visible); len(infos) != 1 || infos[0].Error != c.error || infos[0].Reason != "" || infos[0].Repo != "" {
+			t.Errorf("%s: %+v, want its own words and no Reason", name, infos)
+		}
+	}
 }
 
 // One project over several namespaces is the normal shape, not sharing.

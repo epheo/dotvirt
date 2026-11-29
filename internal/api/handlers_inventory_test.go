@@ -3,7 +3,9 @@ package api
 import (
 	"context"
 	"fmt"
+	"maps"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -21,6 +23,7 @@ import (
 	"github.com/epheo/dotvirt/internal/auth"
 	"github.com/epheo/dotvirt/internal/git"
 	"github.com/epheo/dotvirt/internal/model"
+	"github.com/epheo/dotvirt/internal/project"
 	"github.com/epheo/dotvirt/pkg/forge"
 )
 
@@ -250,5 +253,71 @@ func TestInventoryLinksTheRepoUnderTheWebBase(t *testing.T) {
 	}
 	if p := inv.Projects[i]; p.RepoPage != want || p.Repo != repo {
 		t.Errorf("repo %q, page %q: want the clone URL and its page under the web base", p.Repo, p.RepoPage)
+	}
+}
+
+// A project refused across namespaces tells a platform admin why, and anyone
+// else one generic line, even about a namespace they see: on the frame, and
+// on the projects every route resolves. Both see it refused.
+func TestARefusalsCauseIsToldToPlatformAdminsAlone(t *testing.T) {
+	fc := newFakeCluster(t)
+	ns := func(name, proj, repo, path string) corev1.Namespace {
+		n := corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: name,
+			Labels: map[string]string{"dotvirt.io/project": proj}, Annotations: map[string]string{"dotvirt.io/repo": repo}}}
+		if path != "" {
+			n.Annotations["dotvirt.io/path"] = path
+		}
+		return n
+	}
+	const repoTeamC = "https://forge/team-c.git"
+	fc.namespaces = append(fc.namespaces,
+		ns("team-b-ns", "team-b", repoTeamA, ""),
+		ns("team-c-dev", "team-c", repoTeamC, "x"),
+		ns("team-c-prod", "team-c", repoTeamC, "y"))
+	fc.readsVMs = func(token, ns string) bool {
+		return token == tenantToken && (ns == "team-a-dev" || ns == "team-c-dev")
+	}
+	s := fc.server(nil, Config{BaseBranch: "main", PlatformRepo: platformRepo})
+
+	const shared = "this repo is also another project's: give each project its own repo"
+	const paths = "conflicting dotvirt.io/path annotations across the project's namespaces"
+	want := map[string]map[string]string{
+		tenantToken: {"team-a": project.NeedsPlatformAdmin, "team-c": project.NeedsPlatformAdmin},
+		adminToken:  {"team-a": shared, "team-b": shared, "team-c": paths, "orphans": "no repo configured (set the dotvirt.io/repo annotation)"},
+	}
+	for token, w := range want {
+		inv, err := s.InventoryForIdentity(t.Context(), auth.Identity{Token: token, Username: token})
+		if err != nil {
+			t.Fatal(err)
+		}
+		frame := map[string]string{}
+		for _, p := range inv.Projects {
+			if p.Repo != "" {
+				t.Errorf("%s: %s kept its repo %s", token, p.Name, p.Repo)
+			}
+			frame[p.Name] = p.Error
+		}
+		if !maps.Equal(frame, w) {
+			t.Errorf("%s frame errors = %v, want %v", token, frame, w)
+		}
+
+		id, c, err := s.userCluster(asUser(httptest.NewRequest(http.MethodGet, "/", nil), token))
+		if err != nil {
+			t.Fatal(err)
+		}
+		projs, err := s.projectsFor(t.Context(), id, c)
+		if err != nil {
+			t.Fatal(err)
+		}
+		routes := map[string]string{}
+		for _, p := range projs {
+			if p.Repo != "" {
+				t.Errorf("%s: %s resolved with repo %s", token, p.Name, p.Repo)
+			}
+			routes[p.Name] = p.Error
+		}
+		if !maps.Equal(routes, w) {
+			t.Errorf("%s route errors = %v, want %v", token, routes, w)
+		}
 	}
 }
