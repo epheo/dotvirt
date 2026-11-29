@@ -158,7 +158,7 @@ func (s *Server) handleObjectHistory(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	commits, err := s.reader.ObjectHistory(sc.proj, resource, ns, name, 10)
-	respond(w, commits, err)
+	s.respondHistory(w, r, sc, commits, err)
 }
 
 // handleObjectRestore stages one declared object's file as a past commit held it.

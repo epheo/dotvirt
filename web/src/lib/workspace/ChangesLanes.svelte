@@ -19,6 +19,8 @@
 	import {
 		approvalLine,
 		checksPill,
+		COMMIT_WITHHELD,
+		commitTitle,
 		itemKey,
 		prKey,
 		reviewableHere,
@@ -208,7 +210,9 @@
 	{@const sel = { kind: 'commit', project, hash: c.hash } as const}
 	{#snippet cells()}
 		<code class="shrink-0 font-mono text-xs text-ink-faint">{c.shortHash}</code>
-		<span class="min-w-0 truncate text-ink" title={c.message}>{c.title}</span>
+		<span class="min-w-0 truncate text-ink" title={c.withheld ? COMMIT_WITHHELD : c.message}>
+			{commitTitle(c)}
+		</span>
 		{#if c.prNumber}<span class="shrink-0 text-ink-faint">#{c.prNumber}</span>{/if}
 		<span class="ml-auto shrink-0 text-xs text-ink-faint">{shortDate(c.when)}</span>
 	{/snippet}

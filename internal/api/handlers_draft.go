@@ -367,7 +367,7 @@ func (s *Server) handleHistory(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		commits, err := s.reader.NamespaceHistory(sc.proj, ns, 25)
-		respond(w, commits, err)
+		s.respondHistory(w, r, sc, commits, err)
 		return
 	}
 	if !s.gateRepo(w, r, sc, "") {
@@ -426,7 +426,37 @@ func (s *Server) handleVMHistory(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	commits, err := s.reader.ObjectHistory(sc.proj, "", ns, name, 10)
+	s.respondHistory(w, r, sc, commits, err)
+}
+
+// respondHistory answers commits, a history narrower than sc's repo, as the
+// caller may read them: whole, or withheld unless they read the whole repo.
+func (s *Server) respondHistory(w http.ResponseWriter, r *http.Request, sc scope, commits []model.Commit, err error) {
+	if err == nil && !s.readsWholeRepo(r.Context(), sc) {
+		commits = withholdSubjects(commits)
+	}
 	respond(w, commits, err)
+}
+
+// readsWholeRepo reports whether sc's caller reads all of its project's repo:
+// a tenant repo by readsRepo, the platform's by canReadPlatform. A failed
+// review reads as no.
+func (s *Server) readsWholeRepo(ctx context.Context, sc scope) bool {
+	if sc.proj.Name == platformProjectName {
+		ok, err := s.canReadPlatform(ctx, sc.id, sc.cluster)
+		return ok && err == nil
+	}
+	return s.readsRepo(ctx, sc, "") == nil
+}
+
+// withholdSubjects is commits with their hash, author and date alone. Copied
+// field by field, so a field added to Commit stays out until it is weighed here.
+func withholdSubjects(commits []model.Commit) []model.Commit {
+	out := make([]model.Commit, len(commits))
+	for i, c := range commits {
+		out[i] = model.Commit{Hash: c.Hash, ShortHash: c.ShortHash, Author: c.Author, When: c.When, Merge: c.Merge, Withheld: true}
+	}
+	return out
 }
 
 // commitHash is the only commit reference the history routes accept: the full

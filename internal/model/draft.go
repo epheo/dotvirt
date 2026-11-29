@@ -381,6 +381,10 @@ type Commit struct {
 	Merge     bool   `json:"merge,omitempty"`    // a merge commit; reverts against the base branch side
 	PRNumber  int    `json:"prNumber,omitempty"` // the merged PR, when the subject names one
 	PRURL     string `json:"prURL,omitempty"`
+	// Withheld: the caller may not read the whole repo, so Message, Title and
+	// the PR are left out. A merge's subject speaks for every file it
+	// changed, which may name objects the caller cannot read.
+	Withheld bool `json:"withheld,omitempty"`
 }
 
 // CommitDetail is one past change under review: the commit and what it did, as

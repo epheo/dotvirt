@@ -4,7 +4,7 @@
 	import { relativeAge } from '#lib/format.js';
 	import { changesHref } from '#lib/nav.js';
 	import { action, resource } from '#lib/resource.svelte.js';
-	import { itemKey, reviewURL } from '#lib/review.js';
+	import { COMMIT_WITHHELD, commitTitle, itemKey, reviewURL } from '#lib/review.js';
 	import { CHECKING } from '#lib/state/caps.svelte.js';
 	import { inventory } from '#lib/state/inventory.svelte.js';
 	import { reviewCache } from '#lib/state/reviewCache.svelte.js';
@@ -107,7 +107,7 @@
 								: 'bg-panel'}"
 						></span>
 						{#snippet label()}
-							{c.title}{#if c.prNumber}<span class="ml-1 font-normal text-ink-faint">
+							{commitTitle(c)}{#if c.prNumber}<span class="ml-1 font-normal text-ink-faint">
 									#{c.prNumber}
 								</span>{/if}
 						{/snippet}
@@ -120,11 +120,16 @@
 								{@render label()}
 							</a>
 						{:else}
-							<span class="min-w-0 truncate font-medium text-ink">{@render label()}</span>
+							<span
+								class="min-w-0 truncate font-medium text-ink"
+								title={c.withheld ? COMMIT_WITHHELD : undefined}
+							>
+								{@render label()}
+							</span>
 						{/if}
 						{#if current}<span class="shrink-0 text-xs text-ink-faint">· current</span>{/if}
 						<span class="ml-auto shrink-0 text-xs text-ink-faint">
-							{relativeAge(c.when)} · {c.author}
+							{relativeAge(c.when)}{c.withheld ? '' : ` · ${c.author}`}
 						</span>
 						{#if reads.ok}
 							<Button variant="link" size="sm" class="shrink-0" onclick={() => toggle(c.hash)}>
@@ -193,7 +198,7 @@
 					Undo of a whole pull request lives under
 					<Button variant="link" href={changesHref(project)}>Changes</Button>, at the project.
 				{:else if reads.why !== CHECKING}
-					Diffs, and Undo of a whole pull request, read everything in {project}'s repo.
+					Titles, diffs, and Undo of a whole pull request read everything in {project}'s repo.
 				{/if}
 			</span>
 		</p>

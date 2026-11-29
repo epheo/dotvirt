@@ -27,6 +27,7 @@
 		platformTier,
 	} from '#lib/objects.js';
 	import { resource } from '#lib/resource.svelte.js';
+	import { COMMIT_WITHHELD, commitTitle } from '#lib/review.js';
 	import { hasOwnRule, topLines, wildcardSummary, type RuleLine } from '#lib/rulelines.js';
 	import { overlaps, usableAddresses } from '#lib/subnets.js';
 	import { inventory } from '#lib/state/inventory.svelte.js';
@@ -498,10 +499,10 @@
 									{c.title}
 								</a>
 							{:else}
-								<span>{c.title}</span>
+								<span title={c.withheld ? COMMIT_WITHHELD : undefined}>{commitTitle(c)}</span>
 							{/if}
 							<span class="col-start-2 text-xs leading-4 text-ink-faint">
-								Merged {mergedWhen(c.when)} by {c.author}
+								Merged {mergedWhen(c.when)}{c.withheld ? '' : ` by ${c.author}`}
 							</span>
 						</li>
 					{/each}

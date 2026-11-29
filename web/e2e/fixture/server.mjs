@@ -152,6 +152,25 @@ const networkCommits = (project, name) => [
 	},
 ];
 
+// A history narrower than its repo (an object's, a namespace's), as the server
+// answers it: whole to a reader of the whole repo, else each commit's hash,
+// author and date alone.
+function narrowHistory(s, ns, commits) {
+	const p = ns === 'cluster' ? null : projectOf(ns);
+	const reads = p ? namespaceCaps(s, p, ns).project.repoRead : clusterCaps(s).platformRead;
+	if (reads) return commits;
+	return commits.map(({ hash, shortHash, author, when, merge }) => ({
+		hash,
+		shortHash,
+		message: '',
+		title: '',
+		author,
+		when,
+		merge,
+		withheld: true,
+	}));
+}
+
 const state = {
 	scenario: scenarios[process.env.FIXTURE_SCENARIO ?? 'base'],
 	// Per-project items staged through this session's POSTs, merged over the
@@ -733,7 +752,7 @@ async function handleAPI(req, res, url) {
 	m = path.match(/^\/api\/objects\/([^/]+)\/([^/]+)\/([^/]+)\/history$/);
 	if (m) {
 		const project = m[2] === 'cluster' ? 'platform' : (projectOf(m[2])?.name ?? 'platform');
-		return sendJSON(res, 200, networkCommits(project, m[3]));
+		return sendJSON(res, 200, narrowHistory(s, m[2], networkCommits(project, m[3])));
 	}
 	m = path.match(/^\/api\/projects\/([^/]+)\/release$/);
 	if (m && req.method === 'POST') {
@@ -868,8 +887,9 @@ async function handleAPI(req, res, url) {
 		// ?namespace= narrows to the commits under that directory: the merge
 		// touched web-prod only, the import touched everything.
 		const ns = url.searchParams.get('namespace');
-		if (ns && ns !== 'web-prod') return sendJSON(res, 200, [initialCommit()]);
-		return sendJSON(res, 200, [mergeCommit(m[1]), initialCommit()]);
+		const commits =
+			ns && ns !== 'web-prod' ? [initialCommit()] : [mergeCommit(m[1]), initialCommit()];
+		return sendJSON(res, 200, ns ? narrowHistory(s, ns, commits) : commits);
 	}
 	// What reverting it would let Argo delete beyond its own restores: nothing
 	// here, so Undo asks no yes.
@@ -1025,7 +1045,11 @@ async function handleAPI(req, res, url) {
 			return sendJSON(
 				res,
 				200,
-				ns === 'web-prod' && name === 'web-2' ? [mergeCommit('team-web'), initialCommit()] : [],
+				narrowHistory(
+					s,
+					ns,
+					ns === 'web-prod' && name === 'web-2' ? [mergeCommit('team-web'), initialCommit()] : [],
+				),
 			);
 		}
 		if (sub === 'events') {
