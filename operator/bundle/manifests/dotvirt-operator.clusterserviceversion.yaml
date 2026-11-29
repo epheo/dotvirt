@@ -316,6 +316,17 @@ spec:
             - apiGroups:
                 - admissionregistration.k8s.io
               resourceNames:
+                - dotvirt-argo-desktops
+              resources:
+                - validatingadmissionpolicies
+                - validatingadmissionpolicybindings
+              verbs:
+                - list
+                - watch
+            - apiGroups:
+                - admissionregistration.k8s.io
+              resourceNames:
+                - dotvirt-argo-desktops
                 - dotvirt-operator-accounts
                 - dotvirt-operator-bindings
                 - dotvirt-operator-claims

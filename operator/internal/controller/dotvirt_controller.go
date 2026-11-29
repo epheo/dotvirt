@@ -8,6 +8,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	admissionregistrationv1 "k8s.io/api/admissionregistration/v1"
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
 	rbacv1 "k8s.io/api/rbac/v1"
@@ -381,6 +382,11 @@ type reconcileCtx struct {
 	tenantKindsRead bool
 	// impersonation is impersonating's answer for this pass, nil until asked.
 	impersonation *bool
+	// desktopsServed: discovery served DeskuBe's pools this pass.
+	desktopsServed bool
+	// argoGuarded: the guard's Argo policy and its binding are installed as
+	// rendered, so no Argo controller writes DeskuBe's kinds as itself.
+	argoGuarded bool
 	// grantLanding: the forge credential is refused though its grant's
 	// RoleBinding exists, which the apiserver's RBAC caches may still lag.
 	grantLanding bool
@@ -399,7 +405,7 @@ func (r *DotvirtReconciler) newReconcileCtx(ctx context.Context, dv *dotvirtv1al
 // reconcileDependencies gates on the hard prerequisite: ArgoCD is a PREREQUISITE
 // we never install; if absent, record why and requeue (the admin may install the
 // prereq operator). KubeVirt/OVN-K/NMState/CDI are soft - note them and proceed.
-func (r *DotvirtReconciler) reconcileDependencies(ctx context.Context, dv *dotvirtv1alpha1.Dotvirt, _ *reconcileCtx) (*ctrl.Result, error) {
+func (r *DotvirtReconciler) reconcileDependencies(ctx context.Context, dv *dotvirtv1alpha1.Dotvirt, rc *reconcileCtx) (*ctrl.Result, error) {
 	probe := r.probe
 	if probe == nil {
 		probe = deps.Probe
@@ -419,6 +425,7 @@ func (r *DotvirtReconciler) reconcileDependencies(ctx context.Context, dv *dotvi
 			depRes.Summary(), dotvirtv1alpha1.PhaseBlockedOnDependencies, time.Minute), nil
 	}
 	r.resolveSSO(dv, depRes.OpenShiftOAuth)
+	rc.desktopsServed = depRes.Desktops
 	r.setCondition(dv, dotvirtv1alpha1.ConditionDependenciesReady, metav1.ConditionTrue, "Satisfied", depRes.Summary())
 	return nil, nil
 }
@@ -611,6 +618,10 @@ func CacheByObject(plat platform.Platform) map[client.Object]cache.ByObject {
 		// lets the operator watch; RoleBinding reads stay direct.
 		&rbacv1.RoleBinding{}: {Field: fields.OneTermEqualSelector("metadata.name", install.ForgeCredentialGrantName)},
 		&rbacv1.Role{}:        {Field: fields.OneTermEqualSelector("metadata.name", install.ForgeCredentialGrantName)},
+		// The guard's Argo policy and its binding, by name, the only ones the
+		// RBAC lets the operator watch; the rest of the guard is read direct.
+		&admissionregistrationv1.ValidatingAdmissionPolicy{}:        {Field: fields.OneTermEqualSelector("metadata.name", adminobjects.GuardArgoName)},
+		&admissionregistrationv1.ValidatingAdmissionPolicyBinding{}: {Field: fields.OneTermEqualSelector("metadata.name", adminobjects.GuardArgoName)},
 	}
 	// Registering the Route kind on vanilla Kubernetes fails the cache's REST lookup.
 	if plat == platform.OpenShift {
@@ -655,6 +666,11 @@ func (r *DotvirtReconciler) SetupWithManager(mgr ctrl.Manager) error {
 		// once, not on the drift timer.
 		Watches(&rbacv1.RoleBinding{}, handler.EnqueueRequestsFromMapFunc(r.installs)).
 		Watches(&rbacv1.Role{}, handler.EnqueueRequestsFromMapFunc(r.installs)).
+		// Desktop pools wait on the guard's Argo policy: one deleted or edited
+		// by hand takes them out of the tenant AppProjects at once, not on the
+		// drift timer.
+		Watches(&admissionregistrationv1.ValidatingAdmissionPolicy{}, handler.EnqueueRequestsFromMapFunc(r.installs)).
+		Watches(&admissionregistrationv1.ValidatingAdmissionPolicyBinding{}, handler.EnqueueRequestsFromMapFunc(r.installs)).
 		WatchesRawSource(source.Channel(r.wake, &handler.EnqueueRequestForObject{}))
 	// Routes exist only where the route API does, so gate the watch on the same
 	// platform detection that gates rendering them; on vanilla Kubernetes the
