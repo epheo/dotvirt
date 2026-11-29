@@ -31,7 +31,7 @@ type ProjectInfo struct {
 	Namespaces []string
 	// Error is worded for any caller shown the project. A cause read across
 	// namespaces the caller may not see is NeedsPlatformAdmin there, and its
-	// own words in Reason, which only a platform admin is shown.
+	// own words in Reason, shown only to a caller who may list every namespace.
 	Error  string
 	Reason string
 }

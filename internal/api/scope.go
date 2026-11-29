@@ -265,14 +265,15 @@ func (s *Server) projectsFor(ctx context.Context, id auth.Identity, c *cluster.C
 	return s.explained(ctx, id, c, s.resolver.Resolve(s.state.Namespaces(), visible)), nil
 }
 
-// explained is projects with each Reason shown as Error to a platform admin
-// (canReadPlatform), who may list every namespace it was read across. It
-// asks only when a project carries one; a failed review explains none.
+// explained is projects with each Reason shown as Error to a caller who
+// listsNamespaces, platform repo or not. It asks only when a project carries
+// one; a failed review explains none.
 func (s *Server) explained(ctx context.Context, id auth.Identity, c *cluster.Client, projects []project.ProjectInfo) []project.ProjectInfo {
 	if !slices.ContainsFunc(projects, func(p project.ProjectInfo) bool { return p.Reason != "" }) {
 		return projects
 	}
-	if admin, err := s.canReadPlatform(ctx, id, c); !admin || err != nil {
+	// A Reason reads only namespace labels and annotations, which this right reads already.
+	if !s.listsNamespaces(ctx, id, c) {
 		return projects
 	}
 	for i := range projects {
@@ -281,6 +282,12 @@ func (s *Server) explained(ctx context.Context, id auth.Identity, c *cluster.Cli
 		}
 	}
 	return projects
+}
+
+// listsNamespaces reports whether id may list namespaces cluster-wide, the
+// first question canReadPlatform asks. A failed review reads as no.
+func (s *Server) listsNamespaces(ctx context.Context, id auth.Identity, c *cluster.Client) bool {
+	return s.capable(ctx, id, c, ask(verbList, ssarNamespace, ""))
 }
 
 // reviewTimeout bounds a shared review (see review), which no single

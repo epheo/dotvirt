@@ -1590,9 +1590,9 @@ const residue = {
 };
 
 // ── refused: a project refused across namespaces (its repo is another's) ──────
-// Its cause reads namespaces a caller may not see, so the server tells it to a
-// platform admin alone (refused) and anyone else one generic line
-// (refusedtenant, seeing only the project's one namespace).
+// Its cause reads namespaces a caller may not see, so the server tells it only
+// to who may list every namespace (refused, a platform admin) and anyone else
+// one generic line (refusedtenant, seeing only the project's one namespace).
 
 function withRefused(sc, error) {
 	const ops = {
