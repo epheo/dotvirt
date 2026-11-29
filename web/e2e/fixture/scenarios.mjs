@@ -823,6 +823,17 @@ let base = {
 			ok: true,
 			at: iso(95),
 		},
+		{
+			kind: 'merge',
+			verb: 'Merged',
+			project: 'team-web',
+			prNumber: 39,
+			prURL: 'https://forge.example/dotvirt/team-web/pulls/39',
+			title: 'web-prod: open 8443 to web-1',
+			by: 'bob',
+			ok: true,
+			at: iso(140),
+		},
 	],
 	alarms: [
 		{
@@ -1743,27 +1754,38 @@ const withheld = {
 };
 // --- end withheld ---
 
+// What the server sends a caller who does not read all of project's repo: of
+// its open PRs and merges, their own alone, so bob's are gone.
+function narrowRepo(scenario, project) {
+	return {
+		inventory: {
+			...scenario.inventory,
+			proposals: scenario.inventory.proposals.filter((p) => p.project !== project || p.mine),
+		},
+		tasks: scenario.tasks.filter(
+			(t) => t.kind !== 'merge' || t.project !== project || t.by === scenario.user.username,
+		),
+	};
+}
+
 // --- partialrepo: sees part of team-web ---
 // web-prod is in view but not every namespace of team-web, so its repo opens
 // only under web-prod: the whole repo's history, a past change's review and
-// Undo are refused, as the server refuses them. The server lists such a
-// caller only their own PRs there, so bob's is gone.
+// Undo are refused, as the server refuses them.
 const partialrepo = {
 	...base,
 	name: 'partialrepo',
-	inventory: {
-		...base.inventory,
-		proposals: base.inventory.proposals.filter((p) => p.project !== 'team-web' || p.mine),
-	},
+	...narrowRepo(base, 'team-web'),
 	capabilities: { 'web-prod': { project: { repoRead: false } } },
 };
 
 // --- kindrepo: every namespace of team-web, but not every kind its repo holds ---
-// No history of team-web opens, not even web-prod's. Every PR there is
-// listed; another's is refused, the caller's own would still open.
+// No history of team-web opens, not even web-prod's, and its PRs and merges
+// narrow as a partial viewer's do.
 const kindrepo = {
 	...base,
 	name: 'kindrepo',
+	...narrowRepo(base, 'team-web'),
 	capabilities: { 'web-prod': { repoRead: false, project: { repoRead: false } } },
 };
 

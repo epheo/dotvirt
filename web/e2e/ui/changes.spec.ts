@@ -329,7 +329,26 @@ test("a caller who sees part of a project gets who changed an object, never the 
 	await expect(main.getByRole('link', { name: /#4\d/ })).toHaveCount(0);
 });
 
-test('a caller who may not list a kind the repo holds opens only their own pull requests there', async ({
+// A pull request's title, number and link speak for every file it changes,
+// so another's reach only who reads the whole repo.
+test('a reader of the whole repo gets every pull request and merge, by title', async ({ page }) => {
+	await setScenario(page, 'base');
+	await login(page);
+	await page.getByRole('button', { name: /^Recent tasks/ }).click();
+	const rows = page.locator('section').getByRole('row');
+	await expect(rows.filter({ hasText: 'web-prod: open 8443 to web-1' })).toContainText('bob');
+	await expect(rows.filter({ hasText: 'web-1: exclude from the balancer' })).toContainText('bob');
+	await expect(rows.filter({ hasText: 'web-2: add data disk' })).toContainText('admin');
+	await page.goto('/vm/web-prod/web-1?tab=changes');
+	await expect(
+		page
+			.locator('main')
+			.getByText(/PR #42/)
+			.first(),
+	).toBeVisible();
+});
+
+test('a caller who may not list a kind the repo holds gets only their own pull requests and merges there', async ({
 	page,
 }) => {
 	await setScenario(page, 'kindrepo');
@@ -340,25 +359,33 @@ test('a caller who may not list a kind the repo holds opens only their own pull 
 		if (/\/changes/.test(r.headers()['referer'] ?? '')) asked.push(r.url());
 	});
 	const main = page.locator('main');
+	const theirs = /PR #4[2-9]|PR #39|exclude from the balancer|open 8443/;
 
 	// No namespace of team-web opens its history, so the lane names no namespace to try.
 	await page.goto('/changes/team-web?tab=history');
 	await expect(main.getByText('Its repo holds kinds you may not list.')).toBeVisible();
 	await expect(main.getByRole('link', { name: 'web-prod', exact: true })).toHaveCount(0);
 
-	// Another's PR there opens in the forge; the caller's own still reviews here.
+	// Another's PR there is not in the lane; the caller's own still reviews here.
 	await page.goto('/changes?tab=review');
-	await expect(main.getByRole('button', { name: /PR #42/ })).toHaveCount(0);
-	await expect(main.getByRole('link', { name: 'PR #42', exact: true })).toHaveAttribute(
-		'href',
-		/pulls\/42/,
-	);
 	await main.getByRole('button', { name: /PR #41/ }).click();
 	await expect(page).toHaveURL(/\/changes\?project=team-db&pr=41$/);
+	await expect(main.getByText(theirs)).toHaveCount(0);
 
-	// A deep link to another's PR says why instead of asking.
+	// A deep link to it finds nothing to name, and asks nothing.
 	await page.goto('/changes?project=team-web&pr=42');
-	await expect(main.getByText('You may not read all of team-web.')).toBeVisible();
-	await expect(main.getByRole('link', { name: 'Open PR #42 in the forge' })).toBeVisible();
+	await expect(main.getByRole('button', { name: /PR #41/ })).toBeVisible();
+	await expect(main.getByText(theirs)).toHaveCount(0);
 	expect(asked.filter((u) => /\/api\/projects\/team-web\//.test(u))).toEqual([]);
+
+	// The VM it touches shows none of it either.
+	await page.goto('/vm/web-prod/web-1?tab=changes');
+	await expect(main.getByText('No open pull request touches this VM.')).toBeVisible();
+	await expect(main.getByText(theirs)).toHaveCount(0);
+
+	// Recent tasks keeps their own merge, titled; another's is gone.
+	await page.getByRole('button', { name: /^Recent tasks/ }).click();
+	const rows = page.locator('section').getByRole('row');
+	await expect(rows.filter({ hasText: 'web-2: add data disk' })).toContainText('admin');
+	await expect(rows.filter({ hasText: theirs })).toHaveCount(0);
 });
