@@ -137,10 +137,10 @@ func TestWebhookReadsTheWebBaseAsTheForges(t *testing.T) {
 	pr := []byte(`{"action":"closed","pull_request":{"number":3},"repository":{"clone_url":"https://forge.example/o/r.git","html_url":"https://forge.example/o/r"}}`)
 	deliver(t, s, pr, sign(pr, "hooksecret"))
 	s.propMu.Lock()
-	_, dirty := s.propDirty["http://forge.ns.svc:3000/o/r"]
+	_, dirty := s.propDirty[forge.NormalizeRepoURL("http://forge.ns.svc:3000/o/r.git")]
 	s.propMu.Unlock()
 	if !dirty {
-		t.Errorf("the nudge must name the repo by its clone URL, dirty = %v", s.propDirty)
+		t.Errorf("the nudge must key the repo as its clone URL keys, dirty = %v", s.propDirty)
 	}
 	select {
 	case body := <-refreshed:

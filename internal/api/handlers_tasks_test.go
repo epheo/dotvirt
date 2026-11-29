@@ -56,6 +56,17 @@ func TestScopeTasks(t *testing.T) {
 	}
 }
 
+// The forge names a merged PR's repo in its own form, the project in another:
+// the merge still lands under the project.
+func TestAMergeLandsUnderTheProjectWhateverFormNamesItsRepo(t *testing.T) {
+	projects := []project.ProjectInfo{{Name: "team-a", Repo: "git@forge.example:o/team-a.git"}}
+	merge := tasks.Merge{RepoURL: forge.NormalizeRepoURL("https://bot:tok@Forge.Example:443/o/team-a.git"), Number: 4, At: time.Now()}
+	got := scopeTasks(nil, []tasks.Merge{merge}, newTaskScope(projects, false))
+	if len(got) != 1 || got[0].Project != "team-a" {
+		t.Fatalf("got %+v, want the merge under team-a", got)
+	}
+}
+
 // An answer the mirror cannot give yet keeps the last known one: Argo ahead
 // of the mirror must not read yes, absent, yes, which would move a partial
 // viewer's watermark when another tenant's merge applied. A known no stands

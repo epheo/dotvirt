@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/epheo/dotvirt/internal/manifest"
+	"github.com/epheo/dotvirt/pkg/forge"
 )
 
 func editEntry(ns, name string) Entry {
@@ -351,7 +352,7 @@ func TestProposalRecord(t *testing.T) {
 // records on disk after a restart, and follows each record write after.
 func TestPushedOnFollowsTheRecords(t *testing.T) {
 	dir := t.TempDir()
-	const user, project, repo, branch = "system:serviceaccount:ns:sa", "team/a", "forge/dotvirt/team-a", "dotvirt/proposed/x"
+	const user, project, repo, branch = "system:serviceaccount:ns:sa", "team/a", "https://forge/dotvirt/team-a", "dotvirt/proposed/x"
 	pushed := Proposal{Repo: repo, Branch: branch, Head: "h1"}
 	first, _ := Open(dir)
 	if err := first.SetProposal(user, project, pushed); err != nil {
@@ -388,5 +389,24 @@ func TestPushedOnFollowsTheRecords(t *testing.T) {
 	}
 	if _, ok := at(); ok {
 		t.Error("a dropped record is still found")
+	}
+}
+
+// A record keyed by an earlier rule still holds for its repo, or its open PR
+// would read as no record and be refused.
+func TestARecordReadsUnderTheCurrentRepoKey(t *testing.T) {
+	dir := t.TempDir()
+	const branch = "dotvirt/proposed/x"
+	first, _ := Open(dir)
+	if err := first.SetProposal("alice", "p", Proposal{Repo: "http://forge:3000/o/r", Branch: branch, Head: "h1"}); err != nil {
+		t.Fatal(err)
+	}
+	s, _ := Open(dir)
+	key := forge.NormalizeRepoURL("http://forge:3000/o/r.git")
+	if p, ok, err := s.PushedOn(key, branch); err != nil || !ok || p != (Pair{"alice", "p"}) {
+		t.Fatalf("PushedOn(%q) = %+v %v %v", key, p, ok, err)
+	}
+	if rec, ok, err := s.Proposal("alice", "p"); err != nil || !ok || rec.Repo != key {
+		t.Fatalf("Proposal = %+v %v %v, want repo %q", rec, ok, err, key)
 	}
 }

@@ -262,7 +262,7 @@ func (r *Resolver) sharedRepos(namespaces []Namespace) map[string]bool {
 		if name == "" || name == PlatformName || ref == "" {
 			continue
 		}
-		// Normalized as RepoSet keys them: .../r and .../r.git are one repo.
+		// Keyed as RepoSet keys them: one repo in any form is one repo.
 		repo := forge.NormalizeRepoURL(forge.ResolveRef(r.forgeBase, ref))
 		if byRepo[repo] == nil {
 			byRepo[repo] = map[string]bool{}

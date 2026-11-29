@@ -6,20 +6,28 @@ package forge
 import (
 	"fmt"
 	"net/url"
+	"path"
 	"strings"
 )
 
-// parsed is a URL split once by net/url. origin is "scheme://[user@]host" and
-// path what follows it, as written; a host-free ref ("owner/repo.git") or a
-// string net/url refuses has no origin and is all path.
+// parsed is a URL split once by net/url. origin is "scheme://[user@]host", or
+// "[user@]host:" for git's scp-like form, and path what follows it, as
+// written; a host-free ref ("owner/repo.git") or a string net/url refuses has
+// no origin and is all path.
 type parsed struct {
 	origin string
+	scheme string // "ssh" for the scp-like form
 	host   string // lowercased; credentials dropped, since user@host and host are one forge
 	path   string
 }
 
 func parseURL(raw string) parsed {
 	s := strings.TrimSpace(raw)
+	if userHost, rest, ok := scpLike(s); ok {
+		if h, err := url.Parse("ssh://" + userHost); err == nil {
+			return parsed{origin: userHost + ":", scheme: "ssh", host: strings.ToLower(h.Host), path: rest}
+		}
+	}
 	u, err := url.Parse(s)
 	if err != nil {
 		return parsed{path: s}
@@ -31,7 +39,17 @@ func parseURL(raw string) parsed {
 	if u.User != nil {
 		origin += u.User.String() + "@"
 	}
-	return parsed{origin: origin + u.Host, host: strings.ToLower(u.Host), path: u.Path}
+	return parsed{origin: origin + u.Host, scheme: u.Scheme, host: strings.ToLower(u.Host), path: u.Path}
+}
+
+// scpLike splits git's [user@]host:path, which net/url refuses or misreads as
+// a scheme. Git's own rule: no "://", and a colon before any slash.
+func scpLike(s string) (userHost, rest string, ok bool) {
+	i := strings.IndexByte(s, ':')
+	if i <= 0 || strings.Contains(s, "://") || strings.ContainsRune(s[:i], '/') {
+		return "", "", false
+	}
+	return s[:i], s[i+1:], true
 }
 
 // ownerRepo extracts the owner and repo from a Forgejo/Gitea repo URL. It takes
@@ -52,22 +70,49 @@ func ownerRepo(repoURL string) (owner, repo string, ok bool) {
 	return owner, repo, true
 }
 
-// NormalizeRepoURL canonicalizes a git repo URL for equality comparison: trimmed,
-// no trailing slash, a single trailing ".git" stripped, lowercased. It lets the
-// same repo written three ways - the forge clone_url (....git), the html_url (no
-// .git), and a trailing-slash annotation - resolve to one key, so a push webhook
-// reliably finds the repo's poller (RepoSet) and its managing ArgoCD Application
-// (argo.Snapshot.RefreshForRepo). Returns "" for an empty/blank input.
+// gitPorts are the transports git reaches a forge repo over, each with the
+// port it implies: one repo answers on all of them.
+var gitPorts = map[string]string{"https": "443", "http": "80", "ssh": "22", "git+ssh": "22", "ssh+git": "22", "git": "9418"}
+
+// NormalizeRepoURL is the one key a repo goes by, however it is written: the
+// https, http, ssh and scp-like (git@host:org/r) forms fold to
+// https://host/org/r, userinfo and the transport's default port dropped,
+// ".git" and slashes trimmed. A non-default port stays: it may be another
+// service. The whole key is lowercased: Forgejo and GitHub resolve owner and
+// repo case-insensitively, and over-matching is the safe side of the refusal
+// it keys (one repo, one project). It is for equality only: clone, fetch and
+// link from the URL as written. A repo reached under another host, a mirror
+// or an alias, keys apart: no string rule can tell. "" for a blank input.
 func NormalizeRepoURL(u string) string {
-	u = strings.TrimSpace(u)
-	if u == "" {
-		return ""
+	p := parseURL(strings.ToLower(u))
+	repo := keyPath(p.path)
+	if p.origin == "" {
+		return repo
 	}
-	// Lowercase first so a mixed-case ".GIT" suffix or host still canonicalizes.
-	u = strings.ToLower(u)
-	u = strings.TrimRight(u, "/")
-	u = strings.TrimSuffix(u, ".git")
-	return u
+	scheme, host := p.scheme, p.host
+	if port, ok := gitPorts[scheme]; ok {
+		// 443 goes under any transport: the key reads as https, and a key must
+		// be its own key.
+		for _, drop := range []string{port, "443", ""} {
+			host = strings.TrimSuffix(host, ":"+drop)
+		}
+		scheme = "https"
+	}
+	return scheme + "://" + host + repo
+}
+
+// keyPath is p rooted and clean, every trailing ".git" gone (Forgejo reserves
+// repo names ending in it), and "" for the root. Rooted, a host-free key never
+// reads back as scp-like.
+func keyPath(p string) string {
+	for {
+		clean := path.Clean("/" + p)
+		trimmed := strings.TrimSuffix(clean, ".git")
+		if trimmed == clean {
+			return strings.TrimSuffix(clean, "/")
+		}
+		p = trimmed
+	}
 }
 
 // OwnerPrefixURL is the forge owner URL ("scheme://host/.../<owner>") of a repo

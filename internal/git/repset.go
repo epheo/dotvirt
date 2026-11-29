@@ -35,10 +35,10 @@ type RepoSet struct {
 	interval time.Duration
 
 	mu sync.Mutex
-	// cache is keyed by the CANONICAL repo URL (forge.NormalizeRepoURL), so the same
-	// repo written three ways (clone_url with .git, html_url without, a trailing-slash
-	// annotation) resolves to one entry - a webhook Poke can't miss it on a spelling
-	// difference. The raw URL each entry was opened with is used for the clone.
+	// cache is keyed by the CANONICAL repo URL (forge.NormalizeRepoURL), so every
+	// form the same repo is written in resolves to one entry - a webhook Poke can't
+	// miss it on a spelling difference. The raw URL each entry was opened with is
+	// used for the clone.
 	cache map[string]*repoPair
 	// failed holds a recent Open error per key so a dead repo is retried after
 	// openBackoff, not re-cloned by every inventory build, and so the open that
