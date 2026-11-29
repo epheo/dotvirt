@@ -332,18 +332,18 @@ func TestSyncOperandRoles(t *testing.T) {
 			}
 		}
 	}
-	// The desktop role grants pools and claims alone, by explicit verbs: `*`
+	// The desktop role grants DeskuBe's kinds alone, by explicit verbs: `*`
 	// on vdipools holds seat, which only DeskuBe's manager may; assign claims
-	// in anyone's name; a desktop carries its pending pairing PIN.
+	// in anyone's name; a pending pairing carries its PIN, so pairings are
+	// created and never read.
 	desktops := roles[tenancy.TenantDesktopsRole]
 	if desktops == nil {
 		t.Fatalf("no %s role", tenancy.TenantDesktopsRole)
 	}
 	for _, rule := range desktops.Rules {
 		if !slices.Equal(rule.APIGroups, []string{"vdi.desku.be"}) || slices.ContainsFunc(rule.Verbs, func(v string) bool { return v == "*" || v == "seat" || v == "assign" }) ||
-			slices.ContainsFunc(rule.Resources, func(r string) bool {
-				return r == "*" || strings.HasPrefix(r, "vdiinstances") || strings.HasPrefix(r, "vdipairings")
-			}) {
+			slices.Contains(rule.Resources, "*") ||
+			slices.ContainsFunc(rule.Resources, func(r string) bool { return strings.HasPrefix(r, "vdipairings") }) && !slices.Equal(rule.Verbs, []string{"create"}) {
 			t.Errorf("%s grants %+v", tenancy.TenantDesktopsRole, rule)
 		}
 	}
@@ -585,6 +585,9 @@ func TestSyncImpersonationRefusals(t *testing.T) {
 		{"every account writes desktop pools cluster-wide", or(func(account string, a *authzv1.ResourceAttributes) bool {
 			return account == syncProbeAccount && a.Resource == "vdipools" && a.Namespace == ""
 		}), nil, nil, "every ServiceAccount of argocd may create vdipools in every namespace"},
+		{"every account writes desktops cluster-wide", or(func(account string, a *authzv1.ResourceAttributes) bool {
+			return account == syncProbeAccount && a.Resource == "vdiinstances" && a.Namespace == ""
+		}), nil, nil, "every ServiceAccount of argocd may create vdiinstances in every namespace"},
 		{"every account writes a tenant kind cluster-wide", or(func(account string, a *authzv1.ResourceAttributes) bool {
 			return account == syncProbeAccount && a.Resource == "networkpolicies" && a.Namespace == ""
 		}), nil, nil, "every ServiceAccount of argocd may create networkpolicies in every namespace, every project's sync account included (allowed by the test's grant)"},
@@ -662,10 +665,14 @@ func TestSyncImpersonationRefusals(t *testing.T) {
 			appProject("default", map[string]any{"server": "*", "namespace": "edge", "defaultServiceAccount": "argocd:edge-sync"})},
 			granted(own), ""},
 		"edit grant, nothing beyond": {[]client.Object{tenantApp("team-a", "VirtualMachine", "team-a")}, noEgress, ""},
-		// Before the flip a pool syncs as nobody: refused, said, never a blocker.
+		// Before the flip a pool or a desktop syncs as nobody: refused, said,
+		// never a blocker.
 		"declared pools, desktops off": {[]client.Object{tenantApp("team-a", "VdiPool", "team-a")}, func(account string, a *authzv1.ResourceAttributes) bool {
 			return granted(own)(account, a) && a.Group != "vdi.desku.be"
 		}, "Argo CD refuses vdipools in team-a (project team-a)"},
+		"declared desktops, desktops off": {[]client.Object{tenantApp("team-a", "VdiInstance", "team-a")}, func(account string, a *authzv1.ResourceAttributes) bool {
+			return granted(own)(account, a) && a.Group != "vdi.desku.be"
+		}, "Argo CD refuses vdiinstances in team-a (project team-a)"},
 	} {
 		dv := optIn(testCR(), false)
 		var n atomic.Int64
@@ -1018,64 +1025,89 @@ func argoGuard() []client.Object {
 // depsDesktops is a probe of a cluster serving DeskuBe.
 func depsDesktops(*rest.Config) (deps.Result, error) { return deps.Result{Desktops: true}, nil }
 
-// Desktop pools reach a tenant AppProject only once Argo applies them as each
-// project's own account for sure: the cluster serves them, a pass before saw
-// impersonation in effect, and the installed guard refuses the controllers'
-// own writes of them. Until then a repo declaring one holds nothing back and
-// is told what it waits on; once in, the project's grant decides, and turning
-// desktops on is the fix. The guard removed, they leave again.
-func TestDesktopPoolsWaitOnImpersonation(t *testing.T) {
-	dv := optIn(testCR(), false)
-	own := granted(map[string][]string{"dotvirt-p-team-a": {"team-a"}})
-	var desktops atomic.Bool
-	var n atomic.Int64
-	c := testBuilder(t).WithObjects(append(argoGuard(), dv, argoCDInstance(nil), projectNS("team-a", "team-a", "dotvirt/team-a.git"), tenantApp("team-a", "VdiPool", "team-a"))...).
-		WithInterceptorFuncs(reviews(func(account string, a *authzv1.ResourceAttributes) bool {
-			return own(account, a) && (desktops.Load() || a.Group != "vdi.desku.be")
-		}, &n)).WithReturnManagedFields().Build()
-	r := newReconciler(c, depsDesktops)
-	r.OperatorUsername = guardOperator
-	now := time.Now()
-	r.now = func() time.Time { return now }
-	pass := func() *metav1.Condition {
-		t.Helper()
-		now = now.Add(driftResync / 2)
-		reconcileOnce(t, r, getCR(t, c, dv))
-		return syncCond(t, c, dv)
-	}
-	if got := pass(); got.Reason != "Pending" || !strings.Contains(got.Message, "Argo CD refuses vdipools in team-a (project team-a)") ||
-		!strings.Contains(got.Message, "once sync impersonation is in effect") || whitelists(t, c, "vdi.desku.be", "VdiPool") {
-		t.Errorf("before impersonation: %+v, want Pending, pools refused and why", got)
-	}
-	if err := c.Create(context.Background(), argoCM(true)); err != nil {
-		t.Fatal(err)
-	}
-	// The pass that first sees argocd-cm carry the setting offers nothing
-	// more: Argo may not have read it yet.
-	if got := pass(); got.Reason != "Enabled" || whitelists(t, c, "vdi.desku.be", "VdiPool") || !strings.Contains(got.Message, "Argo CD refuses vdipools") {
-		t.Errorf("first pass on: %+v, want Enabled with pools still refused", got)
-	}
-	if got := pass(); !whitelists(t, c, "vdi.desku.be", "VdiPool") || whitelists(t, c, "vdi.desku.be", "VdiInstance") ||
-		got.Reason != "Degraded" || !strings.Contains(got.Message, "turn desktops on there (POST /api/projects/team-a/namespaces/team-a/desktops stages team-a-desktops)") {
-		t.Errorf("seen on, desktops off: %+v, want pools whitelisted and Degraded naming the fix", got)
-	}
-	desktops.Store(true)
-	if got := pass(); got.Reason != "Enabled" || !whitelists(t, c, "vdi.desku.be", "VdiPool") {
-		t.Errorf("desktops on: %+v, want Enabled, pools whitelisted", got)
-	}
-	for _, o := range argoGuard() {
-		if err := c.Delete(context.Background(), o); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if got := pass(); whitelists(t, c, "vdi.desku.be", "VdiPool") || !strings.Contains(got.Message, "once the operator guard's dotvirt-argo-desktops policy is installed") {
-		t.Errorf("guard removed: %+v, want pools refused until a cluster admin reinstalls it", got)
+// Desktop pools and desktops reach a tenant AppProject only once Argo applies
+// them as each project's own account for sure: the cluster serves them, a pass
+// before saw impersonation in effect, and the installed guard refuses the
+// controllers' own writes of them. Until then a repo declaring one holds
+// nothing back and is told what it waits on; once in, the project's grant
+// decides, and turning desktops on is the fix. The guard removed, they leave
+// again.
+func TestDesktopsWaitOnImpersonation(t *testing.T) {
+	for kind, resource := range map[string]string{"VdiPool": "vdipools", "VdiInstance": "vdiinstances"} {
+		t.Run(kind, func(t *testing.T) {
+			dv := optIn(testCR(), false)
+			own := granted(map[string][]string{"dotvirt-p-team-a": {"team-a"}})
+			var desktops atomic.Bool
+			var n atomic.Int64
+			c := testBuilder(t).WithObjects(append(argoGuard(), dv, argoCDInstance(nil), projectNS("team-a", "team-a", "dotvirt/team-a.git"), tenantApp("team-a", kind, "team-a"))...).
+				WithInterceptorFuncs(reviews(func(account string, a *authzv1.ResourceAttributes) bool {
+					return own(account, a) && (desktops.Load() || a.Group != "vdi.desku.be")
+				}, &n)).WithReturnManagedFields().Build()
+			var served atomic.Bool
+			served.Store(true)
+			r := newReconciler(c, func(*rest.Config) (deps.Result, error) { return deps.Result{Desktops: served.Load()}, nil })
+			r.OperatorUsername = guardOperator
+			now := time.Now()
+			r.now = func() time.Time { return now }
+			pass := func() *metav1.Condition {
+				t.Helper()
+				now = now.Add(driftResync / 2)
+				reconcileOnce(t, r, getCR(t, c, dv))
+				return syncCond(t, c, dv)
+			}
+			admitted := func() bool {
+				t.Helper()
+				pools, desks := whitelists(t, c, "vdi.desku.be", "VdiPool"), whitelists(t, c, "vdi.desku.be", "VdiInstance")
+				if pools != desks {
+					t.Errorf("pools admitted %v, desktops %v: they go together", pools, desks)
+				}
+				return pools
+			}
+			refused := "Argo CD refuses " + resource + " in team-a (project team-a)"
+			if got := pass(); got.Reason != "Pending" || !strings.Contains(got.Message, refused) ||
+				!strings.Contains(got.Message, "once sync impersonation is in effect") || admitted() {
+				t.Errorf("before impersonation: %+v, want Pending, %s refused and why", got, resource)
+			}
+			if err := c.Create(context.Background(), argoCM(true)); err != nil {
+				t.Fatal(err)
+			}
+			// The pass that first sees argocd-cm carry the setting offers nothing
+			// more: Argo may not have read it yet.
+			if got := pass(); got.Reason != "Enabled" || admitted() || !strings.Contains(got.Message, refused) {
+				t.Errorf("first pass on: %+v, want Enabled with %s still refused", got, resource)
+			}
+			if got := pass(); !admitted() || got.Reason != "Degraded" ||
+				!strings.Contains(got.Message, "project team-a's repo declares "+resource+" in team-a") ||
+				!strings.Contains(got.Message, "turn desktops on there (POST /api/projects/team-a/namespaces/team-a/desktops stages team-a-desktops)") {
+				t.Errorf("seen on, desktops off: %+v, want %s whitelisted and Degraded naming the fix", got, resource)
+			}
+			desktops.Store(true)
+			if got := pass(); got.Reason != "Enabled" || !admitted() {
+				t.Errorf("desktops on: %+v, want Enabled, %s whitelisted", got, resource)
+			}
+			served.Store(false)
+			if got := pass(); admitted() || !strings.Contains(got.Message, "once the cluster serves DeskuBe") {
+				t.Errorf("DeskuBe gone: %+v, want %s refused until it is served", got, resource)
+			}
+			served.Store(true)
+			if pass(); !admitted() {
+				t.Errorf("DeskuBe back: %s refused", resource)
+			}
+			for _, o := range argoGuard() {
+				if err := c.Delete(context.Background(), o); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if got := pass(); admitted() || !strings.Contains(got.Message, "once the operator guard's dotvirt-argo-desktops policy is installed") {
+				t.Errorf("guard removed: %+v, want %s refused until a cluster admin reinstalls it", got, resource)
+			}
+		})
 	}
 }
 
 // One project's missing grant degrades the condition and keeps every
-// project's pools.
-func TestDesktopPoolsStayThroughDegraded(t *testing.T) {
+// project's pools and desktops.
+func TestDesktopsStayThroughDegraded(t *testing.T) {
 	dv := optIn(testCR(), false)
 	meta.SetStatusCondition(&dv.Status.Conditions, metav1.Condition{Type: dotvirtv1alpha1.ConditionSyncImpersonationReady, Status: metav1.ConditionFalse, Reason: "Degraded"})
 	var n atomic.Int64
@@ -1087,8 +1119,8 @@ func TestDesktopPoolsStayThroughDegraded(t *testing.T) {
 	reconcileOnce(t, r, dv)
 	// The AppProjects the first pass renders are what says Argo impersonates.
 	reconcileOnce(t, r, getCR(t, c, dv))
-	if got := syncCond(t, c, dv); got.Reason != "Degraded" || !whitelists(t, c, "vdi.desku.be", "VdiPool") {
-		t.Errorf("team-b without its grant: %+v, want Degraded with team-a's pools kept", got)
+	if got := syncCond(t, c, dv); got.Reason != "Degraded" || !whitelists(t, c, "vdi.desku.be", "VdiPool") || !whitelists(t, c, "vdi.desku.be", "VdiInstance") {
+		t.Errorf("team-b without its grant: %+v, want Degraded with team-a's pools and desktops kept", got)
 	}
 }
 

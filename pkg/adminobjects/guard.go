@@ -566,11 +566,11 @@ func mapKeys(m map[string][]string) func(func(string) bool) {
 }
 
 // argoDesktops refuses every Argo CD application controller's own writes of
-// DeskuBe's pools, desktops and claims. A tenant repo applies its pools as its
-// project's own account (sync impersonation): one written as a controller is a
-// sync that fell back to it, through an AppProject edited by hand, a
-// controller older than its CRDs, or the setting removed, and a controller
-// holding every verb holds seat on pools. The accounts: the install's
+// DeskuBe's pools, desktops and claims. A tenant repo applies its pools and
+// desktops as its project's own account (sync impersonation): one written as
+// a controller is a sync that fell back to it, through an AppProject edited by
+// hand, a controller older than its CRDs, or the setting removed, and a
+// controller holding every verb holds seat on pools. The accounts: the install's
 // controller, every ServiceAccount named as Argo CD names its controllers,
 // those the argocd-operator runs for namespaces it manages included, and
 // argocd-manager, the account Argo CD makes for a cluster it adds, which a

@@ -27,9 +27,9 @@ func namedGrantYAML(ns, name, role string, subjects ...netgen.Subject) []byte {
 	return []byte(strings.Replace(string(grantYAML(ns, role, subjects...)), "name: "+tenancy.AdminBinding(ns), "name: "+name, 1))
 }
 
-// Turning desktops on in a namespace grants DeskuBe's pool writes and claim
-// verbs to the project's sync account and its admins, and to nobody else: not
-// its authors nor its viewers.
+// Turning desktops on in a namespace grants DeskuBe's pool and desktop writes
+// to the project's sync account and its admins, and to nobody else: not its
+// authors nor its viewers.
 func TestStageDesktops(t *testing.T) {
 	c, plat := desktopsCoordinator(t, map[string][]byte{
 		"rbac/web.yaml":             grantYAML("web", "admin", user("alice"), syncSA("shop")),
@@ -155,20 +155,27 @@ func TestReleaseRevokesDesktopWrites(t *testing.T) {
 	t.Error("the desktop grant kept the released project's sync account")
 }
 
-// A tenant repo declares a pool only while Argo syncs it as the project's own
-// account: until then staging refuses it, naming the step that lets it.
-func TestDesktopPoolsWaitOnImpersonation(t *testing.T) {
+// A tenant repo declares a pool or a desktop only while Argo syncs it as the
+// project's own account: until then staging refuses each, naming the step
+// that lets it.
+func TestDesktopsWaitOnImpersonation(t *testing.T) {
 	proj := project.ProjectInfo{Name: "shop"}
-	err := tenantDeclarable(KindRule{}, proj, "vdi.desku.be", "VdiPool", "design")
-	if !errors.Is(err, model.ErrInvalid) || !strings.Contains(err.Error(), "spec.argocd.syncImpersonation") ||
-		!strings.Contains(err.Error(), "A cluster admin") || !strings.Contains(err.Error(), "reinstalls the operator guard") || !strings.Contains(err.Error(), "install/guard.yaml") {
-		t.Errorf("not impersonating: %v", err)
+	for _, kind := range []string{"VdiPool", "VdiInstance"} {
+		err := tenantDeclarable(KindRule{}, proj, "vdi.desku.be", kind, "design")
+		if !errors.Is(err, model.ErrInvalid) || !strings.Contains(err.Error(), "spec.argocd.syncImpersonation") ||
+			!strings.Contains(err.Error(), "A cluster admin") || !strings.Contains(err.Error(), "reinstalls the operator guard") || !strings.Contains(err.Error(), "install/guard.yaml") {
+			t.Errorf("%s, not impersonating: %v", kind, err)
+		}
 	}
-	on := KindRule{Policy: tenancy.Policy{Allowed: []tenancy.GroupKind{{Group: "vdi.desku.be", Kind: "VdiPool"}}}}
-	if err := tenantDeclarable(on, proj, "vdi.desku.be", "VdiPool", "design"); err != nil {
-		t.Errorf("impersonating: %v", err)
+	on := KindRule{Policy: tenancy.Policy{Allowed: []tenancy.GroupKind{{Group: "vdi.desku.be", Kind: "VdiPool"}, {Group: "vdi.desku.be", Kind: "VdiInstance"}}}}
+	for _, kind := range []string{"VdiPool", "VdiInstance"} {
+		if err := tenantDeclarable(on, proj, "vdi.desku.be", kind, "design"); err != nil {
+			t.Errorf("%s, impersonating: %v", kind, err)
+		}
 	}
-	if err := tenantDeclarable(on, proj, "vdi.desku.be", "VdiInstance", "desk"); err == nil || strings.Contains(err.Error(), "this install's tenant repos") {
-		t.Errorf("a desktop: %v, want the platform repo's alone", err)
+	for _, kind := range []string{"VdiClaim", "VdiPairing"} {
+		if err := tenantDeclarable(on, proj, "vdi.desku.be", kind, "alice"); err == nil || strings.Contains(err.Error(), "syncImpersonation") {
+			t.Errorf("%s: %v, want refused whatever Argo syncs as", kind, err)
+		}
 	}
 }

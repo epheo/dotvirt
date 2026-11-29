@@ -226,17 +226,26 @@ func (s *Server) handleAdoptNamespace(w http.ResponseWriter, r *http.Request) {
 	respond(w, withUnreadable(result, ns, unreadable, denied), err)
 }
 
-// desktopsWarning is what v staging a desktop pool into ns says of desktops
-// there, "" when it stages none. Whether they are on is what Kubernetes shows
-// the caller, as the capabilities tell it: only to one who may list
-// rolebindings in ns, the others reading the same words whatever git holds.
+// desktopsWarning is what v staging desktop pools or desktops into ns says of
+// desktops there, "" when it stages neither. Whether they are on is what
+// Kubernetes shows the caller, as the capabilities tell it: only to one who
+// may list rolebindings in ns, the others reading the same words whatever git
+// holds.
 func (s *Server) desktopsWarning(ctx context.Context, sc scope, ns string, v model.DraftView) string {
-	if !slices.ContainsFunc(v.Items, func(it model.DraftItem) bool {
-		return it.Resource == string(draft.ResourceDesktopPool) && it.Namespace == ns
-	}) {
+	var staged []string
+	for _, r := range []struct {
+		resource draft.Resource
+		noun     string
+	}{{draft.ResourceDesktopPool, "desktop pools"}, {draft.ResourceDesktop, "desktops"}} {
+		if slices.ContainsFunc(v.Items, func(it model.DraftItem) bool { return it.Resource == string(r.resource) && it.Namespace == ns }) {
+			staged = append(staged, r.noun)
+		}
+	}
+	if len(staged) == 0 {
 		return ""
 	}
-	neutral := ns + ": a desktop pool applies only where a platform admin has turned desktops on."
+	what := strings.Join(staged, " and ")
+	neutral := ns + ": " + what + " apply only where a platform admin has turned desktops on."
 	if !s.capable(ctx, sc.id, sc.cluster, kindAction(verbList, model.KindRB, ns)) {
 		return neutral
 	}
@@ -249,7 +258,7 @@ func (s *Server) desktopsWarning(ctx context.Context, sc scope, ns string, v mod
 	case err != nil && !errors.Is(err, changeset.ErrDesktopsOn) && !errors.Is(err, changeset.ErrDesktopsUngranted):
 		return neutral
 	case !on:
-		return ns + ": desktops are not on there, so the project's account may not apply the desktop pools staged until a platform admin turns them on."
+		return ns + ": desktops are not on there, so the project's account may not apply the " + what + " staged until a platform admin turns them on."
 	}
 	return ""
 }

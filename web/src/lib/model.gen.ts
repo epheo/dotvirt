@@ -344,7 +344,7 @@ export interface ProjectCaps {
   publishingReach?: string[];
   /**
    * Desktops are the project's namespaces where the caller may stage
-   * turning desktops on: DeskuBe's pool writes and claim verbs there, to the
+   * turning desktops on: DeskuBe's pool and desktop writes there, to the
    * namespace's admins and its repo, or what that grant lacks. Empty where
    * the cluster serves no DeskuBe.
    */

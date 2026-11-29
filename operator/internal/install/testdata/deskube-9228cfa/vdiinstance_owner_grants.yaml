@@ -1,0 +1,112 @@
+# The manager binds a desktop's spec.owner in its namespace: to get,
+# update and patch on the desktop, to get on its admin Secret, to create
+# on pairing requests, and, on a desktop no pool controls, to the claim
+# verbs. Whoever writes the owner
+# has those RoleBindings made for them. Without this, the right to edit
+# a desktop was the right to grant all that to anyone.
+# RBAC asks of whoever makes a RoleBinding that they may create one,
+# and that they hold what its role grants. This asks the same of
+# whoever sets or changes the owner. Emptied, it grants nothing.
+# The manager names the owner of every pool's desktop, and holds no
+# claim verb: on a pool's desktop none is asked, as none is granted.
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: vdiinstance-owner-grants
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+    - apiGroups: ["vdi.desku.be"]
+      apiVersions: ["*"]
+      operations: ["CREATE", "UPDATE"]
+      resources: ["vdiinstances"]
+  variables:
+  - name: owner
+    expression: object.spec.?owner.orValue('')
+  # What the manager bound them to stays: asked when it was granted.
+  - name: kept
+    expression: >-
+      request.operation == 'UPDATE' && variables.owner == oldObject.spec.?owner.orValue('')
+  # Read as internal/controller pooledBy reads it: the pool label, or a
+  # controller reference of any version of the group. Only the manager,
+  # which holds seat on the pool, writes either: vdiinstance_pool_fields.yaml.
+  - name: pooled
+    expression: >-
+      'vdi.desku.be/pool' in object.metadata.?labels.orValue({}) ||
+      object.metadata.?ownerReferences.orValue([]).exists(o, o.kind == 'VdiPool' &&
+      o.apiVersion.startsWith('vdi.desku.be/') && o.?controller.orValue(false))
+  - name: wasPooled
+    expression: >-
+      request.operation == 'UPDATE' &&
+      ('vdi.desku.be/pool' in oldObject.metadata.?labels.orValue({}) ||
+      oldObject.metadata.?ownerReferences.orValue([]).exists(o, o.kind == 'VdiPool' &&
+      o.apiVersion.startsWith('vdi.desku.be/') && o.?controller.orValue(false)))
+  - name: grants
+    expression: variables.owner != '' && !variables.kept
+  # A desktop that leaves its pool gets the claim verbs for its owner.
+  - name: grantsClaims
+    expression: >-
+      variables.owner != '' && !variables.pooled && !(variables.kept && !variables.wasPooled)
+  - name: desktop
+    expression: >-
+      authorizer.group('vdi.desku.be').resource('vdiinstances')
+      .namespace(request.namespace).name(object.metadata.name)
+  - name: secret
+    expression: >-
+      authorizer.group('').resource('secrets')
+      .namespace(request.namespace).name(object.metadata.name + '-sunshine-admin')
+  - name: claims
+    expression: authorizer.group('vdi.desku.be').resource('vdiclaims').namespace(request.namespace)
+  - name: pairings
+    expression: authorizer.group('vdi.desku.be').resource('vdipairings').namespace(request.namespace)
+  validations:
+  - expression: >-
+      !(variables.grants || variables.grantsClaims) ||
+      authorizer.group('rbac.authorization.k8s.io').resource('rolebindings')
+      .namespace(request.namespace).check('create').allowed()
+    message: only who may create RoleBindings in the namespace may set or change spec.owner
+    reason: Forbidden
+  # One entry per verb of the owner Role, ownerRules in
+  # internal/controller. internal/controller/owner_policy_test.go fails
+  # when the two differ.
+  - expression: "!variables.grants || variables.desktop.check('get').allowed()"
+    message: spec.owner grants get on the desktop, only who holds it may set or change the owner
+    reason: Forbidden
+  - expression: "!variables.grants || variables.desktop.check('patch').allowed()"
+    message: spec.owner grants patch on the desktop, only who holds it may set or change the owner
+    reason: Forbidden
+  - expression: "!variables.grants || variables.desktop.check('update').allowed()"
+    message: spec.owner grants update on the desktop, only who holds it may set or change the owner
+    reason: Forbidden
+  # Whether the web UI is on or not: a class can turn it on later.
+  - expression: "!variables.grants || variables.secret.check('get').allowed()"
+    message: spec.owner grants get on the desktop's admin Secret, only who holds it may set or change the owner
+    reason: Forbidden
+  - expression: "!variables.grants || variables.pairings.check('create').allowed()"
+    message: spec.owner grants create on pairing requests, only who holds it may set or change the owner
+    reason: Forbidden
+  # One entry per verb of config/rbac/vdiclaim_user_role.yaml. The verbs,
+  # and not bind on that role: its name carries the prefix a deployment
+  # chooses, which a policy cannot know.
+  - expression: "!variables.grantsClaims || variables.claims.check('create').allowed()"
+    message: spec.owner of a desktop no pool controls grants create on claims, only who holds it may set it
+    reason: Forbidden
+  - expression: "!variables.grantsClaims || variables.claims.check('delete').allowed()"
+    message: spec.owner of a desktop no pool controls grants delete on claims, only who holds it may set it
+    reason: Forbidden
+  - expression: "!variables.grantsClaims || variables.claims.check('get').allowed()"
+    message: spec.owner of a desktop no pool controls grants get on claims, only who holds it may set it
+    reason: Forbidden
+  - expression: "!variables.grantsClaims || variables.claims.check('list').allowed()"
+    message: spec.owner of a desktop no pool controls grants list on claims, only who holds it may set it
+    reason: Forbidden
+  - expression: "!variables.grantsClaims || variables.claims.check('patch').allowed()"
+    message: spec.owner of a desktop no pool controls grants patch on claims, only who holds it may set it
+    reason: Forbidden
+  - expression: "!variables.grantsClaims || variables.claims.check('update').allowed()"
+    message: spec.owner of a desktop no pool controls grants update on claims, only who holds it may set it
+    reason: Forbidden
+  - expression: "!variables.grantsClaims || variables.claims.check('watch').allowed()"
+    message: spec.owner of a desktop no pool controls grants watch on claims, only who holds it may set it
+    reason: Forbidden

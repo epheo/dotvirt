@@ -13,8 +13,8 @@ import (
 )
 
 // Turning desktops on in a project namespace grants there what DeskuBe asks
-// of whoever declares its pools: one grant in the platform repo, beside the
-// namespace's admin grant it follows, as the egress grant does.
+// of whoever declares its pools and desktops: one grant in the platform repo,
+// beside the namespace's admin grant it follows, as the egress grant does.
 
 // ErrDesktopsOn answers a namespace whose desktop grant the platform repo
 // holds as rendered: nothing to stage.
@@ -26,8 +26,9 @@ var ErrDesktopsOn = fmt.Errorf("%w: desktops are already on", model.ErrInvalid)
 var ErrDesktopsUngranted = fmt.Errorf("%w: desktops follow the namespace's admin grant, which the platform repo does not hold", model.ErrInvalid)
 
 // StageDesktops stages, into the platform draft, what turning desktops on in
-// target's namespace ns lacks: the grant of DeskuBe's pool writes and claim
-// verbs to the subjects of ns's admin grant and the project's sync account
+// target's namespace ns lacks: the grant of DeskuBe's pool and desktop writes
+// (tenancy.TenantDesktopsRole) to the subjects of ns's admin grant and the
+// project's sync account
 // (netgen.DesktopsManifest), beside the subjects it already declares.
 func (c *Coordinator) StageDesktops(id auth.Identity, commitProj, target project.ProjectInfo, ns string) (model.DraftView, error) {
 	_, entries, err := c.desktopsPlan(commitProj, target, ns)

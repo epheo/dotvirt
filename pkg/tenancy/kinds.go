@@ -41,10 +41,11 @@ var Kinds = []Kind{
 	// rights. Impersonated: an account holding seat on pools, as a controller
 	// holding every verb does, could plant or relabel a pool's desktops.
 	{Group: "vdi.desku.be", Version: "v1alpha1", Kind: "VdiPool", Resource: "vdipools", Impersonated: true},
-	// In no repo: a desktop carries its pending pairing PIN, which every
-	// reader of its kind may pair with first, and a pool's own desktops are
-	// DeskuBe's to make.
-	{Group: "vdi.desku.be", Version: "v1alpha1", Kind: "VdiInstance", Resource: "vdiinstances"},
+	// Desktops made one by one. DeskuBe's admission asks whoever sets a
+	// desktop's owner to hold what the owner gets. Impersonated, as pools.
+	// Never a pool's own: only DeskuBe's manager writes the labels and owner
+	// reference that make one.
+	{Group: "vdi.desku.be", Version: "v1alpha1", Kind: "VdiInstance", Resource: "vdiinstances", Impersonated: true},
 
 	// Not a tenant kind: a project's admin role may only read them, and a raw
 	// one joins another project's VLAN, reaches the underlay past

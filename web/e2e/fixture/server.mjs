@@ -963,9 +963,9 @@ async function handleAPI(req, res, url) {
 		return sendJSON(res, 200, draftFor('platform'));
 	}
 
-	// Desktops in one project namespace: DeskuBe's pool writes and claim
-	// verbs, staged in the platform draft; refused on the capability the UI
-	// gates it by.
+	// Desktops in one project namespace: DeskuBe's pool and desktop writes,
+	// staged in the platform draft; refused on the capability the UI gates it
+	// by.
 	m = path.match(/^\/api\/projects\/([^/]+)\/namespaces\/([^/]+)\/desktops$/);
 	if (m && req.method === 'POST') {
 		const p = state.scenario.inventory.projects.find((x) => x.name === m[1]);

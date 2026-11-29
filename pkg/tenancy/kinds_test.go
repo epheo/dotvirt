@@ -39,30 +39,30 @@ func TestAllowTenantKinds(t *testing.T) {
 		GroupKind{"vdi.desku.be", "VdiInstance"},
 		GroupKind{"vdi.desku.be", "VdiPairing"},
 	)
-	if want := []GroupKind{{"apps", "Deployment"}, {"", "Service"}, {"vdi.desku.be", "VdiPool"}}; !slices.Equal(allowed, want) {
+	if want := []GroupKind{{"apps", "Deployment"}, {"", "Service"}, {"vdi.desku.be", "VdiPool"}, {"vdi.desku.be", "VdiInstance"}}; !slices.Equal(allowed, want) {
 		t.Errorf("allowed = %v, want %v", allowed, want)
 	}
-	if len(refused) != 22 {
-		t.Errorf("refused %d kinds, want 22 (each once): %v", len(refused), refused)
+	if len(refused) != 21 {
+		t.Errorf("refused %d kinds, want 21 (each once): %v", len(refused), refused)
 	}
 	if a, r := AllowTenantKinds(); a != nil || r != nil {
 		t.Errorf("none named: %v, %v", a, r)
 	}
-	if p := (Policy{Allowed: allowed}); !p.Extra() || (Policy{Allowed: []GroupKind{{"vdi.desku.be", "VdiPool"}}}).Extra() {
+	if p := (Policy{Allowed: allowed}); !p.Extra() || (Policy{Allowed: []GroupKind{{"vdi.desku.be", "VdiPool"}, {"vdi.desku.be", "VdiInstance"}}}).Extra() {
 		t.Error("Extra counts the impersonated kinds as a provider's")
 	}
 }
 
-// A project's repo declares its desktop pools only while Argo applies it as
-// the project's own account; the platform repo the classes; no repo a desktop,
-// a claim or a pairing, each a pending PIN or a person's live hold.
+// A project's repo declares its desktop pools and desktops only while Argo
+// applies it as the project's own account; the platform repo the classes; no
+// repo a claim or a pairing, a person's live hold or a pending PIN.
 func TestDesktopKinds(t *testing.T) {
 	for _, c := range []struct {
 		kind                           string
 		tenant, impersonated, platform bool
 	}{
 		{"VdiPool", false, true, false},
-		{"VdiInstance", false, false, false},
+		{"VdiInstance", false, true, false},
 		{"VdiClass", false, false, true},
 	} {
 		k, ok := LookupKind(c.kind)
@@ -70,8 +70,10 @@ func TestDesktopKinds(t *testing.T) {
 			t.Errorf("%s = %+v, %v", c.kind, k, ok)
 		}
 	}
-	if Listed("vdi.desku.be", "VdiPool") || !Impersonated("vdi.desku.be", "VdiPool") {
-		t.Error("desktop pools are listed, or not impersonated")
+	for _, kind := range []string{"VdiPool", "VdiInstance"} {
+		if Listed("vdi.desku.be", kind) || !Impersonated("vdi.desku.be", kind) {
+			t.Errorf("%s is listed, or not impersonated", kind)
+		}
 	}
 	for _, kind := range []string{"VdiClaim", "VdiPairing"} {
 		if _, ok := LookupKind(kind); ok {

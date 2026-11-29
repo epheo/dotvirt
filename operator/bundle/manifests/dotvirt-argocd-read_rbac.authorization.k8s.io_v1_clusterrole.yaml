@@ -130,6 +130,7 @@ rules:
   resources:
   - vdiclasses
   - vdipools
+  - vdiinstances
   verbs:
   - get
   - list
