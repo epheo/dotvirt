@@ -1,5 +1,6 @@
 <script lang="ts">
 	import {
+		desktopRef,
 		desktopState,
 		joinClaims,
 		person,
@@ -15,11 +16,13 @@
 	import Card from '#lib/components/Card.svelte';
 	import ClassMissing from './ClassMissing.svelte';
 	import DesktopActions from './DesktopActions.svelte';
+	import DesktopGit from './DesktopGit.svelte';
+	import DesktopHistory from './DesktopHistory.svelte';
 	import DesktopsFrame from './DesktopsFrame.svelte';
 	import UnlistedNote from './UnlistedNote.svelte';
 
 	// A desktop made one by one: who it is for, what it runs, how it stands,
-	// and its acts.
+	// what git declares of it, and its acts.
 	let { scope }: { scope: Extract<Scope, { kind: 'desktop' }> } = $props();
 
 	const data = $derived(desktops.value?.synced ? desktops.value : null);
@@ -185,7 +188,17 @@
 						</dl>
 					</Card>
 				{/if}
+
+				<DesktopGit
+					ref={desktopRef(desktop)}
+					git={desktop}
+					who="A project admin"
+					pooled={desktop.pooled}
+				/>
 			</div>
+			{#if desktop.sourceFile}
+				<DesktopHistory ref={desktopRef(desktop)} project={scope.project} />
+			{/if}
 		{/if}
 	{/snippet}
 </DesktopsFrame>

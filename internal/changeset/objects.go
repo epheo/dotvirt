@@ -136,6 +136,7 @@ func (r *Reader) DeclaredKinds(proj project.ProjectInfo) ([]DeclaredKind, error)
 // ObjectSpec reads a declared object of resource back as the form spec its
 // create route accepts, so the same form can edit it. A manifest the form
 // cannot represent (hand-written settings) is refused, never approximated.
+// A resource no form renders reads back as its manifest alone.
 // kinds are those of resource the reader may list where the object lives:
 // one of any other kind reads as undeclared. A reader of the whole repo
 // (whole) reads the file; anyone else the object's own document of it.
@@ -162,6 +163,9 @@ func (r *Reader) ObjectSpec(proj project.ProjectInfo, resource string, kinds []m
 		content = []byte(doc.raw)
 	}
 	out.Manifest = string(content)
+	if row, _ := model.LookupResource(resource); !row.NetworkFamily {
+		return out, nil
+	}
 	spec, err := netgen.Decode(content)
 	if err != nil {
 		out.Reason = err.Error()

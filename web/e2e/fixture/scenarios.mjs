@@ -2291,19 +2291,21 @@ const deskube = {
 				// A held desktop is its claim's person's; a warm one no one's.
 				desk('web-prod', 'eng-7hq2k', {
 					pool: 'eng',
+					pooled: true,
 					owner: 'alice',
 					session: 'busy',
 					claim: 'eng-alice',
 				}),
 				desk('web-prod', 'eng-p4x9m', {
 					pool: 'eng',
+					pooled: true,
 					owner: 'bob',
 					running: false,
 					phase: 'Stopped',
 					session: undefined,
 					claim: 'eng-bob',
 				}),
-				desk('web-prod', 'eng-w2c8d', { pool: 'eng' }),
+				desk('web-prod', 'eng-w2c8d', { pool: 'eng', pooled: true }),
 			],
 		},
 		{
@@ -2528,6 +2530,78 @@ const desktopsunseen = {
 	},
 };
 
+// What git declares beside what runs: eng and carol-dev in git and synced,
+// render in git and refused, lab, ops-desk and the class cad not in git, and
+// eng-old a desktop eng let go of, still carrying its labels.
+const gitOf = (path, sync = 'Synced', more = {}) => ({
+	sourceFile: path,
+	sync,
+	health: 'Healthy',
+	...more,
+});
+const deskubeGit = {
+	...deskube,
+	classes: deskube.classes.map((c) =>
+		c.name === 'office' ? { ...c, ...gitOf('desktop-classes/office.yaml') } : c,
+	),
+	pools: deskube.pools.map((p) =>
+		p.name === 'eng'
+			? { ...p, ...gitOf('web-prod/desktop-pools/eng.yaml') }
+			: p.name === 'render'
+				? {
+						...p,
+						...gitOf('batch-prod/desktop-pools/render.yaml', 'OutOfSync', {
+							syncError:
+								'admission webhook "vdipool.desku.be" denied the request: seats below held',
+						}),
+					}
+				: p,
+	),
+	desktops: [
+		...deskube.desktops.map((d) =>
+			d.name === 'carol-dev' ? { ...d, ...gitOf('web-prod/desktops/carol-dev.yaml') } : d,
+		),
+		desk('web-prod', 'eng-old', {
+			pooled: true,
+			owner: 'zoe',
+			running: false,
+			phase: 'Stopped',
+			session: undefined,
+		}),
+	],
+};
+const desktopsgit = { ...desktops, name: 'desktopsgit', desktops: deskubeGit };
+// A project viewer: it reads them all and may adopt none, nor is told a
+// class's file.
+const desktopsgitviewer = {
+	...desktopsgit,
+	name: 'desktopsgitviewer',
+	desktops: {
+		...deskubeGit,
+		classes: deskubeGit.classes.map((c) => ({ ...c, sourceFile: undefined })),
+	},
+	capabilities: {
+		default: {
+			desktopPool: { create: false, update: false, delete: false },
+			desktop: { create: false, update: false, delete: false },
+		},
+		cluster: { desktopClass: { create: false, update: false, delete: false } },
+	},
+};
+// A project admin on an install whose Argo CD applies no desktop as the
+// project's own account yet.
+const desktopsgitheld = {
+	...desktopsgit,
+	name: 'desktopsgitheld',
+	capabilities: {
+		default: {
+			desktopPool: { create: false, update: false, delete: false },
+			desktop: { create: false, update: false, delete: false },
+			desktopsHeld: true,
+		},
+	},
+};
+
 // --- publishing ---
 // The install publishes under apps.example.com. team-web may be turned on and
 // its web-edge namespace, on a VM Network of its own, is not reached; this
@@ -2676,6 +2750,9 @@ export const scenarios = {
 	desktopsgrants,
 	desktopsungranted,
 	desktopsunseen,
+	desktopsgit,
+	desktopsgitviewer,
+	desktopsgitheld,
 	classquota,
 	replicatedquota,
 	publishing,

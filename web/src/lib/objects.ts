@@ -144,7 +144,8 @@ export const canAuthorRef = (ref: ObjectRef) => objectGate(ref, 'update').ok;
 /**
  * Read the object back from git and open its form with those values. A manifest
  * the form has no field for (the server says why, or the form's own row model
- * is narrower) opens as the manifest itself.
+ * is narrower) opens as the manifest itself, as does one no form renders (no
+ * spec and no reason).
  */
 export async function openEdit(ref: ObjectRef) {
 	// The read outlasts a click: a dialog opened or closed meanwhile is the
@@ -162,7 +163,9 @@ export async function openEdit(ref: ObjectRef) {
 		sourceFile: read.sourceFile,
 		yaml: read.manifest,
 		baseBlob: read.baseBlob,
-		reason: read.reason ?? 'the form holds one selector and one port per rule',
+		reason:
+			read.reason ??
+			(read.spec !== undefined ? 'the form holds one selector and one port per rule' : ''),
 	};
 }
 

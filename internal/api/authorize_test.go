@@ -241,6 +241,8 @@ var authorRoutes = []struct {
 	{http.MethodPut, "/api/objects/networkpolicy/web/p1", `{"yaml":"kind: NetworkPolicy"}`, "StageUpdateManifest"},
 	{http.MethodDelete, "/api/objects/networkpolicy/web/p1", ``, "StageDelete"},
 	{http.MethodPost, "/api/objects/networkpolicy/web/p1/restore", `{"hash":"` + hash40 + `"}`, "RestoreVersion"},
+	{http.MethodPut, "/api/objects/desktoppool/web/lab", `{"yaml":"kind: VdiPool"}`, "StageUpdateManifest"},
+	{http.MethodPost, "/api/objects/desktop/web/solo/restore", `{"hash":"` + hash40 + `"}`, "RestoreVersion"},
 	{http.MethodPost, "/api/templates/deploy", `{"namespace":"web","template":"t"}`, "StageDeployFromTemplate"},
 	// A dry run renders without staging, so it keeps the stage's gate: only
 	// someone who may stage sees what staging would write.
@@ -254,6 +256,7 @@ var authorRoutes = []struct {
 	// The adoption captures read the cluster before staging, so passing the
 	// gate is all these assert for the editor.
 	{http.MethodPost, "/api/objects/networkpolicy/web/p1/adopt", ``, ""},
+	{http.MethodPost, "/api/objects/desktoppool/web/lab/adopt", ``, ""},
 }
 
 // The routes no stand-in right gates: propose and revert reach the

@@ -205,6 +205,39 @@ func TestAPoolsDesktopsAreThoseItControls(t *testing.T) {
 	}
 }
 
+// Pooled reads a pool's hold from any label a pool sets, alone, as from an
+// owner reference: a desktop its pool let go of keeps the labels and loses
+// the controller, and still is no desktop a repo may declare.
+func TestPooledReadsAPoolsLabelsAlone(t *testing.T) {
+	s, _ := newSnapshot(t)
+	for _, label := range []string{"vdi.desku.be/pool", "vdi.desku.be/claim", "vdi.desku.be/claim-uid"} {
+		d := desktop("team-a", "orphan-"+strings.TrimPrefix(label, "vdi.desku.be/"), nil)
+		d.SetLabels(map[string]string{label: "x"})
+		mustAdd(t, s.instances, d)
+	}
+	mustAdd(t, s.instances, controlled(desktop("team-a", "owned", nil), "vdi.desku.be/v1alpha1", "VdiPool", "lab", false))
+	mustAdd(t, s.instances, controlled(desktop("team-a", "other-group", nil), "other.example/v1", "VdiPool", "lab", true))
+	labelled := desktop("team-a", "other-label", nil)
+	labelled.SetLabels(map[string]string{"app": "lab"})
+	mustAdd(t, s.instances, labelled)
+	mustAdd(t, s.instances, desktop("team-a", "solo", nil))
+
+	pooled := map[string]bool{}
+	for _, d := range s.Overview(everything("team-a"), nil).Desktops {
+		if d.Pool != "" {
+			t.Errorf("%s reads as controlled by pool %s", d.Name, d.Pool)
+		}
+		pooled[d.Name] = d.Pooled
+	}
+	want := map[string]bool{
+		"orphan-pool": true, "orphan-claim": true, "orphan-claim-uid": true, "owned": true,
+		"other-group": false, "other-label": false, "solo": false,
+	}
+	if fmt.Sprint(pooled) != fmt.Sprint(want) {
+		t.Fatalf("pooled = %v, want %v", pooled, want)
+	}
+}
+
 // Where the pool is not shown, its desktops are shown with the others.
 func TestAPoolsDesktopNeverHidesWithItsPool(t *testing.T) {
 	s, _ := newSnapshot(t)

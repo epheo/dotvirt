@@ -164,7 +164,8 @@ type ObjectRef struct {
 // ObjectSpec is a git-declared object read back for editing: GET
 // /api/objects/{resource}/{namespace}/{name}. Spec is the same JSON the
 // matching create route accepts, when the form can express the manifest; else
-// Reason says why not and the manifest itself is what gets edited.
+// Reason says why not and the manifest itself is what gets edited. A resource
+// no form renders carries neither.
 type ObjectSpec struct {
 	Resource   string          `json:"resource"`
 	Namespace  string          `json:"namespace"` // ClusterScopeNS ("cluster") for a cluster-scoped object

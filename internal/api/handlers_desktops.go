@@ -1,14 +1,20 @@
 package api
 
 import (
+	"context"
 	"net/http"
 
+	"github.com/epheo/dotvirt/internal/argo"
+	"github.com/epheo/dotvirt/internal/auth"
+	"github.com/epheo/dotvirt/internal/cluster"
 	"github.com/epheo/dotvirt/internal/desktops"
+	"github.com/epheo/dotvirt/internal/model"
+	"github.com/epheo/dotvirt/internal/project"
 )
 
 // handleDesktops serves the desktops' live state in the caller's project
-// namespaces, narrowed by ?project= or ?namespace=. Any caller may ask; each
-// kind shows where the caller may list it.
+// namespaces, narrowed by ?project= or ?namespace=, and what git declares of
+// them. Any caller may ask; each kind shows where the caller may list it.
 func (s *Server) handleDesktops(w http.ResponseWriter, r *http.Request) {
 	sc, nss, ok := s.containerScope(w, r)
 	if !ok {
@@ -22,8 +28,11 @@ func (s *Server) handleDesktops(w http.ResponseWriter, r *http.Request) {
 	// Whether the caller lists a kind anywhere reads its whole view: a page
 	// narrowed to a namespace it lists nothing in still says what it may not
 	// list there.
-	all := repoNamespaces(s.resolver.Resolve(s.state.Namespaces(), v.names))
-	writeJSON(w, s.desktops.Overview(s.desktopsReadable(v, nss, all)))
+	projects := s.resolver.Resolve(s.state.Namespaces(), v.names)
+	readable, unlisted := s.desktopsReadable(v, nss, repoNamespaces(projects))
+	out := s.desktops.Overview(readable, unlisted)
+	s.desktopsGitFor(r.Context(), sc.id, sc.cluster, projects, readable).declare(&out)
+	writeJSON(w, out)
 }
 
 // desktopsReadable is what the caller may list: each namespaced kind in scope,
@@ -73,4 +82,56 @@ func (s *Server) listsAnyDesktopKind(v callerView, namespaces []string) bool {
 		}
 	}
 	return false
+}
+
+// desktopsGit is what one caller's desktops pull tells of git beside the rows
+// readable shows. A pool's file and a desktop's go to whoever reads it, as the
+// object routes read its own document to them; a class's to who may create
+// classes, the readers of its object routes, who alone read its apply error.
+type desktopsGit struct {
+	drift   func(kind, namespace, name string) (argo.Drift, bool)
+	file    func(kind, namespace, name string) string
+	authors bool
+}
+
+func (s *Server) desktopsGitFor(ctx context.Context, id auth.Identity, c *cluster.Client, projects []project.ProjectInfo, readable map[desktops.Kind]bool) desktopsGit {
+	authors := readable[desktops.Kind{Resource: desktops.GVRClass.Resource}] && s.cfg.PlatformRepo != "" &&
+		s.capable(ctx, id, c, kindAction(verbCreate, model.KindVdiClass, ""))
+	return desktopsGit{drift: s.driftFor, file: s.declaredIn(projects, authors), authors: authors}
+}
+
+// classErrorForReaders stands in for a class's apply error to a reader who
+// may not author classes: Argo CD's message is the platform repo's.
+const classErrorForReaders = "the platform could not apply this class"
+
+// declare sets each class's, pool's and desktop made one by one's file and
+// drift in out. A pooled desktop gets neither: no repo declares it.
+func (g desktopsGit) declare(out *model.Desktops) {
+	for i := range out.Classes {
+		c := &out.Classes[i]
+		c.SourceFile = g.file(model.KindVdiClass.Kind, "", c.Name)
+		if d, ok := g.drift(model.KindVdiClass.Kind, "", c.Name); ok {
+			c.Sync, c.Health, c.SyncError = d.Sync, d.Health, d.Message
+			if !g.authors && c.SyncError != "" {
+				c.SyncError = classErrorForReaders
+			}
+		}
+	}
+	for i := range out.Pools {
+		p := &out.Pools[i]
+		p.SourceFile = g.file(model.KindVdiPool.Kind, p.Namespace, p.Name)
+		if d, ok := g.drift(model.KindVdiPool.Kind, p.Namespace, p.Name); ok {
+			p.Sync, p.Health, p.SyncError = d.Sync, d.Health, d.Message
+		}
+	}
+	for i := range out.Desktops {
+		d := &out.Desktops[i]
+		if d.Pooled {
+			continue
+		}
+		d.SourceFile = g.file(model.KindVdiInstance.Kind, d.Namespace, d.Name)
+		if dr, ok := g.drift(model.KindVdiInstance.Kind, d.Namespace, d.Name); ok {
+			d.Sync, d.Health, d.SyncError = dr.Sync, dr.Health, dr.Message
+		}
+	}
 }

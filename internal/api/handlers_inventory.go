@@ -180,7 +180,7 @@ func (s *Server) InventoryForIdentity(ctx context.Context, id auth.Identity) (mo
 	inv.TasksVersion = s.tasksWatermark(s.taskScope(id, projects, v, platformAuthor, grants.nodes, narrow))
 	inv.ReplicationVersion = s.replicationWatermark(ctx, id, userCluster, v)
 	inv.RoutesVersion = s.routesWatermark(ctx, id, userCluster, visible)
-	inv.DesktopsVersion = s.desktopsWatermark(v, repoNamespaces(projects))
+	inv.DesktopsVersion = s.desktopsWatermark(v, projects)
 	return inv, nil
 }
 

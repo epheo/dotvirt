@@ -1,8 +1,8 @@
 package model
 
 // Desktops is GET /api/desktops: the desktops' live state in the caller's
-// project namespaces, each kind where the caller may list it. None of it is
-// read from git.
+// project namespaces, each kind where the caller may list it, and beside a
+// class, a pool and a desktop made one by one what git declares of it.
 type Desktops struct {
 	// Synced is false until every served kind's first list landed, while an
 	// empty list means unknown rather than none.
@@ -35,6 +35,13 @@ type DesktopKind struct {
 type DesktopClass struct {
 	Name  string `json:"name"`
 	Image string `json:"image"`
+	// SourceFile is the file declaring it in the platform repo, told to a
+	// caller who may create classes. The class's own Argo CD drift goes to
+	// whoever reads the class, its apply error to that author alone.
+	SourceFile string     `json:"sourceFile,omitempty"`
+	Sync       SyncStatus `json:"sync,omitempty"`
+	Health     string     `json:"health,omitempty"`
+	SyncError  string     `json:"syncError,omitempty"`
 }
 
 // DesktopPool is a set of desktops of one class that people claim.
@@ -57,6 +64,12 @@ type DesktopPool struct {
 	Conditions   []DesktopCondition `json:"conditions,omitempty"`
 	// Desktops are the ones the pool made, where the caller may list them.
 	Desktops []Desktop `json:"desktops"`
+	// SourceFile is the file declaring the pool in its project's repo, empty
+	// when git does not; Sync, Health and SyncError are its own Argo CD drift.
+	SourceFile string     `json:"sourceFile,omitempty"`
+	Sync       SyncStatus `json:"sync,omitempty"`
+	Health     string     `json:"health,omitempty"`
+	SyncError  string     `json:"syncError,omitempty"`
 }
 
 // DesktopSubject is one User or Group a pool lets claim.
@@ -96,8 +109,12 @@ type Desktop struct {
 	// Restarting: a restart was asked for that DeskuBe has not rolled out
 	// yet, its status.restart not the request's value.
 	Restarting bool `json:"restarting,omitempty"`
-	// Pool is the pool that made it, empty for a desktop made one by one.
+	// Pool is the pool controlling it, empty for one made one by one, and
+	// for a pool's desktop its pool let go of.
 	Pool string `json:"pool,omitempty"`
+	// Pooled: a pool holds it or did, by owner reference or by a label only
+	// a pool sets. DeskuBe makes it, so no repo declares it.
+	Pooled bool `json:"pooled,omitempty"`
 	// Claim is the Bound claim holding it, where the caller may list claims.
 	Claim string `json:"claim,omitempty"`
 	// ClaimUID is the UID of the claim its pool holds it for, which an act
@@ -105,6 +122,12 @@ type Desktop struct {
 	// reads one.
 	ClaimUID   string             `json:"-"`
 	Conditions []DesktopCondition `json:"conditions,omitempty"`
+	// SourceFile, Sync, Health and SyncError read as a pool's, on a desktop
+	// made one by one only.
+	SourceFile string     `json:"sourceFile,omitempty"`
+	Sync       SyncStatus `json:"sync,omitempty"`
+	Health     string     `json:"health,omitempty"`
+	SyncError  string     `json:"syncError,omitempty"`
 }
 
 // DesktopClaim is a person's claim on a desktop: through a pool, or on one

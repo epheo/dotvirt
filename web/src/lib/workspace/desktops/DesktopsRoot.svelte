@@ -5,6 +5,7 @@
 	import { DESKTOPS_TABS } from '#lib/nav.js';
 	import { desktops } from '#lib/state/desktops.svelte.js';
 	import Card from '#lib/components/Card.svelte';
+	import SyncBadge from '#lib/components/SyncBadge.svelte';
 	import DesktopTable from './DesktopTable.svelte';
 	import DesktopsFrame from './DesktopsFrame.svelte';
 	import MissingClasses from './MissingClasses.svelte';
@@ -90,7 +91,19 @@
 								<tbody>
 									{#each d.classes as c (c.name)}
 										<tr class="hover:bg-select-soft">
-											<td class="{TD} pl-card font-mono text-xs font-medium">{c.name}</td>
+											<td class="{TD} pl-card font-mono text-xs font-medium">
+												<a
+													class="text-accent-ink hover:underline"
+													href="/desktops?tab=classes&class={encodeURIComponent(c.name)}"
+												>
+													{c.name}
+												</a>
+												{#if c.sync && c.sync !== 'Synced'}<SyncBadge
+														sync={c.sync}
+														error={c.syncError ?? ''}
+														compact
+													/>{/if}
+											</td>
 											<td class="{TD} pr-card font-mono text-xs break-all text-ink-muted">
 												{c.image}
 											</td>

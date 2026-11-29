@@ -162,11 +162,11 @@ describe('unlisted kinds', () => {
 	];
 	it('says each kind once, where it is not shown, and who may let the caller read it', () => {
 		expect(unlistedLines(unlisted, null)).toEqual([
-			'Desktops in batch-prod, db-prod are not shown to you: a platform admin can let you read them.',
+			'Desktops in batch-prod, db-prod are not shown to you: a project admin can let you read them.',
 			'Claims in db-prod are not shown to you: a project admin can let you read them.',
 		]);
 		expect(unlistedLines(unlisted, new Set(['batch-prod']), true)).toEqual([
-			'Desktops here are not shown to you: a platform admin can let you read them.',
+			'Desktops here are not shown to you: a project admin can let you read them.',
 		]);
 	});
 	it('lists only what the answer covers and does not name', () => {

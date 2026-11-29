@@ -4,6 +4,7 @@
 import type {
 	Desktop,
 	DesktopClaim,
+	DesktopClass,
 	DesktopCondition,
 	DesktopKind,
 	DesktopPool,
@@ -176,11 +177,11 @@ export function restartHeld(d: Pick<Desktop, 'phase' | 'class' | 'conditions'>):
 export const sessionLabel = (s?: string): string =>
 	s === 'busy' ? 'In session' : s === 'free' ? 'No session' : '-';
 
-// Each namespaced kind, and who may let the caller read it: desktops carry a
-// pairing PIN, so the platform grants them, not the project.
+// Each namespaced kind, and who may let the caller read it: DeskuBe's viewer
+// roles join view, which a project admin grants.
 const KINDS: Record<string, { name: string; who: string }> = {
 	vdipools: { name: 'Pools', who: 'a project admin' },
-	vdiinstances: { name: 'Desktops', who: 'a platform admin' },
+	vdiinstances: { name: 'Desktops', who: 'a project admin' },
 	vdiclaims: { name: 'Claims', who: 'a project admin' },
 };
 
@@ -275,6 +276,24 @@ export function byProject(
 	}
 	return out;
 }
+
+// The draft identity of what a repo may declare: a pool, a desktop made one
+// by one, or a class, in the platform repo.
+export const poolRef = (p: Pick<DesktopPool, 'namespace' | 'name'>) => ({
+	resource: 'desktoppool',
+	namespace: p.namespace,
+	name: p.name,
+});
+export const desktopRef = (d: Pick<Desktop, 'namespace' | 'name'>) => ({
+	resource: 'desktop',
+	namespace: d.namespace,
+	name: d.name,
+});
+export const classRef = (c: Pick<DesktopClass, 'name'>) => ({
+	resource: 'desktopclass',
+	namespace: 'cluster',
+	name: c.name,
+});
 
 // The project holding each namespace.
 export const projectOf = (projects: readonly Project[]): Map<string, string> =>

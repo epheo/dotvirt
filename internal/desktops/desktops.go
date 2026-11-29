@@ -4,9 +4,10 @@
 //
 // Two reads leave here. Overview: each namespaced kind where the caller may
 // list it, the classes for a caller who may list them cluster-wide, and the
-// kinds it may not list beside those, from its own rights alone. Desktop and
-// Instance: one desktop and the claim holding it, or the desktop alone, which
-// an act addresses, trusted only while Fresh.
+// kinds it may not list beside those, from its own rights alone; Declarable
+// names those of its objects a repo may declare. Desktop and Instance: one
+// desktop and the claim holding it, or the desktop alone, which an act
+// addresses, trusted only while Fresh.
 package desktops
 
 import (
@@ -368,6 +369,33 @@ func (s *Snapshot) Overview(readable map[Kind]bool, unlisted []Kind) model.Deskt
 	return out
 }
 
+// Declarable is each object Overview(readable) shows that a repo may declare:
+// the classes, the pools, and the desktops no pool holds.
+func (s *Snapshot) Declarable(readable map[Kind]bool) []model.ObjectRef {
+	if !s.started.Load() {
+		return nil
+	}
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	var out []model.ObjectRef
+	if readable[Kind{Resource: GVRClass.Resource}] {
+		for _, c := range s.classes.Rows {
+			out = append(out, model.ObjectRef{Kind: model.KindVdiClass.Kind, Name: c.Name})
+		}
+	}
+	for _, p := range s.pools.Rows {
+		if readable[Kind{p.Namespace, GVRPool.Resource}] {
+			out = append(out, model.ObjectRef{Kind: model.KindVdiPool.Kind, Namespace: p.Namespace, Name: p.Name})
+		}
+	}
+	for _, d := range s.instances.Rows {
+		if readable[Kind{d.Namespace, GVRInstance.Resource}] && !d.Pooled {
+			out = append(out, model.ObjectRef{Kind: model.KindVdiInstance.Kind, Namespace: d.Namespace, Name: d.Name})
+		}
+	}
+	return out
+}
+
 // holds reports whether c holds the desktop it names. A claim naming a desktop
 // it does not hold is no claim of the desktop's: a stranger's is refused.
 func holds(c model.DesktopClaim) bool { return c.Desktop != "" && c.Phase == "Bound" }
@@ -543,6 +571,7 @@ func decodeInstance(u *unstructured.Unstructured) (model.Desktop, bool) {
 		Session:    doc.Status.SessionState,
 		Restarting: asked != "" && asked != doc.Status.Restart && len(asked) <= maxRestartBytes,
 		Pool:       madeBy(u),
+		Pooled:     PoolHeld(u),
 		ClaimUID:   u.GetLabels()[claimUIDLabel],
 		Conditions: doc.Status.Conditions,
 	}, true

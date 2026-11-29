@@ -4,6 +4,7 @@
 		count,
 		duration,
 		joinClaims,
+		poolRef,
 		poolState,
 		readyOf,
 		seatParts,
@@ -16,13 +17,16 @@
 	import { desktops } from '#lib/state/desktops.svelte.js';
 	import Card from '#lib/components/Card.svelte';
 	import ClassMissing from './ClassMissing.svelte';
+	import DesktopGit from './DesktopGit.svelte';
+	import DesktopHistory from './DesktopHistory.svelte';
 	import DesktopTable from './DesktopTable.svelte';
 	import DesktopsFrame from './DesktopsFrame.svelte';
 	import RepoLink from './RepoLink.svelte';
 	import UnlistedNote from './UnlistedNote.svelte';
 
-	// One pool: how its seats stand, its rules, whether DeskuBe can make its
-	// desktops, and its desktops with the people holding them.
+	// One pool: how its seats stand, its rules, what git declares of it,
+	// whether DeskuBe can make its desktops, and its desktops with the people
+	// holding them.
 	let { scope }: { scope: Extract<Scope, { kind: 'pool' }> } = $props();
 
 	const data = $derived(desktops.value?.synced ? desktops.value : null);
@@ -212,6 +216,8 @@
 						</div>
 					</dl>
 				</Card>
+
+				<DesktopGit ref={poolRef(pool)} git={pool} who="A project admin" />
 			</div>
 
 			{@const shown = may?.lists(pool.namespace, 'vdiinstances') ?? false}
@@ -247,6 +253,9 @@
 					</DesktopTable>
 				{/if}
 			</Card>
+			{#if pool.sourceFile}
+				<DesktopHistory ref={poolRef(pool)} project={scope.project} />
+			{/if}
 		{/if}
 	{/snippet}
 </DesktopsFrame>

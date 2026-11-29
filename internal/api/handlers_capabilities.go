@@ -78,6 +78,15 @@ func objectFields(dst *model.ObjectCaps, k model.Kind, ns string, unserved map[m
 	}
 }
 
+// manifestFields are dst's create and update of kind k in ns, for a kind the
+// object routes adopt and edit as its manifest and never delete.
+func manifestFields(dst *model.ObjectCaps, k model.Kind, ns string) []capField {
+	return []capField{
+		{&dst.Create, kindAction(verbCreate, k, ns)},
+		{&dst.Update, kindAction(verbUpdate, k, ns)},
+	}
+}
+
 // fill answers every field.
 func (s *Server) fill(ctx context.Context, id auth.Identity, c *cluster.Client, fields []capField) {
 	acts := make([]action, len(fields))
@@ -115,7 +124,7 @@ func (s *Server) clusterCaps(ctx context.Context, id auth.Identity, c *cluster.C
 		fields = append(fields, capField{&out.Replication, replicationRead}, capField{&out.ReplicationRepair, replicationRepair})
 	}
 	if s.cfg.PlatformRepo != "" {
-		un = s.unserved(ctx, model.KindCUDN, model.KindNNCP, model.KindEgressIP, model.KindExtRoute, model.KindANP, model.KindBANP, model.KindUDN)
+		un = s.unserved(ctx, model.KindCUDN, model.KindNNCP, model.KindEgressIP, model.KindExtRoute, model.KindANP, model.KindBANP, model.KindUDN, model.KindVdiClass)
 		fields = append(fields, objectFields(&out.Network, model.KindCUDN, "", un)...)
 		fields = append(fields, objectFields(&out.Uplink, model.KindNNCP, "", un)...)
 		fields = append(fields, objectFields(&out.EgressIP, model.KindEgressIP, "", un)...)
@@ -123,6 +132,9 @@ func (s *Server) clusterCaps(ctx context.Context, id auth.Identity, c *cluster.C
 		fields = append(fields, objectFields(&out.AdminNetworkPolicy, model.KindANP, "", un)...)
 		fields = append(fields, objectFields(&out.BaselineAdminNetworkPolicy, model.KindBANP, "", un)...)
 		fields = append(fields, capField{&out.SharedLibrary, ask(verbCreate, ssarVMTemplate, "")})
+		if !un[model.KindVdiClass] {
+			fields = append(fields, manifestFields(&out.DesktopClass, model.KindVdiClass, "")...)
+		}
 	}
 	if s.gateways != nil && s.gateways.Started() {
 		fields = append(fields, capField{&out.Gateways, gatewaysRead})
@@ -152,7 +164,7 @@ func (s *Server) clusterCaps(ctx context.Context, id auth.Identity, c *cluster.C
 	owners, _ := json.Marshal([]string{id.Username})
 	out.GrantAdmin = s.newProjectCap(ctx, id, c, `{"name":"`+newNamespace+`","owners":`+string(owners)+`}`)
 	out.DRSEnable, out.DRSPSI, out.DRSDisable = s.drsCaps(ctx, id, c)
-	for _, o := range []model.ObjectCaps{out.Network, out.Uplink, out.EgressIP, out.ExternalRoute, out.AdminNetworkPolicy, out.BaselineAdminNetworkPolicy} {
+	for _, o := range []model.ObjectCaps{out.Network, out.Uplink, out.EgressIP, out.ExternalRoute, out.AdminNetworkPolicy, out.BaselineAdminNetworkPolicy, out.DesktopClass} {
 		out.Platform = out.Platform || o.Create || o.Update || o.Delete
 	}
 	out.Platform = out.Platform || out.SharedLibrary || out.NamespaceCreate || out.VMNetwork || out.GrantAdmin ||
@@ -213,7 +225,7 @@ func (s *Server) namespaceCaps(ctx context.Context, sc scope, ns string) model.N
 		{&out.BootImageDelete, bootImageDeleteAction(ns)},
 		{&out.NetworkAttachment.Delete, kindAction(verbDelete, model.KindNAD, ns)},
 	}
-	un := s.unserved(ctx, model.KindNAD, model.KindUDN, model.KindNetpol, model.KindEgressFW)
+	un := s.unserved(ctx, model.KindNAD, model.KindUDN, model.KindNetpol, model.KindEgressFW, model.KindVdiPool, model.KindVdiInstance)
 	if !un[model.KindNAD] {
 		fields = append(fields, capField{&out.NetworkAttachment.Update, kindAction(verbUpdate, model.KindNAD, ns)})
 	}
@@ -229,7 +241,28 @@ func (s *Server) namespaceCaps(ctx context.Context, sc scope, ns string) model.N
 	fields = append(fields, objectFields(&out.Network, model.KindUDN, ns, un)...)
 	fields = append(fields, objectFields(&out.NetworkPolicy, model.KindNetpol, ns, un)...)
 	fields = append(fields, objectFields(&out.EgressFirewall, model.KindEgressFW, ns, un)...)
+	// A tenant repo declares the desktop kinds only once Argo CD applies them
+	// as the project's own account: until then what the caller could author
+	// is weighed apart, and only said.
+	rule := s.tenantKindRule()
+	var held [2]model.ObjectCaps
+	for i, d := range []struct {
+		dst  *model.ObjectCaps
+		kind model.Kind
+	}{{&out.DesktopPool, model.KindVdiPool}, {&out.Desktop, model.KindVdiInstance}} {
+		if un[d.kind] {
+			continue
+		}
+		dst := d.dst
+		if !rule.Declarable(d.kind.Group, d.kind.Kind) {
+			dst = &held[i]
+		}
+		fields = append(fields, manifestFields(dst, d.kind, ns)...)
+	}
 	s.fill(ctx, sc.id, sc.cluster, fields)
+	for _, h := range held {
+		out.DesktopsHeld = out.DesktopsHeld || h.Create || h.Update
+	}
 	out.RepoRead = s.readsRepo(ctx, sc, ns) == nil
 	out.Project.RepoRead = s.readsRepo(ctx, sc, "") == nil
 	out.Project.TemplateEdit, _ = s.projectAuthor(ctx, sc.id, sc.cluster, sc.proj.Namespaces)

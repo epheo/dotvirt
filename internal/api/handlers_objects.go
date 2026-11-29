@@ -9,13 +9,15 @@ import (
 	"strings"
 
 	"github.com/epheo/dotvirt/internal/auth"
+	"github.com/epheo/dotvirt/internal/changeset"
 	"github.com/epheo/dotvirt/internal/cluster"
 	"github.com/epheo/dotvirt/internal/draft"
 	"github.com/epheo/dotvirt/internal/model"
 	"github.com/epheo/dotvirt/internal/project"
 )
 
-// The object routes act on one git-declared network-family object by the
+// The object routes act on one git-declared object of the network family, or
+// of the Adopted resources (desktop classes, pools and desktops), by the
 // identity its draft entry carries: /api/objects/{resource}/{namespace}/{name},
 // namespace "cluster" for a cluster-scoped one. They resolve their tier exactly
 // as the matching create route does - a namespaced object to the tenant project
@@ -30,8 +32,12 @@ import (
 func (s *Server) objectScope(w http.ResponseWriter, r *http.Request, verbs ...string) (sc scope, resource, ns, name string, ok bool) {
 	resource, ns, name = r.PathValue("resource"), r.PathValue("namespace"), r.PathValue("name")
 	res, known := model.LookupResource(resource)
-	if !known || !res.NetworkFamily {
+	if !known || !res.NetworkFamily && !res.Adopted {
 		fail(w, invalid(fmt.Errorf("object routes do not take %s", model.ResourceNoun(resource))))
+		return sc, "", "", "", false
+	}
+	if slices.Contains(verbs, verbDelete) && !res.NetworkFamily {
+		fail(w, invalid(fmt.Errorf("object routes do not delete %s", model.ResourceNoun(resource))))
 		return sc, "", "", "", false
 	}
 	if slices.Contains(verbs, verbCreate) || slices.Contains(verbs, verbUpdate) {
@@ -154,6 +160,11 @@ func (s *Server) handleObjectAdopt(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	desktop := draft.Resource(resource) == draft.ResourceDesktop
+	if desktop && s.pooledDesktop(r.Context(), sc, ns, name) {
+		fail(w, fmt.Errorf("%w: %s/%s is a pool's desktop: DeskuBe makes it, and git declares its pool", model.ErrInvalid, ns, name))
+		return
+	}
 	objs, unreadable, ok := s.captureAdoptable(w, r, sc, model.ObjectNamespace(ns))
 	if !ok {
 		return
@@ -170,7 +181,21 @@ func (s *Server) handleObjectAdopt(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	result, err := s.draft.AdoptObject(sc.id, sc.proj, picked[0])
+	if err == nil && (desktop || draft.Resource(resource) == draft.ResourceDesktopPool) {
+		result.Warning = changeset.JoinWarning(result.Warning, s.desktopsWarning(r.Context(), sc, ns, result))
+	}
 	respond(w, withUnreadable(result, ns, unreadable, nil), err)
+}
+
+// pooledDesktop reports whether the snapshot holds desktop ns/name as a
+// pool's, told only to a caller who may list the desktops there: the capture
+// skips one, so its refusal would otherwise read as not running.
+func (s *Server) pooledDesktop(ctx context.Context, sc scope, ns, name string) bool {
+	if s.desktops == nil || !s.capable(ctx, sc.id, sc.cluster, ask(verbList, ssarDesktops, ns)) {
+		return false
+	}
+	d, ok := s.desktops.Instance(ns, name)
+	return ok && d.Pooled
 }
 
 // handleObjectHistory lists the merged changes to one declared object's file.
@@ -242,12 +267,19 @@ func (s *Server) sourceFiles(ctx context.Context, id auth.Identity, c *cluster.C
 	if err != nil {
 		return func(string, string, string) string { return "" }
 	}
+	return s.declaredIn(projects, withPlatform)
+}
+
+// declaredIn is sourceFiles over projects, the caller's, each repo's index
+// read once per lookup function.
+func (s *Server) declaredIn(projects []project.ProjectInfo, withPlatform bool) func(kind, namespace, name string) string {
 	byNS := map[string]project.ProjectInfo{}
 	for _, p := range projects {
 		for _, ns := range p.Namespaces {
 			byNS[ns] = p
 		}
 	}
+	read := map[string]map[model.ObjectRef]string{}
 	return func(kind, namespace, name string) string {
 		var p project.ProjectInfo
 		if namespace == "" {
@@ -261,9 +293,10 @@ func (s *Server) sourceFiles(ctx context.Context, id auth.Identity, c *cluster.C
 		if p.Error != "" {
 			return ""
 		}
-		files, err := s.reader.DeclaredFiles(p)
-		if err != nil {
-			return ""
+		files, ok := read[p.Name]
+		if !ok {
+			files, _ = s.reader.DeclaredFiles(p)
+			read[p.Name] = files
 		}
 		return files[model.ObjectRef{Kind: kind, Namespace: namespace, Name: name}]
 	}

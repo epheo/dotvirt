@@ -124,6 +124,11 @@ dotvirt grants no read in Argo CD's own UI and never touches its RBAC. Argo CD's
 DeskuBe aggregates its pool, claim and desktop viewer roles into `view`, so every project persona reads pools, claims and desktops, and keeps the repo read where it declares them.
 No persona reads pairing requests.
 
+Whoever reads a pool, or a desktop made one by one, is shown the file declaring it and its Argo CD sync and health, its manifest, its history and each change in it.
+A class's file goes to who may create classes; its apply error too, the other class readers seeing that it failed.
+Adopting one asks create or update on its kind, and a repo that may declare it; until then a caller who could is told what holds it back.
+No route deletes one, and no one adopts a pool's desktop.
+
 ## What the platform sync account may bind
 
 With sync impersonation on, Argo applies the platform repo as `dotvirt-platform-sync`.

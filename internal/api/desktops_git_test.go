@@ -1,0 +1,439 @@
+package api
+
+import (
+	"encoding/json"
+	"net/http"
+	"slices"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+
+	authzv1 "k8s.io/api/authorization/v1"
+	"k8s.io/apimachinery/pkg/watch"
+
+	"github.com/epheo/dotvirt/internal/argo"
+	"github.com/epheo/dotvirt/internal/changeset"
+	"github.com/epheo/dotvirt/internal/desktops"
+	"github.com/epheo/dotvirt/internal/draft"
+	"github.com/epheo/dotvirt/internal/git"
+	"github.com/epheo/dotvirt/internal/model"
+	"github.com/epheo/dotvirt/pkg/tenancy"
+)
+
+const applications = "/apis/argoproj.io/v1alpha1/applications"
+
+// deskRes is one desktop object an Application reports: its live sync and
+// health, and the apply error its last sync left.
+type deskRes struct{ kind, ns, name, sync, health, message string }
+
+// deskApp is the Application reporting res, at resourceVersion rv.
+func deskApp(rv string, res ...deskRes) map[string]any {
+	live, results := []any{}, []any{}
+	for _, r := range res {
+		live = append(live, map[string]any{"group": desktops.Group, "kind": r.kind, "namespace": r.ns, "name": r.name,
+			"status": r.sync, "health": map[string]any{"status": r.health}})
+		if r.message != "" {
+			results = append(results, map[string]any{"group": desktops.Group, "kind": r.kind, "namespace": r.ns, "name": r.name,
+				"status": "SyncFailed", "message": r.message})
+		}
+	}
+	return map[string]any{
+		"apiVersion": "argoproj.io/v1alpha1", "kind": "Application",
+		"metadata": map[string]any{"name": "dotvirt-desktops", "namespace": "openshift-gitops", "resourceVersion": rv},
+		"spec":     map[string]any{"source": map[string]any{"repoURL": "https://forge/team-a.git"}},
+		"status": map[string]any{"resources": live,
+			"operationState": map[string]any{"phase": "Failed", "syncResult": map[string]any{"resources": results}}},
+	}
+}
+
+// What Argo CD reports at first: team-a-dev's pool synced, its desktop refused
+// with a reason, team-b-dev's pool missing, the class refused, and a pool's
+// desktop it applies anyway.
+var deskDrift = []deskRes{
+	{"VdiPool", "team-a-dev", "lab", "Synced", "Healthy", ""},
+	{"VdiInstance", "team-a-dev", "solo", "OutOfSync", "Degraded", "owner bob may not be set by the sync account"},
+	{"VdiInstance", "team-a-dev", "lab-1", "Synced", "Healthy", ""},
+	{"VdiPool", "team-b-dev", "lab", "OutOfSync", "Missing", ""},
+	{"VdiClass", "", "workstation", "OutOfSync", "Healthy", "image quay.io/deskube/desktop:1 not allowed"},
+}
+
+// deskDeclared is what git declares: the pools, team-a-dev's solo, the
+// class, and lab-1 by a file DeskuBe would refuse to apply.
+func deskDeclared() map[model.ObjectRef]string {
+	return map[model.ObjectRef]string{
+		{Kind: "VdiPool", Namespace: "team-a-dev", Name: "lab"}:       "team-a-dev/desktop-pools/lab.yaml",
+		{Kind: "VdiPool", Namespace: "team-b-dev", Name: "lab"}:       "team-b-dev/desktop-pools/lab.yaml",
+		{Kind: "VdiInstance", Namespace: "team-a-dev", Name: "solo"}:  "team-a-dev/desktops/solo.yaml",
+		{Kind: "VdiInstance", Namespace: "team-a-dev", Name: "lab-1"}: "team-a-dev/desktops/lab-1.yaml",
+		{Kind: "VdiInstance", Namespace: "team-a-dev", Name: "kept"}:  "team-a-dev/desktops/kept.yaml",
+		{Kind: "VdiClass", Name: "workstation"}:                       "desktop-classes/workstation.yaml",
+	}
+}
+
+// deskGitServer serves team-a-dev's and team-b-dev's desktops, lab's own two
+// among them, over git declaring d.declared and Argo CD reporting
+// deskDrift. The tenant lists every kind in team-a-dev and the classes, and
+// may create none. send reports another state of the Application.
+func deskGitServer(t *testing.T) (s *Server, d *planeDraft, src *desktopsSource, send func(map[string]any)) {
+	t.Helper()
+	fc := newFakeCluster(t)
+	fc.readsVMs = tenantSeesTeams
+	fc.ssar = andClasses(listsKinds(allKinds, "team-a-dev"))
+	d = &planeDraft{declared: deskDeclared()}
+	src = &desktopsSource{held: true}
+	s = desktopsServerWith(t, fc, src, d, Config{PlatformRepo: "https://forge/platform.git"})
+	fc.on(http.MethodGet, applications, unstructuredList("argoproj.io/v1alpha1", "Application", deskApp("1", deskDrift...)))
+	send = fc.watch(applications)
+	s.drift = syncedSnapshot(t, fc)
+	return s, d, src, send
+}
+
+// A pool's or a desktop's file and drift go to whoever reads it, a class's
+// file to who may create classes and its apply error to them alone; a pool's
+// desktops carry neither, whatever git or Argo CD say of them.
+func TestDesktopsPullTellsGitWithinTheCallersRights(t *testing.T) {
+	s, _, src, _ := deskGitServer(t)
+	// A desktop its pool let go of: no controller, one label a pool sets.
+	kept := deskInstance("team-a-dev", "kept", "Ready")
+	kept.SetLabels(map[string]string{"vdi.desku.be/pool": "lab"})
+	src.write(t, s, watch.Added, kept)
+
+	body := desktopsBody(t, s, tenantToken, "/api/desktops")
+	for _, leak := range []string{"team-b-dev/desktop-pools", "Missing", "not allowed", "desktop-classes/", "lab-1.yaml", "kept.yaml"} {
+		if strings.Contains(body, leak) {
+			t.Errorf("the tenant's pull carries %q: %s", leak, body)
+		}
+	}
+	var got model.Desktops
+	if err := json.Unmarshal([]byte(body), &got); err != nil {
+		t.Fatal(err)
+	}
+	if len(got.Pools) != 1 {
+		t.Fatalf("pools = %+v", got.Pools)
+	}
+	if p := got.Pools[0]; p.SourceFile != "team-a-dev/desktop-pools/lab.yaml" || p.Sync != model.SyncSynced || p.Health != "Healthy" {
+		t.Errorf("lab = %+v, want its file and Synced", p)
+	}
+	for _, d := range got.Pools[0].Desktops {
+		if !d.Pooled || d.SourceFile != "" || d.Sync != "" {
+			t.Errorf("pool desktop %s = %+v, want pooled with no file or drift", d.Name, d)
+		}
+	}
+	byName := map[string]model.Desktop{}
+	for _, d := range got.Desktops {
+		byName[d.Name] = d
+	}
+	if solo := byName["solo"]; solo.Pooled || solo.SourceFile != "team-a-dev/desktops/solo.yaml" || solo.Sync != model.SyncOutOfSync ||
+		solo.SyncError != "owner bob may not be set by the sync account" {
+		t.Errorf("solo = %+v, want its file and its own apply error", solo)
+	}
+	if k := byName["kept"]; !k.Pooled || k.Pool != "" || k.SourceFile != "" {
+		t.Errorf("kept = %+v, want pooled by its label alone, with no file", k)
+	}
+	if len(got.Classes) != 1 {
+		t.Fatalf("classes = %+v", got.Classes)
+	}
+	if c := got.Classes[0]; c.SourceFile != "" || c.Sync != model.SyncOutOfSync || c.SyncError != classErrorForReaders {
+		t.Errorf("a class reader who may not create classes reads %+v", c)
+	}
+
+	all := getDesktops(t, s, adminToken, "/api/desktops")
+	if c := all.Classes[0]; c.SourceFile != "desktop-classes/workstation.yaml" || c.SyncError != "image quay.io/deskube/desktop:1 not allowed" {
+		t.Errorf("a class author reads %+v", c)
+	}
+	for _, p := range all.Pools {
+		if p.Namespace == "team-b-dev" && (p.SourceFile != "team-b-dev/desktop-pools/lab.yaml" || p.Health != "Missing") {
+			t.Errorf("team-b-dev's lab as admin = %+v", p)
+		}
+	}
+}
+
+// A partial viewer's version moves with what its pull shows of git and of
+// Argo CD: a merge or a drift where it reads, never one where it does not.
+func TestDesktopsVersionMovesOnAMergeAndOnDrift(t *testing.T) {
+	s, d, _, send := deskGitServer(t)
+	version := desktopsVersion(t, s, tenantToken, teams...)
+	moved := func(what string, want bool) {
+		t.Helper()
+		got := desktopsVersion(t, s, tenantToken, teams...)
+		if (got != version) != want {
+			t.Errorf("%s: version %d then %d, want moved=%v", what, version, got, want)
+		}
+		version = got
+	}
+	drift := func(scope string, res ...deskRes) {
+		t.Helper()
+		gen := s.drift.ObjectDriftGen(scope)
+		send(deskApp("2", res...))
+		for deadline := time.Now().Add(5 * time.Second); s.drift.ObjectDriftGen(scope) == gen; time.Sleep(time.Millisecond) {
+			if time.Now().After(deadline) {
+				t.Fatalf("drift in %s never moved", scope)
+			}
+		}
+	}
+
+	d.declared[model.ObjectRef{Kind: "VdiPool", Namespace: "team-b-dev", Name: "lab"}] = "team-b-dev/pools.yaml"
+	moved("a merge in a namespace the tenant lists nothing in", false)
+	d.declared[model.ObjectRef{Kind: "VdiPool", Namespace: "team-a-dev", Name: "lab"}] = "team-a-dev/pools.yaml"
+	moved("a merge moving its pool's file", true)
+	delete(d.declared, model.ObjectRef{Kind: "VdiInstance", Namespace: "team-a-dev", Name: "solo"})
+	moved("a merge removing its desktop's file", true)
+	d.declared[model.ObjectRef{Kind: "VdiInstance", Namespace: "team-a-dev", Name: "lab-2"}] = "team-a-dev/desktops/lab-2.yaml"
+	moved("a file declaring a pool's desktop", false)
+
+	next := slices.Clone(deskDrift)
+	next[3].health = "Healthy"
+	drift("team-b-dev", next...)
+	moved("drift where the tenant lists nothing", false)
+	next[0].sync = "OutOfSync"
+	drift("team-a-dev", next...)
+	moved("its pool's drift", true)
+	next[4].message = "image quay.io/deskube/desktop:2 not allowed"
+	drift(argo.ClusterScope(desktops.Group, "VdiClass"), next...)
+	moved("the class's drift", true)
+}
+
+// The object routes read a pool, a desktop and a class back as their
+// manifest, their history and each change in it, under the readKinds and
+// history rules, and adopt each; none deletes one, and a pool's desktop is
+// never adopted.
+func TestDesktopObjectRoutes(t *testing.T) {
+	repo, c, _ := seedCommits(t, map[string]string{"team-a-dev/side.yaml": "x: 1\n"},
+		map[string]string{
+			"team-a-dev/desktop-pools/lab.yaml": poolManifest("lab", 2),
+			"team-a-dev/desktops/solo.yaml":     instanceManifest("solo"),
+		},
+		map[string]string{"team-a-dev/desktop-pools/lab.yaml": poolManifest("lab", 4)},
+	)
+	platform, pc, _ := seedCommits(t, map[string]string{"side.yaml": "x: 1\n"},
+		map[string]string{"desktop-classes/workstation.yaml": classManifest("workstation", 1)},
+		map[string]string{"desktop-classes/workstation.yaml": classManifest("workstation", 2)},
+	)
+
+	// tenant may do anything to pools and desktops in team-a-dev; poolsOnly
+	// lists its pools alone; blind may author both and list neither.
+	const poolsOnly, blind = "pools-only", "blind"
+	fc := newFakeCluster(t)
+	fc.namespaces[0].Annotations["dotvirt.io/repo"] = repo
+	fc.readsVMs = func(token, ns string) bool { return token != adminToken && ns == "team-a-dev" }
+	fc.ssar = func(token string, a *authzv1.ResourceAttributes) bool {
+		if token == adminToken {
+			return true
+		}
+		desk := a.Group == desktops.Group && a.Namespace == "team-a-dev" && (a.Resource == "vdipools" || a.Resource == "vdiinstances")
+		switch token {
+		case tenantToken:
+			return desk
+		case poolsOnly:
+			return desk && a.Resource == "vdipools" && a.Verb == verbList
+		case blind:
+			return desk && (a.Verb == verbCreate || a.Verb == verbUpdate)
+		}
+		return false
+	}
+	fc.dryRuns = fc.ssar
+	fc.serveKinds(model.KindVdiPool, model.KindVdiInstance, model.KindVdiClass)
+	live := func(kind, ns, name string, spec map[string]any) map[string]any {
+		meta := map[string]any{"name": name}
+		if ns != "" {
+			meta["namespace"] = ns
+		}
+		return map[string]any{"apiVersion": "vdi.desku.be/v1alpha1", "kind": kind, "metadata": meta, "spec": spec}
+	}
+	pooled := live("VdiInstance", "team-a-dev", "lab-1", map[string]any{"className": "workstation"})
+	pooled["metadata"].(map[string]any)["labels"] = map[string]any{"vdi.desku.be/pool": "lab"}
+	vdi := "/apis/vdi.desku.be/v1alpha1"
+	fc.on(http.MethodGet, vdi+"/namespaces/team-a-dev/vdipools", unstructuredList("vdi.desku.be/v1alpha1", "VdiPool",
+		live("VdiPool", "team-a-dev", "design", map[string]any{"className": "workstation", "seats": int64(1)})))
+	fc.on(http.MethodGet, vdi+"/namespaces/team-a-dev/vdiinstances", unstructuredList("vdi.desku.be/v1alpha1", "VdiInstance",
+		live("VdiInstance", "team-a-dev", "carol", map[string]any{"className": "workstation", "owner": "carol"}), pooled))
+	fc.on(http.MethodGet, vdi+"/vdiclasses", unstructuredList("vdi.desku.be/v1alpha1", "VdiClass",
+		live("VdiClass", "", "cad", map[string]any{"image": "quay.io/deskube/cad:1"})))
+
+	store, err := draft.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	repos := git.NewRepoSet(t.Context(), "", "", nil, false, nil, time.Hour)
+	kinds := tenancy.Policy{Allowed: []tenancy.GroupKind{{Group: desktops.Group, Kind: "VdiPool"}, {Group: desktops.Group, Kind: "VdiInstance"}}}
+	co := changeset.New(store, repos, nil, nil, nil, nil, "main", "dotvirt/proposed").WithTenantKinds(kinds)
+	s := desktopsServerWith(t, fc, &desktopsSource{held: true}, co, Config{BaseBranch: "main", PlatformRepo: platform, TenantKinds: kinds})
+	co.UseAuthorizer(s)
+
+	pool := func(name string) string { return "/api/objects/desktoppool/team-a-dev/" + name }
+	desk := func(name string) string { return "/api/objects/desktop/team-a-dev/" + name }
+	class := func(name string) string { return "/api/objects/desktopclass/cluster/" + name }
+	spec := func(token, path string) model.ObjectSpec {
+		t.Helper()
+		rec := do(s, token, http.MethodGet, path, "")
+		wantStatus(t, rec, http.StatusOK)
+		return decodeBody[model.ObjectSpec](t, rec)
+	}
+	history := func(token, path string) []model.Commit {
+		t.Helper()
+		rec := do(s, token, http.MethodGet, path+"/history", "")
+		wantStatus(t, rec, http.StatusOK)
+		return decodeBody[[]model.Commit](t, rec)
+	}
+
+	// The manifest alone: no form reads any of them.
+	for _, r := range []struct {
+		token, path, file, manifest string
+	}{
+		{poolsOnly, pool("lab"), "team-a-dev/desktop-pools/lab.yaml", poolManifest("lab", 4)},
+		{tenantToken, desk("solo"), "team-a-dev/desktops/solo.yaml", instanceManifest("solo")},
+		{adminToken, class("workstation"), "desktop-classes/workstation.yaml", classManifest("workstation", 2)},
+	} {
+		if got := spec(r.token, r.path); got.Manifest != r.manifest || got.SourceFile != r.file || len(got.Spec) != 0 || got.Reason != "" || got.BaseBlob == "" {
+			t.Errorf("%s as %s = %+v, want its manifest and file alone", r.path, r.token, got)
+		}
+	}
+
+	// Its history under the history rules: subjects to a reader of the whole
+	// repo, each change of its own document to whoever reads the history.
+	if h := history(tenantToken, pool("lab")); len(h) != 2 || h[0].Withheld || h[0].Hash != c[1] {
+		t.Errorf("lab's history for a reader of the whole repo = %+v", h)
+	}
+	if h := history(poolsOnly, pool("lab")); len(h) != 2 || !h[0].Withheld || h[0].Title != "" {
+		t.Errorf("lab's history for a reader of its pools alone = %+v, want subjects withheld", h)
+	}
+	if h := history(adminToken, class("workstation")); len(h) != 2 || h[0].Hash != pc[1] {
+		t.Errorf("workstation's history = %+v", h)
+	}
+	rec := do(s, poolsOnly, http.MethodGet, pool("lab")+"/history/"+c[1], "")
+	wantStatus(t, rec, http.StatusOK)
+	if ch := decodeBody[model.ObjectChange](t, rec); ch.Item == nil || !strings.Contains(ch.Item.BaseYAML, "seats: 2") || !strings.Contains(ch.Item.YAML, "seats: 4") ||
+		strings.Contains(ch.Item.YAML, "solo") {
+		t.Errorf("lab's change = %+v, want its own seats 2 then 4", ch)
+	}
+
+	// A kind the caller may not list is refused, whatever exists; one of
+	// another kind under its name answers as an undeclared name does.
+	for _, path := range []string{desk("solo"), desk("solo") + "/history", desk("solo") + "/history/" + c[0]} {
+		wantStatus(t, do(s, poolsOnly, http.MethodGet, path, ""), http.StatusForbidden)
+	}
+	wantStatus(t, do(s, tenantToken, http.MethodGet, class("workstation"), ""), http.StatusForbidden)
+	for _, sub := range []string{"", "/history", "/history/" + c[0]} {
+		solo := do(s, tenantToken, http.MethodGet, pool("solo")+sub, "")
+		ghost := do(s, tenantToken, http.MethodGet, pool("ghost")+sub, "")
+		if solo.Code != ghost.Code || solo.Body.String() != strings.ReplaceAll(ghost.Body.String(), "ghost", "solo") {
+			t.Errorf("%q: a desktop asked as a pool = %d %q, an undeclared name = %d %q", sub, solo.Code, solo.Body.String(), ghost.Code, ghost.Body.String())
+		}
+	}
+
+	// None is deleted here.
+	for _, path := range []string{pool("lab"), desk("solo"), class("workstation")} {
+		rec := do(s, adminToken, http.MethodDelete, path, "")
+		if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "object routes do not delete") {
+			t.Errorf("DELETE %s = %d %q", path, rec.Code, rec.Body.String())
+		}
+	}
+
+	// Adopted where the capture finds it, with the warning a namespace
+	// adoption carries; a pool's desktop never, said only to its readers.
+	adopt := func(token, path string, status int) model.DraftView {
+		t.Helper()
+		rec := do(s, token, http.MethodPost, path+"/adopt", "")
+		wantStatus(t, rec, status)
+		if status != http.StatusOK {
+			return model.DraftView{}
+		}
+		return decodeBody[model.DraftView](t, rec)
+	}
+	staged := func(v model.DraftView, resource, name string) bool {
+		return slices.ContainsFunc(v.Items, func(it model.DraftItem) bool {
+			return it.Resource == resource && it.Name == name && it.Kind == "create"
+		})
+	}
+	if v := adopt(tenantToken, pool("design"), http.StatusOK); !staged(v, "desktoppool", "design") ||
+		!strings.Contains(v.Warning, "team-a-dev: desktop pools apply only where a platform admin has turned desktops on.") {
+		t.Errorf("design adopted = %+v", v)
+	}
+	if v := adopt(tenantToken, desk("carol"), http.StatusOK); !staged(v, "desktop", "carol") || !strings.Contains(v.Warning, "desktops apply only where") {
+		t.Errorf("carol adopted = %+v", v)
+	}
+	if v := adopt(adminToken, class("cad"), http.StatusOK); !staged(v, "desktopclass", "cad") {
+		t.Errorf("cad adopted = %+v", v)
+	}
+	rec = do(s, tenantToken, http.MethodPost, desk("lab-1")+"/adopt", "")
+	if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "is a pool's desktop") {
+		t.Errorf("lab-1 adopted by a reader = %d %q", rec.Code, rec.Body.String())
+	}
+	rec = do(s, blind, http.MethodPost, desk("lab-1")+"/adopt", "")
+	if rec.Code != http.StatusNotFound || strings.Contains(rec.Body.String(), "pool") {
+		t.Errorf("lab-1 adopted by a caller who may not list desktops = %d %q", rec.Code, rec.Body.String())
+	}
+	wantStatus(t, do(s, poolsOnly, http.MethodPost, pool("design")+"/adopt", ""), http.StatusForbidden)
+
+	// The manifest editor and restore stage through the same routes.
+	lab := spec(adminToken, pool("lab"))
+	raw, _ := json.Marshal(model.UpdateManifestRequest{YAML: poolManifest("lab", 6), BaseBlob: lab.BaseBlob})
+	wantStatus(t, do(s, adminToken, http.MethodPut, pool("lab"), string(raw)), http.StatusOK)
+	rec = do(s, tenantToken, http.MethodPost, pool("lab")+"/restore", `{"hash":"`+c[0]+`"}`)
+	wantStatus(t, rec, http.StatusOK)
+	if v := decodeBody[model.DraftView](t, rec); !slices.ContainsFunc(v.Items, func(it model.DraftItem) bool { return it.Resource == "desktoppool" && it.Name == "lab" }) {
+		t.Errorf("lab restored = %+v", v)
+	}
+}
+
+func poolManifest(name string, seats int) string {
+	return "apiVersion: vdi.desku.be/v1alpha1\nkind: VdiPool\nmetadata:\n  name: " + name + "\n  namespace: team-a-dev\nspec:\n  className: workstation\n  seats: " +
+		strconv.Itoa(seats) + "\n"
+}
+
+func instanceManifest(name string) string {
+	return "apiVersion: vdi.desku.be/v1alpha1\nkind: VdiInstance\nmetadata:\n  name: " + name + "\n  namespace: team-a-dev\nspec:\n  className: workstation\n  owner: alice\n"
+}
+
+func classManifest(name string, version int) string {
+	return "apiVersion: vdi.desku.be/v1alpha1\nkind: VdiClass\nmetadata:\n  name: " + name + "\nspec:\n  image: quay.io/deskube/desktop:" + strconv.Itoa(version) + "\n"
+}
+
+// Adopting or editing a pool or a desktop is offered where the caller may
+// author it and a tenant repo may declare it; where only the second is
+// missing, the caller is told it waits. A class is the platform repo's.
+func TestDesktopCapsFollowTheTenantKindRule(t *testing.T) {
+	kinds := tenancy.Policy{Allowed: []tenancy.GroupKind{{Group: desktops.Group, Kind: "VdiPool"}, {Group: desktops.Group, Kind: "VdiInstance"}}}
+	for _, c := range []struct {
+		name     string
+		policy   tenancy.Policy
+		token    string
+		offered  bool
+		held     bool
+		classes  bool
+		platform string
+	}{
+		{"declarable", kinds, tenantToken, true, false, false, "https://forge/platform.git"},
+		{"impersonation off", tenancy.Policy{}, tenantToken, false, true, false, "https://forge/platform.git"},
+		{"no right", kinds, "nobody", false, false, false, "https://forge/platform.git"},
+		{"platform admin", kinds, adminToken, true, false, true, "https://forge/platform.git"},
+		{"no platform repo", kinds, adminToken, true, false, false, ""},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			fc := newFakeCluster(t)
+			fc.readsVMs = func(token, ns string) bool { return ns == "team-a-dev" }
+			fc.ssar = func(token string, a *authzv1.ResourceAttributes) bool {
+				return token == adminToken || token == tenantToken && a.Group == desktops.Group && a.Namespace == "team-a-dev"
+			}
+			fc.serveKinds(model.KindVdiPool, model.KindVdiInstance, model.KindVdiClass)
+			s := fc.server(nil, Config{TenantKinds: c.policy, PlatformRepo: c.platform})
+			ns := decodeBody[model.Capabilities](t, do(s, c.token, http.MethodGet, "/api/capabilities?namespace=team-a-dev", "")).Namespace
+			if ns == nil {
+				t.Fatal("no namespace answer")
+			}
+			for _, o := range []model.ObjectCaps{ns.DesktopPool, ns.Desktop} {
+				if o.Create != c.offered || o.Update != c.offered || o.Delete {
+					t.Errorf("caps %+v, want create and update %v, never delete", o, c.offered)
+				}
+			}
+			if ns.DesktopsHeld != c.held {
+				t.Errorf("held = %v, want %v", ns.DesktopsHeld, c.held)
+			}
+			cl := decodeBody[model.Capabilities](t, do(s, c.token, http.MethodGet, "/api/capabilities", "")).Cluster
+			if cl.DesktopClass.Create != c.classes || cl.DesktopClass.Update != c.classes || cl.DesktopClass.Delete {
+				t.Errorf("class caps %+v, want %v", cl.DesktopClass, c.classes)
+			}
+		})
+	}
+}
