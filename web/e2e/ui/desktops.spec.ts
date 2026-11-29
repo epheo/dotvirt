@@ -381,17 +381,17 @@ test('release asks first, naming the person and saying the home goes', async ({ 
 	await page.goto('/desktops/team-web/web-prod/pool/eng');
 	await expect(poolRows(page)).toHaveCount(3);
 	await actions(page, 'eng-p4x9m').click();
-	await page.getByRole('button', { name: 'Release...' }).click();
+	await page.getByRole('button', { name: 'Give back...' }).click();
 	const dialog = page.getByRole('dialog');
-	await expect(dialog.getByText('Release eng-p4x9m')).toBeVisible();
+	await expect(dialog.getByText('Give back eng-p4x9m')).toBeVisible();
 	await expect(dialog).toContainText("Deletes bob's claim eng-bob on pool eng.");
 	await expect(dialog).toContainText("eng-p4x9m and its home, bob's files, are deleted for good.");
-	const confirm = dialog.getByRole('button', { name: 'Release', exact: true });
+	const confirm = dialog.getByRole('button', { name: 'Give back', exact: true });
 	await expect(confirm).toBeDisabled();
 	await dialog.getByRole('textbox').fill('eng-p4x9m');
 	await confirm.click();
 	await expect(dialog).toHaveCount(0);
-	await expect(page.getByText(/^Released eng-p4x9m: bob's desktop and home/)).toBeVisible();
+	await expect(page.getByText(/^eng-p4x9m given back: bob's desktop and home/)).toBeVisible();
 	await expect(poolRows(page)).toHaveCount(2);
 	await expect(poolRows(page).filter({ hasText: 'bob' })).toHaveCount(0);
 });
@@ -405,13 +405,13 @@ test('a release is held to the claim seen when its menu opened', async ({ page }
 		if (new URL(r.url()).pathname.endsWith('/eng-p4x9m/release')) sent = r.postDataJSON();
 	});
 	await actions(page, 'eng-p4x9m').click();
-	await page.getByRole('button', { name: 'Release...' }).click();
+	await page.getByRole('button', { name: 'Give back...' }).click();
 	const dialog = page.getByRole('dialog');
 	await expect(dialog).toContainText("Deletes bob's claim eng-bob on pool eng.");
 	// Meanwhile bob's claim is gone and another took its name.
 	await setScenario(page, 'desktopsreclaimed');
 	await dialog.getByRole('textbox').fill('eng-p4x9m');
-	await dialog.getByRole('button', { name: 'Release', exact: true }).click();
+	await dialog.getByRole('button', { name: 'Give back', exact: true }).click();
 	await expect(dialog).toContainText('claim eng-bob no longer holds eng-p4x9m: look at it again');
 	expect(sent).toEqual({ claim: 'eng-bob', uid: 'uid-eng-bob' });
 	await dialog.getByRole('button', { name: 'Cancel' }).click();
@@ -428,7 +428,7 @@ test("a desktop made one by one is acted on from its page, on its owner's claim,
 	await page.locator('main').getByRole('button', { name: 'Actions for carol-dev' }).click();
 	await expect(page.getByRole('button', { name: 'Restart...' })).toBeEnabled();
 	await expect(page.getByRole('button', { name: 'Stop', exact: true })).toBeEnabled();
-	await expect(page.getByRole('button', { name: 'Release...' })).toHaveCount(0);
+	await expect(page.getByRole('button', { name: 'Give back...' })).toHaveCount(0);
 	await page.keyboard.press('Escape');
 	await page.goto('/desktops/team-web/web-prod');
 	const byOne = page.locator('main').getByRole('table', { name: 'Desktops made one by one' });
@@ -450,11 +450,11 @@ test('an act the caller may not make is disabled and says why', async ({ page })
 	const restart = page.getByRole('button', { name: 'Restart...' });
 	await expect(restart).toBeDisabled();
 	await expect(restart).toHaveAttribute('title', 'You may not restart eng-7hq2k.');
-	const release = page.getByRole('button', { name: 'Release...' });
+	const release = page.getByRole('button', { name: 'Give back...' });
 	await expect(release).toBeDisabled();
 	await expect(release).toHaveAttribute(
 		'title',
-		"You may not release others' desktops of pool eng.",
+		"You may not give back others' desktops of pool eng.",
 	);
 	await page.keyboard.press('Escape');
 	// A warm desktop has no claim to act on, whatever the caller may do.
@@ -502,7 +502,7 @@ test('no act waits on a watch it does not read', async ({ page }) => {
 		await actions(page, 'eng-7hq2k').click();
 		for (const [name, why] of [
 			['Stop', stop],
-			['Release...', stop],
+			['Give back...', stop],
 			['Restart...', restart],
 		]) {
 			if (why) await expect(item(name)).toHaveAttribute('title', why);

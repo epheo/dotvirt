@@ -107,7 +107,7 @@ test("the owner's claim starts and stops it now, from Actions, and is never rele
 			bodies.push(r.postDataJSON());
 	});
 	await actions(page, 'frank-dev').click();
-	await expect(page.getByRole('button', { name: 'Release...' })).toHaveCount(0);
+	await expect(page.getByRole('button', { name: 'Give back...' })).toHaveCount(0);
 	await page.getByRole('button', { name: 'Start', exact: true }).click();
 	await expect(page.getByText('Start requested for frank-dev.')).toBeVisible();
 	await expect(power(page)).toContainText(/Owner's claim\s*Running, claim frank/);

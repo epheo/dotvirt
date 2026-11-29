@@ -96,7 +96,7 @@ It stages one RoleBinding in the platform repo, beside the namespace's admin gra
 `dotvirt-tenant-desktops` holds the rules of DeskuBe's pool editor, desktop editor and claim user roles, and create on pairing requests: pool and desktop writes, `use` on pools, and the claim verbs.
 DeskuBe's admission asks these of whoever sets a pool's subjects or a desktop's owner, the sync account included.
 The admin grant beside it carries the rest DeskuBe asks of a desktop's owner: create on rolebindings, and get on the desktop's admin Secret.
-Delete on pools lets a project admin start, stop and release anyone's desktop of them with `oc`.
+Delete on pools lets a project admin start, stop and give back anyone's desktop of them with `oc`.
 The console does so once it reads desktops, which comes with DeskuBe's VdiPairing.
 The desktop writes let a project admin restart or delete any desktop there with `oc`, a pool's included; only DeskuBe changes a pool's desktop's spec.
 Delete on a desktop made one by one lets a project admin start and stop it on its owner's claim, as the console does.

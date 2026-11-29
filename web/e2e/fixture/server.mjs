@@ -1427,7 +1427,7 @@ async function handleDesktopAct(req, res, path, s) {
 	if (!desk.pool && act === 'release')
 		return refuse(
 			400,
-			`invalid request: only a pool's desktop is released: deleting the claim on ${name} would free no seat, keep its home, and leave it as running or stopped as it is`,
+			`invalid request: only a pool's desktop is given back: deleting the claim on ${name} would free no seat, keep its home, and leave it as running or stopped as it is`,
 		);
 	const claim = holder(s, desk);
 	if (!claim || claim.name !== body.claim || claim.uid !== body.uid)

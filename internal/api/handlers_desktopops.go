@@ -40,7 +40,7 @@ var (
 	stopDesktop = claimAct{"Stop", verbPatch, func(ctx context.Context, c *cluster.Client, ns, claim, uid string) error {
 		return c.SetClaimRunning(ctx, ns, claim, uid, false)
 	}}
-	releaseDesktop = claimAct{"Release", verbDelete, func(ctx context.Context, c *cluster.Client, ns, claim, uid string) error {
+	releaseDesktop = claimAct{"Give back", verbDelete, func(ctx context.Context, c *cluster.Client, ns, claim, uid string) error {
 		return c.DeleteClaim(ctx, ns, claim, uid)
 	}}
 )
@@ -124,7 +124,7 @@ func (s *Server) handleClaimAct(w http.ResponseWriter, r *http.Request, act clai
 		fail(w, fmt.Errorf("%w: the console's watch on the desktops or their claims is down, so who holds %s may have changed; acts wait until it is back", model.ErrUnavailable, d.Name))
 		return
 	case d.Pool == "" && act.claim == verbDelete:
-		fail(w, invalid(fmt.Errorf("only a pool's desktop is released: deleting the claim on %s would free no seat, keep its home, and leave it as running or stopped as it is", d.Name)))
+		fail(w, invalid(fmt.Errorf("only a pool's desktop is given back: deleting the claim on %s would free no seat, keep its home, and leave it as running or stopped as it is", d.Name)))
 		return
 	case holder.Name != req.Claim || holder.UID != req.UID || !desktops.Holds(d, holder) || d.Pool != "" && d.ClaimUID != req.UID:
 		fail(w, fmt.Errorf("%w: claim %s no longer holds %s: look at it again", model.ErrConflict, req.Claim, d.Name))

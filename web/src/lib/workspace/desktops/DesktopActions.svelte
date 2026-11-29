@@ -118,7 +118,7 @@
 		);
 		if (!done) return;
 		confirming = null;
-		ui.showToast(`Released ${t.name}: ${t.who}'s desktop and home are being deleted.`, {
+		ui.showToast(`${t.name} given back: ${t.who}'s desktop and home are being deleted.`, {
 			kind: 'success',
 		});
 	}
@@ -175,7 +175,7 @@
 					title={release || undefined}
 					onclick={() => pick(() => (confirming = 'release'))}
 				>
-					Release...
+					Give back...
 				</MenuItem>
 			{/if}
 		</div>
@@ -185,9 +185,9 @@
 {#if confirming === 'release' && target?.claim}
 	{@const t = target}
 	<ConfirmDelete
-		title="Release {t.name}"
+		title="Give back {t.name}"
 		confirmWord={t.name}
-		verb="Release"
+		verb="Give back"
 		busy={confirm.busy}
 		error={confirm.error}
 		onconfirm={() => released(t)}

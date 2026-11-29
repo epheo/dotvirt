@@ -284,7 +284,7 @@ func TestAnothersClaimTakesThePoolsRight(t *testing.T) {
 		{"no right on claims", []rule{assignLab}, "stop", http.StatusForbidden, "you may not stop bob's desktop: that takes patch vdiclaims lab-bob in team-a-dev, and assign or delete on vdipool lab"},
 		{"no right on the pool", []rule{patchClaims}, "start", http.StatusForbidden, "and assign or delete on vdipool lab"},
 		{"use is not enough on another's", []rule{patchClaims, useLab}, "stop", http.StatusForbidden, "assign or delete"},
-		{"a release without the pool", []rule{deleteClaims}, "release", http.StatusForbidden, "you may not release bob's desktop"},
+		{"a release without the pool", []rule{deleteClaims}, "release", http.StatusForbidden, "you may not give back bob's desktop"},
 		{"assign on another pool", []rule{patchClaims, {"assign", "vdipools", "other"}}, "stop", http.StatusForbidden, "vdipool lab"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
@@ -781,7 +781,7 @@ func TestADesktopMadeOneByOneIsNeverReleased(t *testing.T) {
 	s, _, api := actsServer(t, tenantMay(patchClaims, deleteClaims, assignPools, deleteSolo, updateMine), &desktopsSource{})
 	for _, c := range []struct{ desktop, claim string }{{"solo", "solo-solo"}, {"mine", "mine-u"}} {
 		wantAct(t, act(s, "release", c.desktop, c.claim, "uid-"+c.claim), http.StatusBadRequest,
-			"only a pool's desktop is released: deleting the claim on "+c.desktop+" would free no seat, keep its home")
+			"only a pool's desktop is given back: deleting the claim on "+c.desktop+" would free no seat, keep its home")
 	}
 	if len(api.seen()) > 0 {
 		t.Fatalf("a release wrote %q", api.seen())
