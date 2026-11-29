@@ -119,6 +119,8 @@ Admission sees only the impersonated account.
 Only cluster admins, and Argo CD users who may update AppProjects, can write that mapping, and with impersonation on they may already act as any account: Argo CD's own trust boundary.
 The operator renders each dotvirt AppProject's mapping back on its next pass.
 
+dotvirt grants no read in Argo CD's own UI and never touches its RBAC. Argo CD's controller reads every kind a repo declares, so whoever Argo's own policy lets read an Application sees its live objects: VMs, networks, grants, and a pool's desktops with their owners. Keep Argo CD's Application read no wider than `view` in the project's namespaces.
+
 DeskuBe aggregates its pool, claim and desktop viewer roles into `view`, so every project persona reads pools, claims and desktops, and keeps the repo read where it declares them.
 No persona reads pairing requests.
 
