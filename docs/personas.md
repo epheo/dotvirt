@@ -81,6 +81,8 @@ subjects:
 
 An author is the same pair with `edit` in place of `view`.
 Bind every namespace of the project: a person who sees part of a project does not read its repo.
+Nor does one who may not list a kind the repo declares.
+Either sees, of its pull requests and merges, only their own.
 
 ## Desktops
 

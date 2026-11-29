@@ -19,9 +19,8 @@ import (
 // its repo's heads move (a propose/merge), when a nudge names its repo or finds
 // its lane never read, and for all of them on a slow backstop tick - then wakes
 // the hub only when some lane actually changed. The lane is project-scoped, not
-// per-token: every caller who reads the project's repo sees the same PRs, one
-// who sees part of the project their own alone, and which are theirs is marked
-// at read time.
+// per-token: every caller who reads the project's whole repo sees the same PRs,
+// anyone else their own alone, and which are theirs is marked at read time.
 const (
 	// proposalsRefreshEvery is the backstop cadence; real freshness comes from the
 	// git-change signal and explicit nudges.
@@ -54,16 +53,14 @@ type propTarget struct {
 // of this frame (the refresher wakes the hub when its lane lands). Nil when no
 // project has a lane yet, so a cold frame ships without one. keepPlatform
 // carries a platform reader's lane through a build whose platform review
-// failed. A caller who does not read the platform tier, or sees part of a
-// project, gets their own draft's row there alone, off the lane the refresher
-// reads whenever anyone looks: no forge call, and no tracked entry for a
-// rebuild to drop. A caller who sees every namespace but lacks a kind keeps
-// the rows: only opening a PR weighs the kinds.
-func (s *Server) proposalsFor(id auth.Identity, projects []project.ProjectInfo, keepPlatform bool) []model.Proposal {
+// failed. A caller who does not read the platform tier, or a project's whole
+// repo (narrow), gets their own draft's row there alone, off the lane the
+// refresher reads whenever anyone looks: no forge call, and no tracked entry
+// for a rebuild to drop.
+func (s *Server) proposalsFor(id auth.Identity, projects []project.ProjectInfo, keepPlatform bool, narrow map[string]bool) []model.Proposal {
 	out := []model.Proposal{}
 	hit, cold := false, false
 	tracked, readsPlatform := s.trackProposals(id, projects, keepPlatform)
-	partial := s.partialProjects(tracked)
 	for _, p := range tracked {
 		rows, ok := s.proposals.Get(p.Name)
 		if !ok {
@@ -71,7 +68,7 @@ func (s *Server) proposalsFor(id auth.Identity, projects []project.ProjectInfo, 
 			continue
 		}
 		hit = true
-		if partial[p.Name] {
+		if narrow[p.Name] {
 			out = append(out, s.ownRows(id, p, rows)...)
 			continue
 		}

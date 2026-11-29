@@ -14,10 +14,11 @@ import (
 )
 
 // The Recent Tasks feed. Serving is a pure in-memory read scoped to the caller:
-// ops by visible namespace (node ops by the node-read signal), merges by visible
-// project repo. TasksVersion on the inventory frame tells clients when to
-// re-pull (tasksWatermark); the webhook and the proposals refresher keep the
-// feed itself fresh.
+// ops by visible namespace (node ops by the node-read signal), merges by the
+// project repos the caller reads whole, their own draft's in any other.
+// TasksVersion on the inventory frame tells clients when to re-pull
+// (tasksWatermark); the webhook and the proposals refresher keep the feed
+// itself fresh.
 
 func (s *Server) handleTasks(w http.ResponseWriter, r *http.Request) {
 	if s.tasks == nil {
@@ -41,7 +42,8 @@ func (s *Server) handleTasks(w http.ResponseWriter, r *http.Request) {
 	}
 	platform, _ := s.canReadPlatform(r.Context(), id, c)
 	canNodes := s.capable(r.Context(), id, c, ask(verbList, ssarNodes, ""))
-	writeJSON(w, scopeTasks(s.tasks.Ops(), s.tasks.Merges(), s.taskScope(id, projects, v, platform, canNodes)))
+	narrow := s.narrowRepos(r.Context(), v, projects)
+	writeJSON(w, scopeTasks(s.tasks.Ops(), s.tasks.Merges(), s.taskScope(id, projects, v, platform, canNodes, narrow)))
 }
 
 // mergeApplied is whether Argo runs merge m: the revision the Application
@@ -122,9 +124,9 @@ func (s *Server) recordOp(op tasks.Op) {
 // (namespace-less node ops behind the node-read signal), merges in a repo
 // backing one of their projects. The served feed and the frame's TasksVersion
 // both read through it, so the watermark moves exactly when the feed does.
-// own is, by repo, the project and draft branch of a caller who may not see
-// all of it: the platform repo when they do not read it, a project's when they
-// see part of it. Its merges show only from that branch.
+// own is, by repo, the project and draft branch of a caller who may not read
+// all of it: the platform repo when they do not read it, a project's when it
+// is narrow (narrowRepos). Its merges show only from that branch.
 type taskScope struct {
 	nsProject, repoProject map[string]string
 	canNodes               bool
@@ -144,9 +146,10 @@ func (sc taskScope) appliedOf(m tasks.Merge) *bool {
 	return sc.applied(m)
 }
 
-// taskScope is id's view of the feed over their projects: every platform
-// merge for a platform reader, their own draft's for anyone else.
-func (s *Server) taskScope(id auth.Identity, projects []project.ProjectInfo, v callerView, readsPlatform, canNodes bool) taskScope {
+// taskScope is id's view of the feed over their projects: every merge of a
+// repo they read whole, their own draft's in the platform repo for a caller
+// who does not read it and in the repos narrow names.
+func (s *Server) taskScope(id auth.Identity, projects []project.ProjectInfo, v callerView, readsPlatform, canNodes bool, narrow map[string]bool) taskScope {
 	platform := s.platformProject()
 	if readsPlatform {
 		projects = append(projects[:len(projects):len(projects)], platform)
@@ -157,9 +160,8 @@ func (s *Server) taskScope(id auth.Identity, projects []project.ProjectInfo, v c
 	if !readsPlatform && platform.Repo != "" {
 		sc.own[forge.NormalizeRepoURL(platform.Repo)] = ownLane{platform.Name, s.reader.ProposedBranch(id, platform)}
 	}
-	partial := s.partialProjects(projects)
 	for _, p := range projects {
-		if partial[p.Name] && p.Repo != "" {
+		if narrow[p.Name] && p.Repo != "" {
 			repo := forge.NormalizeRepoURL(p.Repo)
 			delete(sc.repoProject, repo)
 			sc.own[repo] = ownLane{p.Name, s.reader.ProposedBranch(id, p)}
