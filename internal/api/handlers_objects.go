@@ -239,6 +239,34 @@ func (s *Server) handleObjectRestore(w http.ResponseWriter, r *http.Request) {
 	respond(w, result, err)
 }
 
+// handleObjectRunning stages a declared desktop's spec.running, turning it on
+// or off in git: an edit of it, opened as its manifest editor is. A pool's
+// desktop is refused as adopting it is: its claim starts and stops it.
+func (s *Server) handleObjectRunning(w http.ResponseWriter, r *http.Request) {
+	if draft.Resource(r.PathValue("resource")) != draft.ResourceDesktop {
+		fail(w, invalid(errors.New("only a desktop made one by one is turned on or off in git")))
+		return
+	}
+	sc, _, ns, name, ok := s.objectScope(w, r, verbUpdate)
+	if !ok {
+		return
+	}
+	req, ok := decode[model.DesktopRunningRequest](w, r)
+	if !ok {
+		return
+	}
+	if req.Running == nil {
+		fail(w, invalid(errors.New("running is required")))
+		return
+	}
+	if s.pooledDesktop(r.Context(), sc, ns, name) {
+		fail(w, invalid(fmt.Errorf("%s/%s is a pool's desktop: the claim holding it starts and stops it", ns, name)))
+		return
+	}
+	view, err := s.draft.StageDesktopRunning(sc.id, sc.proj, ns, name, *req.Running)
+	respond(w, view, err)
+}
+
 // handlePlatformAdopt stages every cluster-scoped object the platform repo does
 // not describe - the platform tier's counterpart of the namespace adoption -
 // of the objects the gate would let the caller bring under git.

@@ -218,11 +218,14 @@ func personaServer(t *testing.T, platform string, desktops bool) *Server {
 
 // fingerprint is what one persona is shown and offered.
 type fingerprint struct {
-	Projects       string // the projects the caller sees
-	RepoRead       bool   // team-a's whole repo
-	ProdRepoRead   bool   // team-a-prod's history, which declares VMs alone
-	PoolCreate     bool   // a desktop pool in team-a-dev, as its RBAC answers
-	DesktopCreate  bool   // a desktop in team-a-dev, likewise
+	Projects      string // the projects the caller sees
+	RepoRead      bool   // team-a's whole repo
+	ProdRepoRead  bool   // team-a-prod's history, which declares VMs alone
+	PoolCreate    bool   // a desktop pool in team-a-dev, as its RBAC answers
+	DesktopCreate bool   // a desktop in team-a-dev, likewise
+	// OwnersClaim starts or stops another's claim on a desktop made one by
+	// one in team-a-dev, as DeskuBe's claim entitlement policy weighs it.
+	OwnersClaim    bool
 	VMCreate       bool
 	Console        bool
 	EgressFWCreate bool
@@ -260,6 +263,10 @@ func personaFingerprint(t *testing.T, s *Server, token string) fingerprint {
 	}
 	fp.PoolCreate = s.capable(t.Context(), id, c, kindAction(verbCreate, model.KindVdiPool, "team-a-dev"))
 	fp.DesktopCreate = s.capable(t.Context(), id, c, kindAction(verbCreate, model.KindVdiInstance, "team-a-dev"))
+	carols := model.DesktopClaim{Namespace: "team-a-dev", Name: "solo-carol", User: "carol", Desktop: "solo"}
+	if fp.OwnersClaim, err = s.anyAllowed(t.Context(), id, c, claimActions(verbPatch, carols, false)); err != nil {
+		t.Fatal(err)
+	}
 	if c := decodeBody[model.Capabilities](t, do(s, token, http.MethodGet, "/api/capabilities", "")).Cluster; c != nil {
 		fp.Hosts, fp.PlatformRead, fp.Platform = c.Hosts, c.PlatformRead, c.Platform
 	}
@@ -275,7 +282,7 @@ func TestPersonas(t *testing.T) {
 	author.VMCreate, author.Console, author.NetworkCreate = true, true, true
 	admin := author
 	admin.EgressFWCreate = true
-	all := fingerprint{Projects: "orphans,team-a", RepoRead: true, ProdRepoRead: true, PoolCreate: true, DesktopCreate: true, VMCreate: true,
+	all := fingerprint{Projects: "orphans,team-a", RepoRead: true, ProdRepoRead: true, PoolCreate: true, DesktopCreate: true, OwnersClaim: true, VMCreate: true,
 		Console: true, EgressFWCreate: true, NetworkCreate: true, StorageClasses: true, Hosts: true, PlatformRead: true, Platform: true}
 	// Stages platform changes; reading the platform repo would need list on
 	// every kind it declares, which no shipped role grants.
@@ -307,12 +314,12 @@ func TestPersonas(t *testing.T) {
 	// every persona keeps its reads, team-a-prod's included: DeskuBe
 	// aggregates its pool and desktop reads into view, and a kind is asked
 	// only where it is declared. The project admin writes pools and desktops
-	// there.
+	// there, and starts and stops a desktop's owner's claim.
 	for platform, personas := range want {
 		s := personaServer(t, platform, true)
 		for token, w := range personas {
 			if token == pProjectAdminToken {
-				w.PoolCreate, w.DesktopCreate = true, true
+				w.PoolCreate, w.DesktopCreate, w.OwnersClaim = true, true, true
 			}
 			if got := personaFingerprint(t, s, token); got != w {
 				t.Errorf("%s with desktops %s:\n got %+v\nwant %+v", platform, token, got, w)

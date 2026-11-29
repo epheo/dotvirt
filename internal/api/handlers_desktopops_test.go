@@ -44,7 +44,7 @@ func tenantMay(rules ...rule) func(string, *authzv1.ResourceAttributes) bool {
 var (
 	patchClaims   = rule{"patch", "vdiclaims", ""}
 	deleteClaims  = rule{"delete", "vdiclaims", ""}
-	readDesktops   = rule{"get", "vdiinstances", ""}
+	readDesktops  = rule{"get", "vdiinstances", ""}
 	patchDesktops = rule{"patch", "vdiinstances", ""}
 	assignLab     = rule{"assign", "vdipools", "lab"}
 	deleteLab     = rule{"delete", "vdipools", "lab"}
@@ -206,10 +206,10 @@ func actsServer(t *testing.T, may func(string, *authzv1.ResourceAttributes) bool
 	fc.readsVMs = tenantSeesTeams
 	fc.ssar = may
 	api := &deskubeAPI{t: t,
-		uids:        map[string]string{"lab-u": "uid-lab-u", "lab-bob": "uid-lab-bob"},
-		desks:       map[string]string{"lab-1": "uid-desk-lab-1", "lab-2": "uid-desk-lab-2", "solo": "uid-desk-solo"},
-		owners:      map[string]string{"lab-1": "lab-1", "lab-2": "lab-2", "solo": "solo"},
-		rvs:         map[string]int{"lab-1": 7, "lab-2": 7, "solo": 7},
+		uids:        map[string]string{"lab-u": "uid-lab-u", "lab-bob": "uid-lab-bob", "solo-solo": "uid-solo-solo", "mine-u": "uid-mine-u"},
+		desks:       map[string]string{"lab-1": "uid-desk-lab-1", "lab-2": "uid-desk-lab-2", "solo": "uid-desk-solo", "mine": "uid-desk-mine"},
+		owners:      map[string]string{"lab-1": "lab-1", "lab-2": "lab-2", "solo": "solo", "mine": "u"},
+		rvs:         map[string]int{"lab-1": 7, "lab-2": 7, "solo": 7, "mine": 7},
 		movesOnRead: map[string]bool{},
 	}
 	for claim := range api.uids {
@@ -324,13 +324,15 @@ func TestOwnClaimTakesWhatThePolicyAsksOfItsUser(t *testing.T) {
 }
 
 // An act names the claim the caller saw, by name and UID: another claim, or
-// a desktop made one by one, is refused; one the caller may not list is not
+// one not holding the desktop, is refused; one the caller may not list is not
 // found.
 func TestClaimActsAddressOnlyTheClaimTheCallerSaw(t *testing.T) {
 	s, _, api := actsServer(t, tenantMay(patchClaims, deleteClaims, assignLab), &desktopsSource{})
 	wantAct(t, act(s, "release", "lab-2", "lab-u", "uid-lab-u"), http.StatusConflict, "claim lab-u no longer holds lab-2")
 	wantAct(t, act(s, "release", "lab-2", "lab-bob", "uid-earlier"), http.StatusConflict, "claim lab-bob no longer holds lab-2")
-	wantAct(t, act(s, "stop", "solo", "someone", "uid-someone"), http.StatusConflict, "solo starts and stops on its owner's claim; not acted on here yet")
+	wantAct(t, act(s, "stop", "solo", "someone", "uid-someone"), http.StatusConflict, "claim someone no longer holds solo")
+	wantAct(t, act(s, "stop", "solo", "lab-bob", "uid-lab-bob"), http.StatusConflict, "claim lab-bob no longer holds solo")
+	wantAct(t, act(s, "stop", "lab-2", "solo-solo", "uid-solo-solo"), http.StatusConflict, "claim solo-solo no longer holds lab-2")
 	wantAct(t, act(s, "stop", "lab-2", "lab-bob", ""), http.StatusBadRequest, "its uid")
 	wantAct(t, act(s, "stop", "gone", "lab-bob", "uid-lab-bob"), http.StatusNotFound, "desktop team-a-dev/gone")
 	// The desktops and claims of team-b-dev are not listed to the tenant.
@@ -719,15 +721,175 @@ func TestDesktopCapsMirrorTheActs(t *testing.T) {
 		t.Fatalf("caps where nothing is listed = %+v", got)
 	}
 	// A desktop not there, a claim not holding it (one gone, one holding
-	// another desktop of its pool, one on a desktop made one by one), and no
-	// desktop at all, are not answered.
+	// another desktop of its pool, a pool's on a desktop made one by one, an
+	// owner's on another desktop), and no desktop at all, are not answered.
 	for query, code := range map[string]int{
-		"desktops=team-a-dev&desktop=gone":               http.StatusNotFound,
-		"desktops=team-a-dev&desktop=lab-2&claim=gone":   http.StatusNotFound,
-		"desktops=team-a-dev&desktop=lab-2&claim=lab-u":  http.StatusNotFound,
-		"desktops=team-a-dev&desktop=solo&claim=lab-bob": http.StatusNotFound,
-		"desktops=team-a-dev":                            http.StatusBadRequest,
+		"desktops=team-a-dev&desktop=gone":                  http.StatusNotFound,
+		"desktops=team-a-dev&desktop=lab-2&claim=gone":      http.StatusNotFound,
+		"desktops=team-a-dev&desktop=lab-2&claim=lab-u":     http.StatusNotFound,
+		"desktops=team-a-dev&desktop=solo&claim=lab-bob":    http.StatusNotFound,
+		"desktops=team-a-dev&desktop=solo&claim=mine-u":     http.StatusNotFound,
+		"desktops=team-a-dev&desktop=lab-2&claim=solo-solo": http.StatusNotFound,
+		"desktops=team-a-dev":                               http.StatusBadRequest,
 	} {
 		wantStatus(t, do(s, tenantToken, http.MethodGet, "/api/capabilities?"+query, ""), code)
+	}
+}
+
+// The rights DeskuBe's claim entitlement policy weighs on a claim naming a
+// desktop: delete on that desktop, assign on every pool of the namespace, and
+// update on the desktop, which its owner holds.
+var (
+	assignPools    = rule{"assign", "vdipools", ""}
+	deleteSolo     = rule{"delete", "vdiinstances", "solo"}
+	updateDesktops = rule{"update", "vdiinstances", ""}
+	updateMine     = rule{"update", "vdiinstances", "mine"}
+)
+
+// A desktop made one by one starts and stops on its owner's claim, as a
+// pool's does on the claim holding it: a merge patch of the claim's
+// spec.running under the caller's token, held to its UID, never the desktop's
+// own spec.running, which git declares.
+func TestADesktopMadeOneByOneStartsAndStopsOnItsOwnersClaim(t *testing.T) {
+	s, fc, api := actsServer(t, tenantMay(patchClaims, assignPools, updateMine), &desktopsSource{})
+	wantAct(t, act(s, "stop", "solo", "solo-solo", "uid-solo-solo"), http.StatusNoContent, "")
+	wantAct(t, act(s, "start", "solo", "solo-solo", "uid-solo-solo"), http.StatusNoContent, "")
+	wantAct(t, act(s, "stop", "mine", "mine-u", "uid-mine-u"), http.StatusNoContent, "")
+	want := []string{
+		`patch solo-solo {"metadata":{"uid":"uid-solo-solo"},"spec":{"running":false}}`,
+		`patch solo-solo {"metadata":{"uid":"uid-solo-solo"},"spec":{"running":true}}`,
+		`patch mine-u {"metadata":{"uid":"uid-mine-u"},"spec":{"running":false}}`,
+	}
+	if got := api.seen(); !slices.Equal(got, want) {
+		t.Fatalf("writes = %q, want %q", got, want)
+	}
+	for _, call := range fc.seen() {
+		if strings.Contains(call, "/vdiinstances") {
+			t.Fatalf("a claim act touched a desktop: %s", call)
+		}
+	}
+	ops := s.tasks.Ops()
+	if len(ops) != 3 || !slices.ContainsFunc(ops, func(o tasks.Op) bool { return o.Name == "solo" && o.Verb == "Stop" && o.Desktop && o.OK }) {
+		t.Fatalf("feed = %+v", ops)
+	}
+}
+
+// Deleting its owner's claim would free no seat and keep its home, and
+// DeskuBe keeps the claim's last stop on the desktop: no release is made of
+// a desktop made one by one, whatever the caller may do.
+func TestADesktopMadeOneByOneIsNeverReleased(t *testing.T) {
+	s, _, api := actsServer(t, tenantMay(patchClaims, deleteClaims, assignPools, deleteSolo, updateMine), &desktopsSource{})
+	for _, c := range []struct{ desktop, claim string }{{"solo", "solo-solo"}, {"mine", "mine-u"}} {
+		wantAct(t, act(s, "release", c.desktop, c.claim, "uid-"+c.claim), http.StatusBadRequest,
+			"only a pool's desktop is released: deleting the claim on "+c.desktop+" would free no seat, keep its home")
+	}
+	if len(api.seen()) > 0 {
+		t.Fatalf("a release wrote %q", api.seen())
+	}
+	for _, q := range []string{"desktop=solo&claim=solo-solo", "desktop=mine&claim=mine-u"} {
+		if got := desktopCaps(t, s, "desktops=team-a-dev&"+q); !got.Power || got.Release {
+			t.Fatalf("caps of %s = %+v, want power and never a release", q, got)
+		}
+	}
+}
+
+// Someone else's claim on a desktop takes the claim verb and what DeskuBe's
+// policy asks to act for anyone: assign on the namespace's pools, which a
+// desktop is in none of, or delete on that desktop. Its owner's own right on
+// it, and a pool's, open nothing.
+func TestAnothersDesktopClaimTakesWhatActingForAnyoneTakes(t *testing.T) {
+	for _, c := range []struct {
+		name  string
+		rules []rule
+		code  int
+		says  string
+	}{
+		{"assign on the namespace's pools", []rule{patchClaims, assignPools}, http.StatusNoContent, ""},
+		{"delete on desktops", []rule{patchClaims, {"delete", "vdiinstances", ""}}, http.StatusNoContent, ""},
+		{"delete on the desktop by name", []rule{patchClaims, deleteSolo}, http.StatusNoContent, ""},
+		{"the claim verb by name", []rule{{"patch", "vdiclaims", "solo-solo"}, assignPools}, http.StatusNoContent, ""},
+		{"assign on one pool by name", []rule{patchClaims, assignLab}, http.StatusForbidden, "delete on vdiinstance solo, or assign on vdipools in team-a-dev"},
+		{"delete on a pool", []rule{patchClaims, deleteLab}, http.StatusForbidden, "you may not stop solo's desktop"},
+		{"use on a pool", []rule{patchClaims, useLab}, http.StatusForbidden, "you may not stop solo's desktop"},
+		{"update on the desktop, as its owner holds", []rule{patchClaims, updateDesktops}, http.StatusForbidden, "you may not stop solo's desktop"},
+		{"delete on another desktop", []rule{patchClaims, {"delete", "vdiinstances", "mine"}}, http.StatusForbidden, "you may not stop solo's desktop"},
+		{"no right on claims", []rule{assignPools, deleteSolo}, http.StatusForbidden,
+			"you may not stop solo's desktop: that takes patch vdiclaims solo-solo in team-a-dev, and delete on vdiinstance solo, or assign on vdipools in team-a-dev"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			s, _, api := actsServer(t, tenantMay(c.rules...), &desktopsSource{})
+			wantAct(t, act(s, "stop", "solo", "solo-solo", "uid-solo-solo"), c.code, c.says)
+			if c.code != http.StatusNoContent && len(api.seen()) > 0 {
+				t.Fatalf("a refused act wrote %q", api.seen())
+			}
+			if got := desktopCaps(t, s, "desktops=team-a-dev&desktop=solo&claim=solo-solo"); got.Power != (c.code == http.StatusNoContent) || got.Claim != "solo-solo" {
+				t.Fatalf("caps = %+v, want power %v", got, c.code == http.StatusNoContent)
+			}
+		})
+	}
+}
+
+// The caller's own claim on a desktop takes what the policy asks of its
+// user: update on that desktop, which DeskuBe's owner role grants by name,
+// unless the caller acts for anyone.
+func TestOwnDesktopClaimTakesWhatThePolicyAsksOfItsOwner(t *testing.T) {
+	for _, c := range []struct {
+		name  string
+		rules []rule
+		code  int
+		says  string
+	}{
+		{"update on the desktop by name", []rule{patchClaims, updateMine}, http.StatusNoContent, ""},
+		{"update on desktops", []rule{patchClaims, updateDesktops}, http.StatusNoContent, ""},
+		{"acting for anyone", []rule{patchClaims, assignPools}, http.StatusNoContent, ""},
+		{"delete on the desktop", []rule{patchClaims, {"delete", "vdiinstances", "mine"}}, http.StatusNoContent, ""},
+		{"the claim verb alone", []rule{patchClaims}, http.StatusForbidden,
+			"you may not start your desktop: that takes patch vdiclaims mine-u in team-a-dev, and update or delete on vdiinstance mine, or assign on vdipools in team-a-dev"},
+		{"update on another desktop", []rule{patchClaims, {"update", "vdiinstances", "solo"}}, http.StatusForbidden, "your desktop"},
+		{"use on a pool", []rule{patchClaims, useLab}, http.StatusForbidden, "your desktop"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			s, _, api := actsServer(t, tenantMay(c.rules...), &desktopsSource{})
+			wantAct(t, act(s, "start", "mine", "mine-u", "uid-mine-u"), c.code, c.says)
+			if c.code != http.StatusNoContent && len(api.seen()) > 0 {
+				t.Fatalf("a refused act wrote %q", api.seen())
+			}
+			if got := desktopCaps(t, s, "desktops=team-a-dev&desktop=mine&claim=mine-u"); got.Power != (c.code == http.StatusNoContent) || got.Release {
+				t.Fatalf("caps = %+v, want power %v and no release", got, c.code == http.StatusNoContent)
+			}
+		})
+	}
+}
+
+// The owner's claim is acted on only while it holds the desktop as the
+// caller saw it: a desktop made again for someone else, a claim name taken
+// again, a claims watch down, each is refused, never written.
+func TestAnOwnersClaimIsActedOnOnlyAsSeen(t *testing.T) {
+	src := &desktopsSource{}
+	s, _, api := actsServer(t, tenantMay(patchClaims, assignPools), src)
+	wantAct(t, act(s, "stop", "solo", "solo-solo", "uid-earlier"), http.StatusConflict, "claim solo-solo no longer holds solo")
+	wantAct(t, act(s, "stop", "solo", "mine-u", "uid-mine-u"), http.StatusConflict, "claim mine-u no longer holds solo")
+	// solo deleted, and made again under its name for carol: solo's claim
+	// is no longer its owner's, though DeskuBe has not said so yet.
+	src.write(t, s, watch.Modified, owned(deskInstance("team-a-dev", "solo", "Ready"), "carol"))
+	wantAct(t, act(s, "stop", "solo", "solo-solo", "uid-solo-solo"), http.StatusConflict, "claim solo-solo no longer holds solo")
+	wantStatus(t, do(s, tenantToken, http.MethodGet, "/api/capabilities?desktops=team-a-dev&desktop=solo&claim=solo-solo", ""), http.StatusNotFound)
+	if len(api.seen()) > 0 {
+		t.Fatalf("a refused act wrote %q", api.seen())
+	}
+
+	// mine-u deleted and made again under its name, which the snapshot has
+	// not heard of: the apiserver refuses the patch held to the UID seen.
+	api.mu.Lock()
+	api.uids["mine-u"] = "uid-mine-u-anew"
+	api.mu.Unlock()
+	wantAct(t, act(s, "stop", "mine", "mine-u", "uid-mine-u"), http.StatusConflict,
+		"claim mine-u is not the one you saw: it was deleted, and its name may be another person's now")
+
+	s, _, api = actsServer(t, tenantMay(patchClaims, assignPools), &desktopsSource{failClaims: true})
+	wantAct(t, act(s, "stop", "mine", "mine-u", "uid-mine-u"), http.StatusServiceUnavailable,
+		"the console's watch on the desktops or their claims is down")
+	if len(api.seen()) > 0 {
+		t.Fatalf("an act on a stale snapshot wrote %q", api.seen())
 	}
 }

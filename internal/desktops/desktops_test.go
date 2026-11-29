@@ -751,3 +751,59 @@ func TestOnlyAPhaseShowingAPodRestarts(t *testing.T) {
 		}
 	}
 }
+
+// DeskuBe's stop of a desktop made one by one, on top of what git declares,
+// reaches the pull, and so does its end; its time alone, never another field.
+func TestAnIdleStopIsRead(t *testing.T) {
+	s, bus := newSnapshot(t)
+	mustAdd(t, s.instances, desktop("team-a", "alice", nil))
+	before := bus.Version(eventbus.DesktopsChanged)
+	if err := s.instances.Update(desktop("team-a", "alice", map[string]any{"idleStopped": "2026-11-28T11:00:00Z", "phase": "Stopped"})); err != nil {
+		t.Fatal(err)
+	}
+	if bus.Version(eventbus.DesktopsChanged) == before {
+		t.Fatal("an idle stop did not publish")
+	}
+	got := s.Overview(everything("team-a"), nil).Desktops
+	if len(got) != 1 || got[0].IdleStopped != "2026-11-28T11:00:00Z" || !got[0].Running {
+		t.Fatalf("desktops = %+v, want the stop beside what git declares", got)
+	}
+	if err := s.instances.Update(desktop("team-a", "alice", nil)); err != nil {
+		t.Fatal(err)
+	}
+	if got := s.Overview(everything("team-a"), nil).Desktops; got[0].IdleStopped != "" {
+		t.Fatalf("an ended stop still shows: %+v", got[0])
+	}
+}
+
+// A desktop made one by one is held by its owner's claim on it alone, as
+// DeskuBe binds it; a pool's by a claim of its pool.
+func TestHoldsIsHowDeskuBeBinds(t *testing.T) {
+	solo := model.Desktop{Namespace: "team-a", Name: "solo", Owner: "alice"}
+	pooled := model.Desktop{Namespace: "team-a", Name: "lab-1", Owner: "bob", Pool: "lab", Pooled: true}
+	kept := model.Desktop{Namespace: "team-a", Name: "kept", Owner: "carl", Pooled: true}
+	bound := func(user, pool, desktop string) model.DesktopClaim {
+		return model.DesktopClaim{Namespace: "team-a", Name: user, User: user, Pool: pool, Desktop: desktop, Phase: "Bound"}
+	}
+	for _, c := range []struct {
+		name  string
+		d     model.Desktop
+		claim model.DesktopClaim
+		want  bool
+	}{
+		{"the owner's claim on it", solo, bound("alice", "", "solo"), true},
+		{"another's claim on it", solo, bound("bob", "", "solo"), false},
+		{"a pool's claim naming it", solo, bound("alice", "lab", "solo"), false},
+		{"the owner's claim on another", solo, bound("alice", "", "other"), false},
+		{"in another namespace", solo, model.DesktopClaim{Namespace: "team-b", Name: "alice", User: "alice", Desktop: "solo", Phase: "Bound"}, false},
+		{"waiting", solo, model.DesktopClaim{Namespace: "team-a", Name: "alice", User: "alice", Desktop: "solo", Phase: "Waiting"}, false},
+		{"no owner to claim it", model.Desktop{Namespace: "team-a", Name: "solo"}, bound("", "", "solo"), false},
+		{"a claim of its pool", pooled, bound("bob", "lab", "lab-1"), true},
+		{"a claim of another pool", pooled, bound("bob", "eng", "lab-1"), false},
+		{"one its pool let go of", kept, bound("carl", "", "kept"), false},
+	} {
+		if got := Holds(c.d, c.claim); got != c.want {
+			t.Errorf("%s: Holds = %v, want %v", c.name, got, c.want)
+		}
+	}
+}

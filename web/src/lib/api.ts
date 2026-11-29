@@ -431,9 +431,10 @@ export const api = {
 	routes: () => get<gen.Route[]>('/api/networking/routes'),
 	// DeskuBe's live state in the caller's projects, each kind where it may list it.
 	desktops: () => get<gen.Desktops>('/api/desktops'),
-	// The acts on a pool's desktop, on the claim holding it, under the caller's
-	// token. claim and uid are the claim the caller saw: the server refuses
-	// any other, a later claim under that name included.
+	// The acts on a desktop, on the claim holding it, under the caller's token:
+	// a claim of its pool, or on one made one by one its owner's, which is
+	// never released. claim and uid are the claim the caller saw: the server
+	// refuses any other, a later claim under that name included.
 	desktopAct: (
 		act: 'start' | 'stop' | 'release',
 		namespace: string,
@@ -447,7 +448,7 @@ export const api = {
 	// hands since.
 	desktopRestart: (namespace: string, name: string, uid: string, owner: string) =>
 		post<void>(`/api/desktops/${enc(namespace)}/${enc(name)}/restart`, { uid, owner }),
-	// The acts on one desktop in namespace, and on claim, a claim of its pool.
+	// The acts on one desktop in namespace, and on claim, the claim holding it.
 	desktopCapabilities: (namespace: string, desktop: string, claim = '') =>
 		get<gen.Capabilities>(`/api/capabilities${qs({ desktops: namespace, desktop, claim })}`),
 	// Where every copy lives: answers only a caller who may list r-drbd's kinds.
@@ -590,6 +591,10 @@ export const api = {
 			yaml,
 			baseBlob,
 		}),
+	// Turns a desktop made one by one on or off in git: its spec.running,
+	// staged as a VM's power is.
+	desktopRunning: (namespace: string, name: string, running: boolean) =>
+		post<DraftView>(`/api/objects/desktop/${enc(namespace)}/${enc(name)}/running`, { running }),
 	// The VM page's history and restore, for every other declared object.
 	objectHistory: (resource: string, namespace: string, name: string) =>
 		get<gen.Commit[]>(`/api/objects/${enc(resource)}/${enc(namespace)}/${enc(name)}/history`),

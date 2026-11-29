@@ -204,9 +204,10 @@ export const clusterGate = {
 };
 
 // A desktop's acts, as the server and DeskuBe's admission weigh them: its
-// restart, and on a pool's desktop those on the claim holding it, the
-// caller's own claim asking less of the pool. All three read one answer, for
-// the desktop and the claim by name, as RBAC may grant either by name.
+// restart, and those on the claim holding it, of its pool or on a desktop
+// made one by one its owner's, the caller's own claim asking less. All three
+// read one answer, for the desktop and the claim by name, as RBAC may grant
+// either by name.
 type DesktopAct = {
 	namespace: string;
 	name: string;
@@ -215,16 +216,8 @@ type DesktopAct = {
 	own: boolean;
 };
 
-// The owner's claim on a desktop made one by one is never acted on here: the
-// server answers only a claim of the desktop's pool.
 const desk = (t: DesktopAct, pick: (d: DesktopCaps) => boolean, what: string) =>
-	caps.desktopGate(
-		t.namespace,
-		t.name,
-		(t.pool && t.claim?.name) || '',
-		pick,
-		`You may not ${what}.`,
-	);
+	caps.desktopGate(t.namespace, t.name, t.claim?.name ?? '', pick, `You may not ${what}.`);
 
 export const desktopGate = {
 	restart: (t: DesktopAct) => desk(t, (c) => c.restart, `restart ${t.name}`),
@@ -232,9 +225,13 @@ export const desktopGate = {
 		desk(
 			t,
 			(c) => c.power,
-			t.own
-				? `start or stop your desktop of pool ${t.pool}`
-				: `start or stop others' desktops of pool ${t.pool}`,
+			t.pool
+				? t.own
+					? `start or stop your desktop of pool ${t.pool}`
+					: `start or stop others' desktops of pool ${t.pool}`
+				: t.own
+					? `start or stop your desktop ${t.name}`
+					: `start or stop others' desktops in ${t.namespace}`,
 		),
 	release: (t: DesktopAct) =>
 		desk(

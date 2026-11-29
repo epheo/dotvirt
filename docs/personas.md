@@ -99,6 +99,8 @@ The admin grant beside it carries the rest DeskuBe asks of a desktop's owner: cr
 Delete on pools lets a project admin start, stop and release anyone's desktop of them with `oc`.
 The console does so once it reads desktops, which comes with DeskuBe's VdiPairing.
 The desktop writes let a project admin restart or delete any desktop there with `oc`, a pool's included; only DeskuBe changes a pool's desktop's spec.
+Delete on a desktop made one by one lets a project admin start and stop it on its owner's claim, as the console does.
+The console never deletes that claim: it frees no seat, keeps the home, and DeskuBe keeps the claim's last stop on the desktop.
 Create on pairing requests pairs a client in its holder's own name only, so only with a desktop they own.
 dotvirt ships the role, so no binding depends on the name prefix a DeskuBe install chooses.
 It grants no `*`, no `seat`, no `assign`, and no read of pairing requests, each carrying its pending PIN.
@@ -130,6 +132,8 @@ Adopting one asks create or update on its kind, and a repo that may declare it; 
 No route deletes one, and no one adopts a pool's desktop.
 Staging one refuses, by field, what DeskuBe would refuse at sync: an owner git holds changed or removed, a pool's labels or owner reference, a restart request, and DeskuBe's rules on the spec; restoring a version drops a restart it carried.
 A desktop's owner, and a pool's subjects, that git or the cluster does not hold yet ask their writer for what DeskuBe asks of whoever grants them: the project's account, which applies them, holds it all.
+A desktop made one by one is turned on or off in git as a VM is: its spec.running alone, staged by whoever may change it there, through the same refusals.
+Its page shows what git declares, its owner's claim on top, and DeskuBe's stop with no claim holding it, with the step that turns it on.
 
 ## What the platform sync account may bind
 

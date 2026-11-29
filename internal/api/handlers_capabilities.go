@@ -13,6 +13,7 @@ import (
 	"github.com/epheo/dotvirt/internal/auth"
 	"github.com/epheo/dotvirt/internal/changeset"
 	"github.com/epheo/dotvirt/internal/cluster"
+	"github.com/epheo/dotvirt/internal/desktops"
 	"github.com/epheo/dotvirt/internal/model"
 	"github.com/epheo/dotvirt/internal/project"
 	"github.com/epheo/dotvirt/pkg/adminobjects"
@@ -20,9 +21,9 @@ import (
 
 // handleCapabilities answers GET /api/capabilities (see model.Capabilities):
 // the cluster scope, or with ?namespace= that namespace and its project, or
-// with ?desktops= the acts there on desktop ?desktop=, and on its pool's claim
-// ?claim=. The UI asks on demand, never per frame. A field asks its route's
-// questions, and for a tenancy or DRS change exactly what the coordinator's
+// with ?desktops= the acts there on desktop ?desktop=, and on the claim
+// holding it ?claim=. The UI asks on demand, never per frame. A field asks its
+// route's questions, and for a tenancy or DRS change exactly what the coordinator's
 // gate would ask of it (the Needs), weighed on the gate's one path; every
 // review is cached, at most authConcurrency at once. A namespace outside the
 // caller's projects is a 404 like every VM route.
@@ -406,9 +407,9 @@ func (s *Server) projectCaps(ctx context.Context, sc scope, full project.Project
 }
 
 // desktopCaps answers the acts on desktop name in namespace ns of sc's
-// project, and on a pool's desktop those on claim, the claim holding it: what
-// desktopScope reads, then what each act's route and DeskuBe's admission ask
-// of that desktop and that claim, by name, as RBAC may grant either by name.
+// project, and those on claim, the claim holding it: what desktopScope reads,
+// then what each act's route and DeskuBe's admission ask of that desktop and
+// that claim, by name, as RBAC may grant either by name.
 // A caller who may list the desktops there is answered for a desktop it is
 // shown, and on the claim only where it also lists the claims: for another,
 // claim is never read, so no answer tells which claims exist.
@@ -432,16 +433,17 @@ func (s *Server) desktopCaps(ctx context.Context, sc scope, ns, name, claim stri
 		return out, nil
 	}
 	d, c, _ := s.desktops.Desktop(ns, name)
-	if d.Pool == "" || c.Name != claim || c.Pool != d.Pool {
+	if c.Name != claim || !desktops.Holds(d, c) {
 		return out, fmt.Errorf("%w: claim %s does not hold desktop %s/%s", model.ErrNotFound, claim, ns, name)
 	}
 	out.Claim = claim
 	own := c.User == sc.id.Username
 	opens := func(verb string) bool {
-		ok, _ := s.anyAllowed(ctx, sc.id, sc.cluster, claimActions(verb, ns, c.Pool, c.Name, own))
+		ok, _ := s.anyAllowed(ctx, sc.id, sc.cluster, claimActions(verb, c, own))
 		return ok
 	}
-	out.Power, out.Release = opens(verbPatch), opens(verbDelete)
+	out.Power = opens(verbPatch)
+	out.Release = d.Pool != "" && opens(verbDelete)
 	return out, nil
 }
 

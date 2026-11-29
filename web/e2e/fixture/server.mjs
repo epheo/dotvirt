@@ -886,6 +886,47 @@ async function handleAPI(req, res, url) {
 			yaml: body?.yaml ?? '',
 		});
 	}
+	// A desktop made one by one turned on or off in git: its spec.running
+	// staged as an edit, named as its power, or unstaged once it is what git
+	// declares. Refused as the server refuses it.
+	m = path.match(/^\/api\/objects\/([^/]+)\/([^/]+)\/([^/]+)\/running$/);
+	if (m && req.method === 'POST') {
+		const [, resource, ns, name] = m;
+		if (resource !== 'desktop')
+			return sendText(
+				res,
+				400,
+				'invalid request: only a desktop made one by one is turned on or off in git',
+			);
+		const body = await readBody(req);
+		if (typeof body?.running !== 'boolean')
+			return sendText(res, 400, 'invalid request: running is required');
+		const p = projectOf(ns);
+		if (!p || !namespaceCaps(s, p, ns).desktop.update)
+			return sendText(res, 403, `forbidden: you may not update vdiinstances in ${ns}`);
+		const desk = findDesktop(s, ns, name);
+		if (desk?.pooled)
+			return sendText(
+				res,
+				400,
+				`invalid request: ${ns}/${name} is a pool's desktop: the claim holding it starts and stops it`,
+			);
+		if (!desk?.sourceFile) return sendText(res, 404, `not found: ${ns}/${name} not on main`);
+		const word = (on) => (on ? 'On' : 'Off');
+		if (body.running !== desk.running)
+			return stage(res, ns, name, {
+				kind: 'edit',
+				resource: 'desktop',
+				changes: [
+					{ field: 'Power', action: 'change', from: word(desk.running), to: word(body.running) },
+				],
+			});
+		const rest = (state.staged.get(p.name) ?? []).filter(
+			(i) => !(i.resource === 'desktop' && i.namespace === ns && i.name === name),
+		);
+		state.staged.set(p.name, rest);
+		return sendJSON(res, 200, draftFor(p.name));
+	}
 	m = path.match(/^\/api\/objects\/([^/]+)\/([^/]+)\/([^/]+)\/restore$/);
 	if (m && req.method === 'POST') {
 		const [, resource, ns, name] = m;
@@ -1337,11 +1378,13 @@ async function handleRepair(req, res, path, url, s) {
 
 // A desktop act (POST /api/desktops/{namespace}/{name}/{act}), refused as the
 // server refuses it: while a watch it reads is down, on another desktop or
-// claim than the one the caller saw (by name and UID), on a desktop for
-// another person than the caller saw, with no pod to restart or no class, and
-// on the field the UI gates it by. What it changes reaches the page as
-// DeskuBe's write does: on the pull the frame's watermark starts. A restart
-// stays requested until POST /__fixture/desktops-rollout.
+// claim than the one the caller saw (by name and UID), on a claim not
+// holding it (of its pool, or on one made one by one its owner's), on a
+// desktop for another person than the caller saw, with no pod to restart or
+// no class, a release of a desktop made one by one, and on the field the UI
+// gates it by. What it changes reaches the page as DeskuBe's write does: on
+// the pull the frame's watermark starts. A restart stays requested until
+// POST /__fixture/desktops-rollout.
 async function handleDesktopAct(req, res, path, s) {
 	const m = path.match(/^\/api\/desktops\/([^/]+)\/([^/]+)\/(start|stop|release|restart)$/);
 	if (!m) return false;
@@ -1371,12 +1414,12 @@ async function handleDesktopAct(req, res, path, s) {
 		desk.restarting = true;
 		return desktopActed(res, s, 'Restart', ns, name);
 	}
-	if (!desk.pool)
+	if (!desk.pool && act === 'release')
 		return refuse(
-			409,
-			`conflict: ${name} starts and stops on its owner's claim; not acted on here yet`,
+			400,
+			`invalid request: only a pool's desktop is released: deleting the claim on ${name} would free no seat, keep its home, and leave it as running or stopped as it is`,
 		);
-	const claim = d.claims.find((c) => c.namespace === ns && c.name === desk.claim);
+	const claim = holder(s, desk);
 	if (!claim || claim.name !== body.claim || claim.uid !== body.uid)
 		return refuse(409, `conflict: claim ${body.claim} no longer holds ${name}: look at it again`);
 	const caps = desktopCaps(s, ns, name, claim.name);
@@ -1386,13 +1429,24 @@ async function handleDesktopAct(req, res, path, s) {
 	if (act === 'release') {
 		pool.desktops = pool.desktops.filter((x) => x !== desk);
 		d.claims = d.claims.filter((c) => c !== claim);
-	} else {
+	} else if (desk.pool) {
 		claim.running = act === 'start';
 		Object.assign(
 			desk,
 			claim.running
 				? { running: true, phase: 'Ready', session: 'free' }
 				: { running: false, phase: 'Stopped', session: undefined },
+		);
+	} else {
+		// Git's spec.running stays: the claim stops on top of it, and DeskuBe
+		// records the stop on the desktop.
+		claim.running = act === 'start';
+		Object.assign(
+			desk,
+			claim.running && desk.running
+				? { phase: 'Ready', session: 'free' }
+				: { phase: 'Stopped', session: undefined },
+			{ idleStopped: claim.running ? undefined : new Date().toISOString() },
 		);
 	}
 	return desktopActed(res, s, act[0].toUpperCase() + act.slice(1), ns, name);
@@ -1412,6 +1466,13 @@ function desktopActed(res, s, verb, ns, name) {
 	broadcastInventory();
 	sendText(res, 204, '');
 	return true;
+}
+
+// The claim holding desk as DeskuBe binds one: of its pool, or on a desktop
+// made one by one its owner's.
+function holder(s, desk) {
+	const c = s.desktops?.claims.find((x) => x.namespace === desk.namespace && x.name === desk.claim);
+	return c && (desk.pool || (!desk.pooled && !c.pool && c.user === desk.owner)) ? c : undefined;
 }
 
 // The desktop namespace/name, a pool's or one made one by one.
@@ -1440,7 +1501,7 @@ function desktopCaps(s, ns, desktop, claim) {
 		claim: weighed || undefined,
 		restart: desktops,
 		power: !!weighed,
-		release: !!weighed,
+		release: !!weighed && !!pool,
 		...(pool && s.desktopCapabilities?.[`${ns}/${pool}`]),
 		...s.desktopCapabilities?.[`${ns}/${desktop}`],
 	};
@@ -1577,7 +1638,7 @@ async function handleStorage(req, res, url) {
 			const desk = findDesktop(s, deskNs, name);
 			if (!desk) return sendText(res, 404, `not found: desktop ${deskNs}/${name}`);
 			const caps = desktopCaps(s, deskNs, name, claim);
-			if (caps.claim && (!desk.pool || desk.claim !== claim))
+			if (caps.claim && holder(s, desk)?.name !== claim)
 				return sendText(res, 404, `not found: claim ${claim} does not hold ${name}`);
 			return sendJSON(res, 200, { desktops: caps });
 		}

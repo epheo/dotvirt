@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { ChevronDown } from '@lucide/svelte';
 	import { api, type Desktop, type DesktopClaim } from '#lib/api.js';
-	import { person, restartHeld, type DesktopRow } from '#lib/desktops.js';
+	import { actingClaim, person, restartHeld, type DesktopRow } from '#lib/desktops.js';
 	import { desktopGate } from '#lib/gates.js';
 	import { action } from '#lib/resource.svelte.js';
 	import { desktops } from '#lib/state/desktops.svelte.js';
@@ -16,13 +16,16 @@
 	import Modal from '#lib/components/Modal.svelte';
 
 	// The acts on one desktop, run now under the caller's account: a restart of
-	// any desktop, and on a pool's desktop a start, stop or release on the
-	// claim holding it. The menu, and the dialog it opens, act on the desktop
-	// and the claim shown when the menu opened, each named by its UID, and the
-	// desktop by the person it was for: one deleted since, another made under
-	// its name, or a warm desktop a claim took meanwhile, is never acted on.
-	// The rights are asked when the menu first opens, and what an act changes
-	// arrives on the live stream once DeskuBe writes it.
+	// any desktop, and a start or stop on the claim holding it, of its pool or
+	// on a desktop made one by one its owner's. A pool's desktop is also
+	// released; one made one by one never is: deleting its owner's claim frees
+	// no seat, keeps its home, and DeskuBe keeps the claim's last stop on it.
+	// The menu, and the dialog it opens, act on the desktop and the claim shown
+	// when the menu opened, each named by its UID, and the desktop by the
+	// person it was for: one deleted since, another made under its name, or a
+	// warm desktop a claim took meanwhile, is never acted on. The rights are
+	// asked when the menu first opens, and what an act changes arrives on the
+	// live stream once DeskuBe writes it.
 	let { row }: { row: DesktopRow } = $props();
 
 	type Target = {
@@ -45,8 +48,8 @@
 	function open(e: MouseEvent) {
 		const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
 		const d = row.desktop;
-		const claim = row.claim;
-		const height = d.pool ? 110 : 36;
+		const claim = actingClaim(row);
+		const height = d.pool ? 110 : d.pooled ? 36 : 64;
 		const below = r.bottom + 4 + height <= window.innerHeight;
 		target = {
 			namespace: d.namespace,
@@ -70,9 +73,13 @@
 		if (stale.has('vdiinstances')) return lost('desktops');
 		if (stale.has('vdiclaims')) return lost('claims');
 		if (target.claim) return '';
-		return desktops.may?.lists(target.namespace, 'vdiclaims')
-			? 'No one holds this desktop: its pool keeps it warm.'
-			: 'Claims here are not shown to you.';
+		if (!desktops.may?.lists(target.namespace, 'vdiclaims'))
+			return 'Claims here are not shown to you.';
+		if (target.pool) return 'No one holds this desktop: its pool keeps it warm.';
+		const owner = target.desktop.owner;
+		return owner
+			? `No claim of ${owner}'s holds this desktop: their claim starts and stops it.`
+			: 'No one owns this desktop: no claim starts or stops it.';
 	});
 	const power = $derived(target && (claimHeld || desktopGate.power(target).why));
 	const release = $derived(target && (claimHeld || desktopGate.release(target).why));
@@ -81,7 +88,12 @@
 		if (stale.has('vdiinstances')) return lost('desktops');
 		return restartHeld(target.desktop) || desktopGate.restart(target).why;
 	});
-	const stopping = $derived(target?.claim?.running !== false);
+	// Without a claim, the item reads as the desktop stands.
+	const stopping = $derived(
+		target?.claim
+			? target.claim.running !== false
+			: target?.desktop.running !== false && !target?.desktop.idleStopped,
+	);
 
 	function pick(fn: () => void) {
 		menu = null;
@@ -139,7 +151,7 @@
 	{@const t = target}
 	<ContextMenu x={menu.x} y={menu.y} height={menu.height} onclose={() => (menu = null)}>
 		<div class="w-48 rounded border border-line bg-panel py-1 text-xs shadow-lg">
-			{#if t.pool}
+			{#if t.pool || !t.desktop.pooled}
 				<MenuItem
 					disabled={!!power}
 					title={power || undefined}

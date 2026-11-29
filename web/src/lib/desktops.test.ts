@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Desktop, DesktopClaim, DesktopPool, Desktops, Project } from './api';
 import {
+	actingClaim,
 	byProject,
 	count,
 	desktopState,
@@ -8,6 +9,7 @@ import {
 	joinClaims,
 	person,
 	poolState,
+	powerOf,
 	restartHeld,
 	rights,
 	seatParts,
@@ -210,5 +212,59 @@ describe('unlisted kinds', () => {
 			['batch-prod', null],
 		]);
 		expect(team.count).toBe(1);
+	});
+});
+
+describe('power of a desktop made one by one', () => {
+	const carols = claim('carol', { user: 'carol', desktop: 'carol-dev', phase: 'Bound' });
+	const carol = (over: Partial<Desktop> = {}) =>
+		desktop('carol-dev', {
+			owner: 'carol',
+			sourceFile: 'web-prod/desktops/carol-dev.yaml',
+			...over,
+		});
+
+	it("acts on a pool's claim, or on its owner's claim alone", () => {
+		const pooled = claim('eng-bob', { user: 'bob', pool: 'eng', phase: 'Bound' });
+		expect(actingClaim({ desktop: desktop('eng-1', { pool: 'eng' }), claim: pooled })).toBe(pooled);
+		expect(actingClaim({ desktop: carol(), claim: carols })).toBe(carols);
+		expect(actingClaim({ desktop: carol({ owner: 'dan' }), claim: carols })).toBeUndefined();
+		expect(actingClaim({ desktop: carol(), claim: { ...carols, pool: 'eng' } })).toBeUndefined();
+		expect(actingClaim({ desktop: carol({ pooled: true }), claim: carols })).toBeUndefined();
+		expect(actingClaim({ desktop: carol() })).toBeUndefined();
+	});
+
+	it('reads git, then the claim, then the stop DeskuBe keeps, each with its next step', () => {
+		expect(powerOf(carol({ running: false }), carols, true)).toEqual({
+			on: false,
+			why: 'Off in git.',
+			next: 'git',
+		});
+		// Off in git, a claim stopped too says so: both turn it on.
+		expect(powerOf(carol({ running: false }), { ...carols, running: false }, true).why).toBe(
+			"Off in git, and stopped on carol's claim.",
+		);
+		expect(powerOf(carol(), carols, true)).toEqual({
+			on: true,
+			why: "On in git, and on carol's claim.",
+		});
+		expect(powerOf(carol(), { ...carols, running: false }, true)).toEqual({
+			on: false,
+			why: "On in git, and stopped on carol's claim.",
+			next: 'claim',
+		});
+		expect(powerOf(carol(), undefined, true)).toEqual({ on: true, why: 'On in git.' });
+		const idle = carol({ idleStopped: '2026-11-28T11:00:00Z' });
+		expect(powerOf(idle, undefined, true)).toEqual({
+			on: false,
+			why: 'On in git, and DeskuBe stopped it with no claim holding it.',
+			next: 'owner',
+		});
+		// Claims not shown: no claim read says nothing of one holding it.
+		expect(powerOf(idle, undefined, false).why).toBe('On in git, and DeskuBe stopped it.');
+		expect(powerOf({ ...idle, owner: undefined }, undefined, true).next).toBe('cycle');
+		expect(powerOf(carol({ sourceFile: undefined, running: false }), undefined, true).why).toBe(
+			'Declared off.',
+		);
 	});
 });

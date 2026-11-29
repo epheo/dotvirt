@@ -132,6 +132,9 @@ type Draft interface {
 	StageDelete(id auth.Identity, proj project.ProjectInfo, resource, namespace, name string) (model.DraftView, error)
 	// StageUpdateManifest replaces a declared object's manifest verbatim.
 	StageUpdateManifest(id auth.Identity, proj project.ProjectInfo, resource, namespace, name string, req model.UpdateManifestRequest) (model.DraftView, error)
+	// StageDesktopRunning stages a declared desktop's spec.running: its power
+	// through a pull request.
+	StageDesktopRunning(id auth.Identity, proj project.ProjectInfo, namespace, name string, running bool) (model.DraftView, error)
 	Unstage(id auth.Identity, proj project.ProjectInfo, resource, namespace, name string) error
 	Get(id auth.Identity, proj project.ProjectInfo) (model.DraftView, error)
 	// Drafts renders id's draft of each of projs, in order, that holds an

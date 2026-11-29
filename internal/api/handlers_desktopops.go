@@ -17,14 +17,16 @@ import (
 // The admin acts on a desktop, each under the caller's token. A pool's
 // desktop starts, stops and is released on the claim holding it: never on the
 // desktop's own spec.running, which DeskuBe's policy refuses on a pool's
-// desktop. A desktop made one by one starts and stops on its owner's claim;
-// it is not powered here yet. Any desktop restarts through DeskuBe's restart
-// request: its pod and Deployment are DeskuBe's, never touched here. Each act
-// is asked here first, so a refusal names what the caller lacks; the
-// apiserver and DeskuBe's admission then decide, and their answer is the
-// caller's.
+// desktop. A desktop made one by one starts and stops on its owner's claim,
+// over the spec.running git declares, which only a pull request changes. It
+// is never released: deleting its owner's claim frees no seat and keeps its
+// home, and DeskuBe keeps the claim's last stop on it, so its power stays as
+// it was too. Any desktop restarts through DeskuBe's restart request: its pod
+// and Deployment are DeskuBe's, never touched here. Each act is asked here
+// first, so a refusal names what the caller lacks; the apiserver and
+// DeskuBe's admission then decide, and their answer is the caller's.
 
-// claimAct is one act on the claim holding a pool's desktop.
+// claimAct is one act on the claim holding a desktop.
 type claimAct struct {
 	verb  string // the tasks feed's, and the refusal's in lower case
 	claim string // the verb on the claim
@@ -100,10 +102,10 @@ type claimRef struct {
 }
 
 // handleClaimAct runs act on the claim the body names, which must still hold
-// the pool's desktop the path names, and be the very claim the caller saw:
-// a name is free once its claim is deleted, so a later claim under it may be
-// another person's. The snapshot is trusted for that only while it is fresh;
-// the write itself is held to the claim's UID, so a claim replaced since the
+// the desktop the path names, and be the very claim the caller saw: a name is
+// free once its claim is deleted, so a later claim under it may be another
+// person's. The snapshot is trusted for that only while it is fresh; the
+// write itself is held to the claim's UID, so a claim replaced since the
 // snapshot last heard is refused by the apiserver.
 func (s *Server) handleClaimAct(w http.ResponseWriter, r *http.Request, act claimAct) {
 	sc, d, holder, ok := s.desktopScope(w, r, true)
@@ -121,10 +123,10 @@ func (s *Server) handleClaimAct(w http.ResponseWriter, r *http.Request, act clai
 	case !s.desktops.Fresh(desktops.GVRInstance, desktops.GVRClaim):
 		fail(w, fmt.Errorf("%w: the console's watch on the desktops or their claims is down, so who holds %s may have changed; acts wait until it is back", model.ErrUnavailable, d.Name))
 		return
-	case d.Pool == "":
-		fail(w, fmt.Errorf("%w: %s starts and stops on its owner's claim; not acted on here yet", model.ErrConflict, d.Name))
+	case d.Pool == "" && act.claim == verbDelete:
+		fail(w, invalid(fmt.Errorf("only a pool's desktop is released: deleting the claim on %s would free no seat, keep its home, and leave it as running or stopped as it is", d.Name)))
 		return
-	case holder.Name != req.Claim || holder.UID != req.UID || d.ClaimUID != req.UID || holder.Pool != d.Pool:
+	case holder.Name != req.Claim || holder.UID != req.UID || !desktops.Holds(d, holder) || d.Pool != "" && d.ClaimUID != req.UID:
 		fail(w, fmt.Errorf("%w: claim %s no longer holds %s: look at it again", model.ErrConflict, req.Claim, d.Name))
 		return
 	}
@@ -141,11 +143,11 @@ func (s *Server) handleClaimAct(w http.ResponseWriter, r *http.Request, act clai
 }
 
 // gateClaimAct asks what DeskuBe's RBAC and admission ask of act on claim c:
-// the verb on the claim, and of the pool what claimPoolVerbs names. ok=false
-// means the refusal is written.
+// the verb on the claim, and what claimEntitlement names. ok=false means the
+// refusal is written.
 func (s *Server) gateClaimAct(w http.ResponseWriter, r *http.Request, sc scope, act claimAct, c model.DesktopClaim) bool {
 	own := c.User == sc.id.Username
-	ok, err := s.anyAllowed(r.Context(), sc.id, sc.cluster, claimActions(act.claim, c.Namespace, c.Pool, c.Name, own))
+	ok, err := s.anyAllowed(r.Context(), sc.id, sc.cluster, claimActions(act.claim, c, own))
 	if err != nil {
 		fail(w, s.reviewFailed(r.Context(), sc.id, err))
 		return false
@@ -158,8 +160,8 @@ func (s *Server) gateClaimAct(w http.ResponseWriter, r *http.Request, sc scope, 
 		whose = "your desktop"
 	}
 	needs := fmt.Sprintf("%s vdiclaims %s in %s", act.claim, c.Name, c.Namespace)
-	if verbs := claimPoolVerbs(act.claim, own); len(verbs) > 0 {
-		needs += fmt.Sprintf(", and %s on vdipool %s", strings.Join(verbs, " or "), c.Pool)
+	if asks := claimEntitlement(act.claim, c, own); len(asks) > 0 {
+		needs += ", and " + entitlementNeeds(asks)
 	}
 	fail(w, fmt.Errorf("%w: you may not %s %s: that takes %s", model.ErrForbidden, strings.ToLower(act.verb), whose, needs))
 	return false

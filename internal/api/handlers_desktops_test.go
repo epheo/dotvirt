@@ -98,6 +98,19 @@ func (f *desktopsSource) DynamicListWatch(gvr schema.GroupVersionResource) *cach
 				items = append(items, c)
 			}
 		}
+		// solo, made one by one, is held by its owner's claim, and mine, the
+		// tenant's own, by the tenant's.
+		switch gvr {
+		case desktops.GVRInstance:
+			items = append(items, *owned(deskInstance(ns, "mine", "Ready"), "u"))
+		case desktops.GVRClaim:
+			for desk, user := range map[string]string{"solo": "solo", "mine": "u"} {
+				c := deskObject("VdiClaim", ns, desk+"-"+user, map[string]any{"desktopName": desk, "user": user},
+					map[string]any{"phase": "Bound", "desktopName": desk})
+				c.SetUID(types.UID("uid-" + desk + "-" + user))
+				items = append(items, c)
+			}
+		}
 	}
 	if gvr == desktops.GVRClass {
 		items = append(items, deskObject("VdiClass", "", "workstation", map[string]any{"image": "quay.io/deskube/desktop:1"}, nil))

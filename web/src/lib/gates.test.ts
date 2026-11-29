@@ -249,16 +249,29 @@ describe('desktopGate', () => {
 			(namespace: string, desktop: string, claim: string) =>
 				Promise.resolve({ desktops: { namespace, desktop, claim, restart: desktop === 'solo' } }),
 		);
-		// Its owner's claim is no claim of a pool: the answer is asked without it.
+		// Its owner's claim holds a desktop made one by one: asked with it.
 		const solo = { namespace: 'web', name: 'solo', pool: '', claim: { name: 'solo' }, own: true };
 		desktopGate.restart(solo);
 		desktopGate.restart(bobs);
 		desktopGate.restart({ ...bobs, claim: { name: 'eng-carol' } });
 		await flush();
 		expect(api.api.desktopCapabilities).toHaveBeenCalledTimes(3);
-		expect(api.api.desktopCapabilities).toHaveBeenCalledWith('web', 'solo', '');
+		expect(api.api.desktopCapabilities).toHaveBeenCalledWith('web', 'solo', 'solo');
 		expect(desktopGate.restart(solo).ok).toBe(true);
 		expect(desktopGate.restart(bobs).why).toBe('You may not restart eng-1.');
+	});
+
+	it('names what a desktop made one by one asks, its own or another', async () => {
+		api.api.desktopCapabilities.mockResolvedValue({
+			desktops: { namespace: 'web', desktop: 'solo', claim: 'solo', restart: true, power: false },
+		});
+		const solo = { namespace: 'web', name: 'solo', pool: '', claim: { name: 'solo' }, own: false };
+		desktopGate.power(solo);
+		await flush();
+		expect(desktopGate.power(solo).why).toBe("You may not start or stop others' desktops in web.");
+		expect(desktopGate.power({ ...solo, own: true }).why).toBe(
+			'You may not start or stop your desktop solo.',
+		);
 	});
 });
 
