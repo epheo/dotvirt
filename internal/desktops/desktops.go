@@ -577,20 +577,23 @@ func decodeInstance(u *unstructured.Unstructured) (model.Desktop, bool) {
 	}, true
 }
 
-// poolLabels are what a pool reads its own desktops, and who holds each, by.
-var poolLabels = []string{Group + "/pool", Group + "/claim", claimUIDLabel}
+// PoolLabels are what a pool reads its own desktops, and who holds each, by.
+var PoolLabels = []string{Group + "/pool", Group + "/claim", claimUIDLabel}
+
+// PoolReference reports whether r names a VdiPool of any version of the group.
+func PoolReference(r metav1.OwnerReference) bool {
+	return r.Kind == "VdiPool" && strings.HasPrefix(r.APIVersion, Group+"/")
+}
 
 // PoolHeld reports whether a pool holds desktop o, or did: a VdiPool owner
 // reference, or a label a pool reads, which an orphaned desktop keeps.
 // DeskuBe's vdiinstance-pool-fields policy lets only the pool's manager set
 // either, so no repo could apply such a desktop.
 func PoolHeld(o metav1.Object) bool {
-	for _, r := range o.GetOwnerReferences() {
-		if r.Kind == "VdiPool" && strings.HasPrefix(r.APIVersion, Group+"/") {
-			return true
-		}
+	if slices.ContainsFunc(o.GetOwnerReferences(), PoolReference) {
+		return true
 	}
-	return slices.ContainsFunc(poolLabels, func(k string) bool {
+	return slices.ContainsFunc(PoolLabels, func(k string) bool {
 		_, ok := o.GetLabels()[k]
 		return ok
 	})

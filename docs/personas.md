@@ -128,6 +128,7 @@ Whoever reads a pool, or a desktop made one by one, is shown the file declaring 
 A class's file goes to who may create classes; its apply error too, the other class readers seeing that it failed.
 Adopting one asks create or update on its kind, and a repo that may declare it; until then a caller who could is told what holds it back.
 No route deletes one, and no one adopts a pool's desktop.
+Staging one refuses, by field, what DeskuBe would refuse at sync: an owner git holds changed or removed, a pool's labels or owner reference, a restart request, and DeskuBe's rules on the spec; restoring a version drops a restart it carried.
 
 ## What the platform sync account may bind
 

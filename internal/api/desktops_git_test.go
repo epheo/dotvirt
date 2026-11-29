@@ -370,6 +370,12 @@ func TestDesktopObjectRoutes(t *testing.T) {
 	lab := spec(adminToken, pool("lab"))
 	raw, _ := json.Marshal(model.UpdateManifestRequest{YAML: poolManifest("lab", 6), BaseBlob: lab.BaseBlob})
 	wantStatus(t, do(s, adminToken, http.MethodPut, pool("lab"), string(raw)), http.StatusOK)
+	// What DeskuBe would refuse at sync is refused as it is staged.
+	raw, _ = json.Marshal(model.UpdateManifestRequest{YAML: strings.ReplaceAll(instanceManifest("solo"), "owner: alice", "owner: bob")})
+	rec = do(s, tenantToken, http.MethodPut, desk("solo"), string(raw))
+	if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "spec.owner is set once") {
+		t.Errorf("solo handed to bob = %d %q", rec.Code, rec.Body.String())
+	}
 	rec = do(s, tenantToken, http.MethodPost, pool("lab")+"/restore", `{"hash":"`+c[0]+`"}`)
 	wantStatus(t, rec, http.StatusOK)
 	if v := decodeBody[model.DraftView](t, rec); !slices.ContainsFunc(v.Items, func(it model.DraftItem) bool { return it.Resource == "desktoppool" && it.Name == "lab" }) {
