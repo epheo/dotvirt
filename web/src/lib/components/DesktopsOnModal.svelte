@@ -37,7 +37,7 @@
 			<span class="font-mono">{namespace}</span>.
 		</Consequence>
 		<Consequence tone="info">
-			Its admins may start, stop and release anyone's desktop of those pools with oc. The console
+			Its admins may start, stop and give back anyone's desktop of those pools with oc. The console
 			does so once it reads desktops, which comes with DeskuBe's VdiPairing.
 		</Consequence>
 		<Consequence tone="info">

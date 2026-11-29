@@ -238,8 +238,8 @@ export const desktopGate = {
 			t,
 			(c) => c.release,
 			t.own
-				? `release your desktop of pool ${t.pool}`
-				: `release others' desktops of pool ${t.pool}`,
+				? `give back your desktop of pool ${t.pool}`
+				: `give back others' desktops of pool ${t.pool}`,
 		),
 };
 

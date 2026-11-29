@@ -75,9 +75,9 @@ test('desktops surfaces are accessible', async ({ page }) => {
 
 	await page.goto('/desktops/team-web/web-prod/pool/eng');
 	await page.getByRole('button', { name: 'Actions for eng-7hq2k' }).click();
-	await expect(page.getByRole('button', { name: 'Release...' })).toBeEnabled();
+	await expect(page.getByRole('button', { name: 'Give back...' })).toBeEnabled();
 	await checkA11y(page, "a desktop's actions");
-	await page.getByRole('button', { name: 'Release...' }).click();
+	await page.getByRole('button', { name: 'Give back...' }).click();
 	await expect(page.getByRole('dialog')).toBeVisible();
 	await checkA11y(page, 'release confirm');
 	await page.getByRole('dialog').getByRole('button', { name: 'Cancel' }).click();
