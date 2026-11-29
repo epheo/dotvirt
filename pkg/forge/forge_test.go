@@ -68,11 +68,12 @@ func TestOwnerPrefixURL(t *testing.T) {
 // as the repos dotvirt clones from the API's base.
 func TestRepoKeyReadsTheForgesReposAtItsAPIBase(t *testing.T) {
 	f := NewFactory("http://forge.ns.svc:3000/", StaticToken("t"), false, "").WithWebURL("https://Forge.example/")
+	api := NormalizeRepoURL("http://forge.ns.svc:3000/o/r")
 	cases := map[string]string{
-		"https://forge.example/o/r.git":  "http://forge.ns.svc:3000/o/r",
-		"https://forge.example/O/r":      "http://forge.ns.svc:3000/o/r",
-		"http://forge.ns.svc:3000/o/r/":  "http://forge.ns.svc:3000/o/r",
-		"https://public.example/sub/o/r": "http://forge.ns.svc:3000/o/r",
+		"https://forge.example/o/r.git":  api,
+		"https://forge.example/O/r":      api,
+		"http://forge.ns.svc:3000/o/r/":  api,
+		"https://public.example/sub/o/r": api,
 		"https://forge.example/":         "https://forge.example",
 		"":                               "",
 	}
@@ -566,23 +567,66 @@ func TestEnsureWebhookDeletesDuplicates(t *testing.T) {
 	}
 }
 
+// One repo has one key in every form it is written in: the one-repo-per-project
+// refusal, the mirror cache and the merge feed all key on it, so a second
+// spelling must not read as a second repo.
 func TestNormalizeRepoURL(t *testing.T) {
-	// Every spelling of the same repo must canonicalize to one key, so a push
-	// webhook reliably finds the repo's poller and its managing ArgoCD Application.
-	want := "https://forge.example/org/team-a"
-	for _, in := range []string{
-		"https://forge.example/org/team-a.git",
-		"https://forge.example/org/team-a",
-		"https://forge.example/org/team-a/",
-		"https://forge.example/org/team-a.GIT", // mixed-case suffix must still strip
-		"  https://Forge.Example/org/team-a.git  ",
+	const key = "https://forge.example/org/team-a"
+	for _, c := range []struct{ form, in string }{
+		{"https", "https://forge.example/org/team-a"},
+		{"https .git", "https://forge.example/org/team-a.git"},
+		{"https .GIT", "https://forge.example/org/team-a.GIT"},
+		{"trailing slash", "https://forge.example/org/team-a/"},
+		{"slash after .git", "https://forge.example/org/team-a.git/"},
+		{"doubled slashes", "https://forge.example//org//team-a"},
+		{"doubled .git", "https://forge.example/org/team-a.git.git"},
+		{"dot segments", "https://forge.example/org/x/../team-a.git/."},
+		{"blanks", "  https://forge.example/org/team-a.git  "},
+		{"case in host and path", "HTTPS://Forge.Example/Org/Team-A.git"},
+		{"https default port", "https://forge.example:443/org/team-a"},
+		{"empty port", "https://forge.example:/org/team-a"},
+		{"http", "http://forge.example/org/team-a.git"},
+		{"http default port", "http://forge.example:80/org/team-a"},
+		{"user", "https://bot@forge.example/org/team-a.git"},
+		{"credential", "https://bot:s3cret@forge.example/org/team-a.git"},
+		{"ssh with user", "ssh://git@forge.example/org/team-a.git"},
+		{"ssh without user", "ssh://forge.example/org/team-a.git"},
+		{"ssh default port", "ssh://git@forge.example:22/org/team-a.git"},
+		{"git+ssh", "git+ssh://git@forge.example/org/team-a.git"},
+		{"git protocol", "git://forge.example/org/team-a.git"},
+		{"scp-like", "git@forge.example:org/team-a.git"},
+		{"scp-like without user", "forge.example:org/team-a"},
+		{"scp-like absolute path", "git@Forge.Example:/org/team-a.git"},
+		{"relative ref", ResolveRef("https://forge.example", "org/team-a.git")},
+		{"rooted relative ref", ResolveRef("https://forge.example/", "/org/team-a")},
+		{"scp-like ref", ResolveRef("https://forge.example", "git@forge.example:org/team-a.git")},
 	} {
-		if got := NormalizeRepoURL(in); got != want {
-			t.Errorf("NormalizeRepoURL(%q) = %q, want %q", in, got, want)
+		if got := NormalizeRepoURL(c.in); got != key {
+			t.Errorf("%s: NormalizeRepoURL(%q) = %q, want %q", c.form, c.in, got, key)
 		}
 	}
-	if got := NormalizeRepoURL(""); got != "" {
-		t.Errorf("NormalizeRepoURL(\"\") = %q, want empty", got)
+
+	for _, c := range []struct{ form, in, want string }{
+		{"non-default https port", "https://forge.example:3000/org/team-a", "https://forge.example:3000/org/team-a"},
+		{"non-default ssh port", "ssh://git@forge.example:2222/org/team-a.git", "https://forge.example:2222/org/team-a"},
+		{"443 under http", "http://forge.example:443/org/team-a", key},
+		{"80 under https", "https://forge.example:80/org/team-a", "https://forge.example:80/org/team-a"},
+		{"another host", "https://mirror.example/org/team-a", "https://mirror.example/org/team-a"},
+		{"another owner", "git@forge.example:other/team-a.git", "https://forge.example/other/team-a"},
+		{"file", "file:///srv/Org/team-a.git/", "file:///srv/org/team-a"},
+		{"local path", "/tmp/repos/team-a.git", "/tmp/repos/team-a"},
+		{"unresolved ref", "org/team-a.git", "/org/team-a"},
+		{"blank", "  ", ""},
+	} {
+		got := NormalizeRepoURL(c.in)
+		if got != c.want {
+			t.Errorf("%s: NormalizeRepoURL(%q) = %q, want %q", c.form, c.in, got, c.want)
+		}
+		// Keys are normalized again downstream (a webhook's key pokes the
+		// mirror cache), so a key must be its own key.
+		if again := NormalizeRepoURL(got); again != got {
+			t.Errorf("%s: NormalizeRepoURL(%q) = %q, not idempotent", c.form, got, again)
+		}
 	}
 }
 
@@ -598,6 +642,7 @@ func TestURLHelpersAgreeOnEveryForm(t *testing.T) {
 		{"https://bot:secret@Forge.Example:3000/dotvirt/team-a.git", "forge.example:3000", "dotvirt/team-a.git", "dotvirt/team-a"},
 		{"dotvirt/team-a.git", "", "dotvirt/team-a.git", "dotvirt/team-a"},
 		{"/tmp/repos/dotvirt/team-a.git", "", "tmp/repos/dotvirt/team-a.git", "dotvirt/team-a"},
+		{"git@Forge.Example:dotvirt/team-a.git", "forge.example", "dotvirt/team-a.git", "dotvirt/team-a"},
 	}
 	for _, c := range cases {
 		if got := parseURL(c.url).host; got != c.host {
@@ -611,14 +656,24 @@ func TestURLHelpersAgreeOnEveryForm(t *testing.T) {
 			t.Errorf("ownerRepo(%q) = (%q, %q, %v), want %q", c.url, owner, repo, ok, c.ownerRepo)
 		}
 	}
-	if !NewFactory("https://forge.example", StaticToken("t"), false, "").SameForge("https://bot:x@FORGE.example/o/r.git") {
-		t.Error("credentials and case must not make a repo foreign")
+	f := NewFactory("https://forge.example", StaticToken("t"), false, "")
+	if !f.SameForge("https://bot:x@FORGE.example/o/r.git") || !f.SameForge("git@forge.example:o/r.git") {
+		t.Error("credentials, case and the scp-like form must not make a repo foreign")
+	}
+	if f.SameForge("git@other.example:o/r.git") {
+		t.Error("an scp-like ref names its host: another host's repo is foreign")
 	}
 	if got := ResolveRef("https://forge.example", "o/r.git"); got != "https://forge.example/o/r.git" {
 		t.Errorf("ResolveRef relative = %q", got)
 	}
 	if got := ResolveRef("https://forge.example", "file:///srv/o/r.git"); got != "file:///srv/o/r.git" {
 		t.Errorf("ResolveRef absolute = %q", got)
+	}
+	if got := ResolveRef("https://forge.example", "git@forge.example:o/r.git"); got != "git@forge.example:o/r.git" {
+		t.Errorf("ResolveRef scp-like = %q", got)
+	}
+	if got := OwnerPrefixURL("git@forge.example:dotvirt/platform.git"); got != "git@forge.example:dotvirt" {
+		t.Errorf("OwnerPrefixURL scp-like = %q", got)
 	}
 }
 

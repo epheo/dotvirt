@@ -20,6 +20,7 @@ import (
 
 	"github.com/epheo/dotvirt/internal/manifest"
 	"github.com/epheo/dotvirt/internal/model"
+	"github.com/epheo/dotvirt/pkg/forge"
 )
 
 // Kind distinguishes an edit of an existing VM, a brand-new VM, and the removal
@@ -439,6 +440,9 @@ func (s *Store) proposalLocked(user, project string) (p Proposal, ok bool, err e
 		log.Printf("draft: proposal %s/%s is corrupt (%v); reading it as none", user, project, err)
 		return Proposal{}, false, nil
 	}
+	// Re-keyed on read: a record written under an earlier key rule still
+	// matches its repo, and still files under it in the pushed index.
+	p.Repo = forge.NormalizeRepoURL(p.Repo)
 	return p, true, nil
 }
 

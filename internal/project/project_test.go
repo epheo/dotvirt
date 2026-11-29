@@ -160,12 +160,22 @@ func TestAFolderHoldsForACallerWhoSeesOnlyOtherNamespaces(t *testing.T) {
 	}
 }
 
-// Two spellings of one URL are one repo, as the mirror cache keys them.
+// Two spellings of one repo are one repo, as the mirror cache keys them: a
+// second spelling must not get a second project past the refusal.
 func TestASharedRepoIsFoundUnderAnySpelling(t *testing.T) {
-	nss := []Namespace{withPath(nsInfo("a", "team-a", "https://forge/shared.git"), "a"), nsInfo("b", "team-b", "https://forge/shared")}
-	for _, p := range resolver().Resolve(nss, nil) {
-		if p.Error == "" {
-			t.Errorf("%s: %+v, want it refused", p.Name, p)
+	for _, c := range []struct{ name, a, b string }{
+		{".git", "https://forge.example/o/shared.git", "https://forge.example/o/shared"},
+		{"ssh", "https://forge.example/o/shared", "ssh://git@forge.example/o/shared.git"},
+		{"scp-like", "https://forge.example/o/shared", "git@forge.example:o/shared.git"},
+		{"credential and port", "https://forge.example/o/shared", "https://bot:tok@forge.example:443/o/shared"},
+		{"case", "https://forge.example/o/shared", "https://Forge.Example/O/Shared"},
+		{"relative ref", "o/shared.git", "ssh://forge.example/o/shared"},
+	} {
+		nss := []Namespace{withPath(nsInfo("a", "team-a", c.a), "a"), nsInfo("b", "team-b", c.b)}
+		for _, p := range resolver().Resolve(nss, nil) {
+			if !strings.Contains(p.Error, "another project's") || p.Repo != "" {
+				t.Errorf("%s: %s = %+v, want it refused as shared", c.name, p.Name, p)
+			}
 		}
 	}
 }
