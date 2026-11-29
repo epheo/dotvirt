@@ -105,6 +105,7 @@ func (s *Server) routes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/objects/{resource}/{namespace}/{name}/adopt", s.handleObjectAdopt)
 	// The VM page's history and restore, for every other declared object.
 	mux.HandleFunc("GET /api/objects/{resource}/{namespace}/{name}/history", s.handleObjectHistory)
+	mux.HandleFunc("GET /api/objects/{resource}/{namespace}/{name}/history/{hash}", s.handleObjectChange)
 	mux.HandleFunc("POST /api/objects/{resource}/{namespace}/{name}/restore", s.handleObjectRestore)
 	mux.HandleFunc("POST /api/platform/adopt", s.handlePlatformAdopt)
 	mux.HandleFunc("POST /api/namespaces", s.handleCreateNamespace)
@@ -198,6 +199,7 @@ func (s *Server) routes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/networking/trace", s.handleTrace)
 	mux.HandleFunc("GET /api/vms/{namespace}/{name}/manifest", s.handleManifest)
 	mux.HandleFunc("GET /api/vms/{namespace}/{name}/history", s.handleVMHistory)
+	mux.HandleFunc("GET /api/vms/{namespace}/{name}/history/{hash}", s.handleVMChange)
 	mux.HandleFunc("POST /api/vms/{namespace}/{name}/restore", s.handleRestore)
 	mux.HandleFunc("GET /api/vms/{namespace}/{name}/events", s.handleEvents)
 	mux.HandleFunc("GET /api/vms/{namespace}/{name}/screenshot", s.handleScreenshot)

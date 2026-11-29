@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/epheo/dotvirt/internal/auth"
@@ -227,32 +228,130 @@ func commitItems(files []git.FileChange) []model.DraftItem {
 		before := documentsIn(f.Path, f.Before)
 		after := documentsIn(f.Path, f.After)
 		for _, doc := range after.order {
-			item := model.DraftItem{Namespace: doc.ref.Namespace, Name: doc.ref.Name, Resource: kindRow(doc.ref.Kind).Name, YAML: doc.raw}
-			prev, existed := before.byRef[doc.ref]
-			switch {
-			case !existed:
-				item.Kind = "create"
-				item.Changes = createChanges(doc)
-			case prev.raw == doc.raw:
-				continue
-			default:
-				item.Kind = "edit"
-				item.Changes = editChanges(prev, doc)
-				item.BaseYAML = prev.raw
+			var prev *document
+			if p, existed := before.byRef[doc.ref]; existed {
+				prev = &p
 			}
-			items = append(items, item)
+			if item, changed := changeItem(prev, &doc); changed {
+				items = append(items, item)
+			}
 		}
 		for _, doc := range before.order {
-			if _, kept := after.byRef[doc.ref]; kept {
-				continue
+			if _, kept := after.byRef[doc.ref]; !kept {
+				item, _ := changeItem(&doc, nil)
+				items = append(items, item)
 			}
-			items = append(items, model.DraftItem{
-				Kind: "delete", Namespace: doc.ref.Namespace, Name: doc.ref.Name, Resource: kindRow(doc.ref.Kind).Name, YAML: doc.raw,
-				Changes: []model.Change{{Field: "lifecycle", Action: "remove", From: qualified(doc.ref.Namespace, doc.ref.Name)}},
-			})
 		}
 	}
 	return items
+}
+
+// changeItem is one object's change from prev to doc, either nil where that
+// side lacks the object, not both; changed is false when both hold the same
+// text.
+func changeItem(prev, doc *document) (item model.DraftItem, changed bool) {
+	if doc == nil {
+		return model.DraftItem{
+			Kind: "delete", Namespace: prev.ref.Namespace, Name: prev.ref.Name, Resource: kindRow(prev.ref.Kind).Name, YAML: prev.raw,
+			Changes: []model.Change{{Field: "lifecycle", Action: "remove", From: qualified(prev.ref.Namespace, prev.ref.Name)}},
+		}, true
+	}
+	item = model.DraftItem{Namespace: doc.ref.Namespace, Name: doc.ref.Name, Resource: kindRow(doc.ref.Kind).Name, YAML: doc.raw}
+	switch {
+	case prev == nil:
+		item.Kind, item.Changes = "create", createChanges(*doc)
+	case prev.raw == doc.raw:
+		return model.DraftItem{}, false
+	default:
+		item.Kind, item.Changes, item.BaseYAML = "edit", editChanges(*prev, *doc), prev.raw
+	}
+	return item, true
+}
+
+// ObjectChange is the declared object's own change in commit hash, a state
+// the base branch held, against the commit's first parent: its document on
+// each side, cut from whichever files the commit touched and matched by API
+// group, kind, namespace and name, never by place. The object is the one base
+// declares now (a VM when resource is empty), as for ObjectHistory, whose
+// commits may have added, removed or edited it, moved it between files, or
+// changed only other objects. kind is the one matched, for the caller to
+// gate on.
+func (r *Reader) ObjectChange(proj project.ProjectInfo, resource, namespace, name, hash string) (model.Kind, model.ObjectChange, error) {
+	read, err := r.read(proj)
+	if err != nil {
+		return model.Kind{}, model.ObjectChange{}, err
+	}
+	idx, err := indexDeclared(read, r.baseBranch)
+	if err != nil {
+		return model.Kind{}, model.ObjectChange{}, err
+	}
+	kind, ok := declaredKind(idx, draft.Resource(resource), namespace, name)
+	if !ok {
+		return model.Kind{}, model.ObjectChange{}, fmt.Errorf("%w: %s/%s not on %s", model.ErrNotFound, namespace, name, r.baseBranch)
+	}
+	if err := r.onBase(read, hash); err != nil {
+		return model.Kind{}, model.ObjectChange{}, err
+	}
+	d, err := read.CommitDiff(hash)
+	if err != nil {
+		return model.Kind{}, model.ObjectChange{}, gitFailed(hash, err)
+	}
+	id := GroupRef{ObjectRef: model.ObjectRef{Kind: kind.Kind, Namespace: model.ObjectNamespace(namespace), Name: name}, Group: kind.Group}
+	var before, after []placedDoc
+	for _, f := range d.Files {
+		if doc, ok := ownDocument(f.Path, f.Before, id); ok {
+			before = append(before, placedDoc{f.Path, doc})
+		}
+		if doc, ok := ownDocument(f.Path, f.After, id); ok {
+			after = append(after, placedDoc{f.Path, doc})
+		}
+	}
+	return kind, objectChange(before, after), nil
+}
+
+// placedDoc is one document and the file holding it.
+type placedDoc struct {
+	path string
+	doc  document
+}
+
+// objectChange pairs one object's documents across the files a commit
+// touched: a file holding it on both sides first, else the first file on
+// each side, a move when the two differ.
+func objectChange(before, after []placedDoc) model.ObjectChange {
+	var out model.ObjectChange
+	b, a := pairing(before, after), pairing(after, before)
+	if b == nil && a == nil {
+		return out
+	}
+	if b != nil && a != nil && b.path != a.path {
+		out.From, out.To = b.path, a.path
+	}
+	var prev, doc *document
+	if b != nil {
+		prev = &b.doc
+	}
+	if a != nil {
+		doc = &a.doc
+	}
+	if item, changed := changeItem(prev, doc); changed {
+		out.Item = &item
+	}
+	return out
+}
+
+// pairing is side's document in a file other also holds one in, else its
+// first; nil when side has none.
+func pairing(side, other []placedDoc) *placedDoc {
+	for i := range side {
+		if slices.ContainsFunc(other, func(o placedDoc) bool { return o.path == side[i].path }) {
+			return &side[i]
+		}
+	}
+	if len(side) == 0 {
+		return nil
+	}
+	return &side[0]
 }
 
 // document is one declared object of a manifest file with its own YAML text; vm
@@ -267,28 +366,48 @@ type document struct {
 // than re-encoding keeps each object's YAML as committed for the manifest view.
 var documentSeparator = regexp.MustCompile(`(?m)^---[ \t]*$`)
 
+// chunks is content cut at its document separators; none for an empty file.
+func chunks(content []byte) []string {
+	if len(content) == 0 {
+		return nil
+	}
+	return documentSeparator.Split(string(content), -1)
+}
+
 // documentsIn is content's declared objects in order, keyed by identity. An
 // undeclared chunk (comments, an empty document) contributes nothing.
 func documentsIn(path string, content []byte) orderedDocs {
 	out := orderedDocs{byRef: map[model.ObjectRef]document{}}
-	if len(content) == 0 {
-		return out
-	}
-	ns := defaultNamespace(path)
-	for _, chunk := range documentSeparator.Split(string(content), -1) {
-		refs := declaredRefs(path, []byte(chunk))
-		if len(refs) != 1 {
-			continue
+	for _, chunk := range chunks(content) {
+		if refs := declaredRefs(path, []byte(chunk)); len(refs) == 1 {
+			out.add(newDocument(path, chunk, refs[0]))
 		}
-		doc := document{ref: refs[0], raw: strings.TrimSpace(chunk) + "\n"}
-		if doc.ref.Kind == model.KindVM.Kind {
-			if vms, err := manifest.ParseVMs(path, []byte(chunk), ns); err == nil && len(vms) == 1 {
-				doc.vm = &vms[0]
-			}
-		}
-		out.add(doc)
 	}
 	return out
+}
+
+// ownDocument is the document of content declaring id and nothing else. A
+// chunk the separator left holding more than one document is never it,
+// whatever it declares: the rest may be another object's text.
+func ownDocument(path string, content []byte, id GroupRef) (document, bool) {
+	for _, chunk := range chunks(content) {
+		objs, _, docs := declared(path, []byte(chunk))
+		if docs == 1 && len(objs) == 1 && objs[0] == id {
+			return newDocument(path, chunk, id.ObjectRef), true
+		}
+	}
+	return document{}, false
+}
+
+// newDocument is chunk of the file at path, declaring ref.
+func newDocument(path, chunk string, ref model.ObjectRef) document {
+	doc := document{ref: ref, raw: strings.TrimSpace(chunk) + "\n"}
+	if ref.Kind == model.KindVM.Kind {
+		if vms, err := manifest.ParseVMs(path, []byte(chunk), defaultNamespace(path)); err == nil && len(vms) == 1 {
+			doc.vm = &vms[0]
+		}
+	}
+	return doc
 }
 
 // orderedDocs keeps file order for rendering and identity lookup for pairing.

@@ -728,3 +728,45 @@ func TestOwnProposalOnlyWhileDotvirtWroteIt(t *testing.T) {
 		t.Errorf("OwnProposal asked the forge: %+v", f.sent[asked:])
 	}
 }
+
+// An object's change is cut by its whole identity: a document of another API
+// group under the same kind, namespace and name is never it, nor is a chunk
+// the separator left holding a second document.
+func TestObjectChangeMatchesTheWholeIdentity(t *testing.T) {
+	netpol := func(app string) string {
+		return "apiVersion: networking.k8s.io/v1\nkind: NetworkPolicy\nmetadata:\n  name: allow-web\n  namespace: alpha\nspec:\n  podSelector:\n    matchLabels:\n      app: " + app + "\n"
+	}
+	calico := func(selector string) string {
+		return "apiVersion: crd.projectcalico.org/v1\nkind: NetworkPolicy\nmetadata:\n  name: allow-web\n  namespace: alpha\nspec:\n  selector: " + selector + "\n"
+	}
+	bare, work := seedWork(t, map[string][]byte{"alpha/rules.yaml": []byte(calico("calico-one") + "---\n" + netpol("web"))})
+	commit := func(content string) string {
+		writeWorkFile(t, work, "alpha/rules.yaml", []byte(content))
+		gitRun(t, work, "commit", "-qam", "edit rules")
+		return gitOut(t, work, "rev-parse", "HEAD")
+	}
+	edited := commit(calico("calico-two") + "---\n" + netpol("web-v2"))
+	glued := commit(calico("calico-two") + "---\n" + netpol("web-v3") + "--- # glued\nneighbour: secret\n")
+	gitRun(t, work, "push", "-q", "origin", "main")
+	c := newTestCoordinator(t, false)
+	proj := project.ProjectInfo{Name: "p", Repo: bare}
+
+	at := func(hash string) model.ObjectChange {
+		t.Helper()
+		kind, got, err := c.ObjectChange(proj, string(draft.ResourceNetworkPolicy), "alpha", "allow-web", hash)
+		if err != nil || kind != model.KindNetpol {
+			t.Fatalf("ObjectChange = %v %v", kind, err)
+		}
+		raw, _ := json.Marshal(got)
+		for _, leak := range []string{"calico", "neighbour"} {
+			if strings.Contains(string(raw), leak) {
+				t.Errorf("change at %s carries %q: %s", hash[:8], leak, raw)
+			}
+		}
+		return got
+	}
+	if got := at(edited); got.Item == nil || got.Item.Kind != "edit" || !strings.Contains(got.Item.BaseYAML, "app: web\n") || !strings.Contains(got.Item.YAML, "web-v2") {
+		t.Errorf("edited = %+v, want the NetworkPolicy's own edit", got.Item)
+	}
+	at(glued)
+}

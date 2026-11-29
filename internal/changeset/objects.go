@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 
-
 	"github.com/epheo/dotvirt/internal/auth"
 	"github.com/epheo/dotvirt/internal/draft"
 	"github.com/epheo/dotvirt/internal/git"
@@ -35,14 +34,24 @@ func (r *Reader) locate(read *git.Repo, resource draft.Resource, namespace, name
 // name), whatever file and document it sits in; ok=false when the branch
 // declares no such object.
 func declaredRef(idx declaredIndex, resource draft.Resource, namespace, name string) (model.ObjectRef, bool) {
+	k, ok := declaredKind(idx, resource, namespace, name)
+	if !ok {
+		return model.ObjectRef{}, false
+	}
+	return model.ObjectRef{Kind: k.Kind, Namespace: model.ObjectNamespace(namespace), Name: name}, true
+}
+
+// declaredKind is declaredRef's kind with its API group, which the index
+// does not key on.
+func declaredKind(idx declaredIndex, resource draft.Resource, namespace, name string) (model.Kind, bool) {
+	row, _ := model.LookupResource(string(resource))
 	ns := model.ObjectNamespace(namespace)
-	for _, kind := range resource.Kinds() {
-		ref := model.ObjectRef{Kind: kind, Namespace: ns, Name: name}
-		if _, ok := idx.Files[ref]; ok {
-			return ref, true
+	for _, k := range row.Kinds {
+		if _, ok := idx.Files[model.ObjectRef{Kind: k.Kind, Namespace: ns, Name: name}]; ok {
+			return k, true
 		}
 	}
-	return model.ObjectRef{}, false
+	return model.Kind{}, false
 }
 
 // AdoptObject makes git say what the cluster runs for one object: a create when

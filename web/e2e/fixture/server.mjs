@@ -66,6 +66,31 @@ const mergeCommit = (project) => ({
 });
 const WEB2_BASE =
 	'kind: VirtualMachine\nmetadata:\n  name: web-2\n  namespace: web-prod\nspec:\n  disks:\n  - name: root\n';
+const web2DataDisk = () => ({
+	kind: 'edit',
+	namespace: 'web-prod',
+	name: 'web-2',
+	changes: [{ field: 'Disk', action: 'add', to: 'data (50Gi)' }],
+	yaml: WEB2_BASE + '  - name: data\n    size: 50Gi\n',
+	baseYAML: WEB2_BASE,
+});
+
+// web-2's own change in each commit of its history, as the server cuts it
+// from the files the commit touched: its document alone.
+function web2Change(hash) {
+	if (hash === MERGE_HASH) return { item: web2DataDisk() };
+	if (hash === INITIAL_HASH)
+		return {
+			item: {
+				kind: 'create',
+				namespace: 'web-prod',
+				name: 'web-2',
+				changes: [{ field: 'Create VM', action: 'add', to: 'web-prod/web-2' }],
+				yaml: WEB2_BASE,
+			},
+		};
+	return null;
+}
 
 // ── networking: rules, traffic and history derived from the scenario ──────────
 
@@ -151,6 +176,28 @@ const networkCommits = (project, name) => [
 		prURL: `https://forge.example/dotvirt/${project}/pulls/39`,
 	},
 ];
+
+// An object's own change in each of networkCommits: the older one widened its
+// subnet, the newer one moved its file and left the document as it was.
+function networkChange(resource, ns, name, hash) {
+	const udn = (subnet) =>
+		`apiVersion: k8s.ovn.org/v1\nkind: UserDefinedNetwork\nmetadata:\n  name: ${name}\n  namespace: ${ns}\nspec:\n  layer2:\n    subnets: [${subnet}]\n`;
+	if (hash.startsWith('c42c42c42c'))
+		return { from: `${ns}/${name}.yaml`, to: `${ns}/networks/${name}.yaml` };
+	if (hash.startsWith('c39c39c39c'))
+		return {
+			item: {
+				kind: 'edit',
+				resource,
+				namespace: ns,
+				name,
+				changes: [{ field: 'Edit network', action: 'change', to: name }],
+				yaml: udn('10.0.0.0/16'),
+				baseYAML: udn('10.0.0.0/24'),
+			},
+		};
+	return null;
+}
 
 // A history narrower than its repo (an object's, a namespace's), as the server
 // answers it: whole to a reader of the whole repo, else each commit's hash,
@@ -754,6 +801,16 @@ async function handleAPI(req, res, url) {
 		const project = m[2] === 'cluster' ? 'platform' : (projectOf(m[2])?.name ?? 'platform');
 		return sendJSON(res, 200, narrowHistory(s, m[2], networkCommits(project, m[3])));
 	}
+	m = path.match(/^\/api\/objects\/([^/]+)\/([^/]+)\/([^/]+)\/history\/([0-9a-f]{40})$/);
+	if (m) {
+		const change = networkChange(m[1], m[2], m[3], m[4]);
+		return change ? sendJSON(res, 200, change) : sendText(res, 404, 'not found: commit');
+	}
+	m = path.match(/^\/api\/vms\/([^/]+)\/([^/]+)\/history\/([0-9a-f]{40})$/);
+	if (m) {
+		const change = m[1] === 'web-prod' && m[2] === 'web-2' && web2Change(m[3]);
+		return change ? sendJSON(res, 200, change) : sendText(res, 404, 'not found: commit');
+	}
 	m = path.match(/^\/api\/projects\/([^/]+)\/release$/);
 	if (m && req.method === 'POST') {
 		const inv = state.scenario.inventory;
@@ -904,16 +961,7 @@ async function handleAPI(req, res, url) {
 		if (m[2] !== MERGE_HASH) return sendText(res, 404, 'not found: commit');
 		return sendJSON(res, 200, {
 			commit: mergeCommit(m[1]),
-			items: [
-				{
-					kind: 'edit',
-					namespace: 'web-prod',
-					name: 'web-2',
-					changes: [{ field: 'Disk', action: 'add', to: 'data (50Gi)' }],
-					yaml: WEB2_BASE + '  - name: data\n    size: 50Gi\n',
-					baseYAML: WEB2_BASE,
-				},
-			],
+			items: [web2DataDisk()],
 		});
 	}
 	// One open PR under review: the diff its head carries, as draft items.

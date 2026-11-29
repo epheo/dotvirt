@@ -66,6 +66,9 @@ export interface DraftItem extends Omit<gen.DraftItem, 'kind' | 'changes'> {
 export interface CommitDetail extends Omit<gen.CommitDetail, 'items'> {
 	items: DraftItem[];
 }
+export interface ObjectChange extends Omit<gen.ObjectChange, 'item'> {
+	item?: DraftItem;
+}
 export interface ProposalDetail extends Omit<gen.ProposalDetail, 'items'> {
 	items: DraftItem[];
 }
@@ -519,6 +522,12 @@ export const api = {
 		get<gen.Commit[]>(`${vmPath(namespace, name)}/history`),
 	restoreVersion: (namespace: string, name: string, hash: string) =>
 		post<DraftView>(`${vmPath(namespace, name)}/restore`, { hash }),
+	// One object's own change in one commit of its history, a VM's without a
+	// resource: its document alone, so whoever reads the history reads it.
+	objectChange: (o: { resource?: string; namespace: string; name: string }, hash: string) =>
+		get<ObjectChange>(
+			`${o.resource ? `/api/objects/${enc(o.resource)}/${enc(o.namespace)}/${enc(o.name)}` : vmPath(o.namespace, o.name)}/history/${hash}`,
+		),
 
 	// Staging - the backend resolves the project from the VM's namespace, so these
 	// per-VM routes need no project param.

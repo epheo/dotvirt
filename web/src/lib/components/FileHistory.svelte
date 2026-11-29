@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { History, RotateCcw } from '@lucide/svelte';
-	import { type Commit, type CommitDetail, type DraftItem } from '#lib/api.js';
+	import { type Commit } from '#lib/api.js';
 	import { relativeAge } from '#lib/format.js';
 	import { changesHref } from '#lib/nav.js';
 	import { action, resource } from '#lib/resource.svelte.js';
@@ -23,14 +23,14 @@
 	// the Changes section, at the project.
 	let {
 		project,
-		name,
+		object,
 		version = '',
 		load,
 		restore: restoreVersion,
-		mine,
 	}: {
 		project: string;
-		name: string; // the object, for copy
+		// The object by its draft identity, a VM's without a resource.
+		object: { resource?: string; namespace: string; name: string };
 		// What else moves the object's history where no head does, for a
 		// caller who sees part of the project: its declared shape, or the
 		// network catalog's version.
@@ -38,13 +38,13 @@
 		load: () => Promise<Commit[]>;
 		// Absent when the caller may not stage here: the history stays readable.
 		restore?: (hash: string) => Promise<unknown>;
-		mine: (it: DraftItem) => boolean; // a commit's items that belong to this object
 	} = $props();
+	const name = $derived(object.name);
 
 	const historyRes = resource<Commit[] | null>(
 		() => {
 			const mark = inventory.historyMark(project);
-			return mark && `${project}/${name}|${mark}|${version}`;
+			return mark && `${project}/${itemKey(object)}|${mark}|${version}`;
 		},
 		(k) => (k ? load() : Promise.resolve(null)),
 		{
@@ -52,19 +52,16 @@
 		},
 	);
 	const commits = $derived(historyRes.data ?? []);
-	// A version's diff and its review at the project read the whole repo.
+	// A version's title and its review at the project read the whole repo.
 	const reads = $derived(inventory.repoRead(project));
 
-	// One version's diff, opened inline: the commit's items narrowed to this object.
+	// One version's diff, opened inline: this object's own document on each
+	// side of the commit, which whoever reads its history may read.
 	let open = $state<string | null>(null);
 	function toggle(hash: string) {
 		open = open === hash ? null : hash;
-		if (open) reviewCache.loadCommit(project, hash);
+		if (open) reviewCache.loadObjectChange(object, hash);
 	}
-	const ownItems = (d: CommitDetail): DraftItem[] => {
-		const own = d.items.filter(mine);
-		return own.length ? own : d.items;
-	};
 
 	// Restore stages, nothing more: the draft is where it can still be
 	// unstaged, and the PR is where it is approved.
@@ -131,11 +128,9 @@
 						<span class="ml-auto shrink-0 text-xs text-ink-faint">
 							{relativeAge(c.when)}{c.withheld ? '' : ` · ${c.author}`}
 						</span>
-						{#if reads.ok}
-							<Button variant="link" size="sm" class="shrink-0" onclick={() => toggle(c.hash)}>
-								{shown ? 'Hide diff' : 'Diff'}
-							</Button>
-						{/if}
+						<Button variant="link" size="sm" class="shrink-0" onclick={() => toggle(c.hash)}>
+							{shown ? 'Hide diff' : 'Diff'}
+						</Button>
 						{#if current}
 							<span class="shrink-0 rounded border border-line px-2 py-0.5 text-xs text-ink-faint">
 								Current version
@@ -154,14 +149,21 @@
 						{/if}
 					</div>
 					{#if shown}
-						{@const review = reviewCache.commit(project, c.hash)}
+						{@const diff = reviewCache.objectChange(object, c.hash)}
 						<div class="space-y-2 border-t border-line-soft bg-inset px-3 py-2 pl-9">
-							{#if review?.error}
-								<ErrorNote error={review.error} />
-							{:else if !review?.data}
+							{#if diff?.error}
+								<ErrorNote error={diff.error} />
+							{:else if !diff?.data}
 								<Skeleton class="h-10" />
 							{:else}
-								{#each ownItems(review.data) as it (itemKey(it))}
+								{@const { item: it, from, to } = diff.data}
+								{#if from && to}
+									<p class="text-xs text-ink-soft">
+										Moved from <code class="font-mono">{from}</code> to
+										<code class="font-mono">{to}</code>.
+									</p>
+								{/if}
+								{#if it}
 									<ChangeList changes={it.changes} />
 									{#if it.yaml}
 										<details class="rounded border border-line bg-panel">
@@ -173,9 +175,11 @@
 											<ManifestDiff before={it.baseYAML} after={it.yaml} />
 										</details>
 									{/if}
-								{:else}
-									<p class="text-xs text-ink-faint">This commit changed no manifests.</p>
-								{/each}
+								{:else if !from}
+									<p class="text-xs text-ink-faint">
+										This change touched {name}'s file, not {name}.
+									</p>
+								{/if}
 								{#if !current && restoreVersion}
 									<p class="text-xs text-ink-faint">
 										Restoring stages {name} exactly as it was after this change into your
@@ -198,7 +202,7 @@
 					Undo of a whole pull request lives under
 					<Button variant="link" href={changesHref(project)}>Changes</Button>, at the project.
 				{:else if reads.why !== CHECKING}
-					Titles, diffs, and Undo of a whole pull request read everything in {project}'s repo.
+					A change's title, and Undo of its whole pull request, read everything in {project}'s repo.
 				{/if}
 			</span>
 		</p>

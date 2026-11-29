@@ -25,7 +25,7 @@ A dotvirt role grants only the subjects it is bound to.
 - Project viewer: its projects' VMs, networks, policies, egress firewalls, snapshots, events and routes; the repo's history, specs and templates. No console, no power actions, no authoring.
 - Project author: the viewer's reads, plus consoles, start and stop, and proposing VMs, networks, policies, snapshots, restores and templates. Reads egress firewalls; cannot change them.
 - Project admin: the author's rights, plus proposing egress firewalls. Reads its namespaces' NetworkAttachmentDefinitions; changing one goes through the platform repo.
-- Platform network admin: proposes shared networks, uplinks and cluster policies through the platform repo, and reads those kinds. Their history shows who changed each and when; a merge's title needs the whole platform repo's read.
+- Platform network admin: proposes shared networks, uplinks and cluster policies through the platform repo, and reads those kinds. Their history shows who changed each, when, and that object's own change; a merge's title needs the whole platform repo's read.
 - Platform admin: everything.
 
 ## Why `dotvirt-tenant-egress-view`

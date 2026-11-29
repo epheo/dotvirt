@@ -64,6 +64,9 @@ type Reader interface {
 	// ObjectHistory lists the merged changes to one object's manifest (a VM when
 	// resource is empty); empty when git does not declare it.
 	ObjectHistory(proj project.ProjectInfo, resource, namespace, name string, limit int) ([]model.Commit, error)
+	// ObjectChange is that object's own document before and after one commit
+	// of base, and the kind it matched.
+	ObjectChange(proj project.ProjectInfo, resource, namespace, name, hash string) (model.Kind, model.ObjectChange, error)
 	Commit(proj project.ProjectInfo, hash string) (model.CommitDetail, error)
 	Proposal(proj project.ProjectInfo, number int) (model.ProposalDetail, error)
 	// OwnProposal reviews id's own open PR (a lane row) for a caller who may

@@ -161,6 +161,26 @@ func (s *Server) handleObjectHistory(w http.ResponseWriter, r *http.Request) {
 	s.respondHistory(w, r, sc, commits, err)
 }
 
+// handleObjectChange is one declared object's own change in one commit of its
+// history, to whoever reads that history. A resource of several kinds in a
+// namespace (a network) opens on a list of any of them, so the kind the
+// document turns out to be is asked too.
+func (s *Server) handleObjectChange(w http.ResponseWriter, r *http.Request) {
+	sc, resource, ns, name, ok := s.objectScope(w, r)
+	if !ok {
+		return
+	}
+	hash, ok := pathHash(w, r)
+	if !ok {
+		return
+	}
+	kind, change, err := s.reader.ObjectChange(sc.proj, resource, ns, name, hash)
+	if err == nil && ns != model.ClusterScopeNS && !s.gate(w, r, sc, kindAction(verbList, kind, ns)) {
+		return
+	}
+	respond(w, change, err)
+}
+
 // handleObjectRestore stages one declared object's file as a past commit held it.
 func (s *Server) handleObjectRestore(w http.ResponseWriter, r *http.Request) {
 	sc, resource, ns, name, ok := s.objectScope(w, r, verbUpdate)
