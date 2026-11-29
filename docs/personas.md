@@ -108,6 +108,11 @@ A cluster admin installs it from the console's Install action, or from the relea
 Until all three hold, dotvirt refuses to stage a pool, and Argo CD refuses one a repo declares.
 No repo declares desktops, claims or pairings: a desktop carries its pending pairing PIN.
 
+What the guard cannot see: an AppProject that maps a dotvirt project to an account holding `seat`, DeskuBe's manager or a cluster-admin ServiceAccount, applies that project's pools with `seat`.
+Admission sees only the impersonated account.
+Only cluster admins, and Argo CD users who may update AppProjects, can write that mapping, and with impersonation on they may already act as any account: Argo CD's own trust boundary.
+The operator renders each dotvirt AppProject's mapping back on its next pass.
+
 DeskuBe aggregates its pool and claim viewer roles into `view`, so every project persona reads pools and claims.
 No persona reads desktops through dotvirt's grants.
 

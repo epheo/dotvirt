@@ -369,11 +369,14 @@ func TestEnvtest(t *testing.T) {
 		}
 		// A desktop pool written as each account, run dry: the controller of
 		// this install, one the argocd-operator runs for a namespace it
-		// manages, and a project's own sync account. Masters, so only
-		// admission stands in the way.
+		// manages, the account Argo CD makes for a cluster it adds, and
+		// projects' own sync accounts, one whose project name ends like a
+		// controller's among them. Masters, so only admission stands in the way.
 		poolAs := map[string]func() error{}
-		for _, name := range []string{"system:serviceaccount:argocd:argocd-application-controller",
-			"system:serviceaccount:team-gitops:team-argocd-application-controller", "system:serviceaccount:argocd:dotvirt-p-team-a"} {
+		refusedAs := []string{"system:serviceaccount:argocd:argocd-application-controller",
+			"system:serviceaccount:team-gitops:team-argocd-application-controller", "system:serviceaccount:kube-system:argocd-manager"}
+		admittedAs := []string{"system:serviceaccount:argocd:dotvirt-p-team-a", "system:serviceaccount:argocd:dotvirt-p-x-argocd-application-controller"}
+		for _, name := range slices.Concat(refusedAs, admittedAs) {
 			u, err := env.AddUser(envtest.User{Name: name, Groups: []string{"system:masters"}}, nil)
 			if err != nil {
 				t.Fatal(err)
@@ -469,11 +472,12 @@ func TestEnvtest(t *testing.T) {
 			return refused(dryApply(secret("dotvirt", install.OAuthSecretName, asToken)))
 		})
 		eventually(t, "the controllers' pools refused", func() bool {
-			return refused(poolAs["system:serviceaccount:argocd:argocd-application-controller"]()) &&
-				refused(poolAs["system:serviceaccount:team-gitops:team-argocd-application-controller"]())
+			return !slices.ContainsFunc(refusedAs, func(name string) bool { return !refused(poolAs[name]()) })
 		})
-		if err := poolAs["system:serviceaccount:argocd:dotvirt-p-team-a"](); err != nil {
-			t.Errorf("a project's sync account's pool: %v, want admitted", err)
+		for _, name := range admittedAs {
+			if err := poolAs[name](); err != nil {
+				t.Errorf("%s's pool: %v, want admitted", name, err)
+			}
 		}
 		annotated := secret("dotvirt", install.OAuthSecretName, func(s *corev1.Secret) {
 			s.Annotations = map[string]string{corev1.ServiceAccountNameKey: "default"}

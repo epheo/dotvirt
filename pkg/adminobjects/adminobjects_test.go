@@ -96,8 +96,10 @@ func TestGuardShape(t *testing.T) {
 		want := `request.userInfo.username == "` + params.Operator + `"`
 		if name == GuardArgoName {
 			want = `request.userInfo.username == "system:serviceaccount:openshift-gitops:openshift-gitops-argocd-application-controller" || ` +
-				`(request.userInfo.username.startsWith("system:serviceaccount:") && (request.userInfo.username.endsWith(":argocd-application-controller") || ` +
-				`request.userInfo.username.endsWith("-argocd-application-controller")))`
+				`(request.userInfo.username.startsWith("system:serviceaccount:") && ` +
+				`!request.userInfo.username.startsWith("system:serviceaccount:openshift-gitops:dotvirt-p-") && ` +
+				`(request.userInfo.username.endsWith(":argocd-application-controller") || ` +
+				`request.userInfo.username.endsWith("-argocd-application-controller") || request.userInfo.username.endsWith(":argocd-manager")))`
 		}
 		if len(p.Spec.MatchConditions) != 1 || p.Spec.MatchConditions[0].Expression != want {
 			t.Errorf("%s condition = %+v, want %s", name, p.Spec.MatchConditions, want)
@@ -190,6 +192,7 @@ func TestCompareSaysWhatDiffers(t *testing.T) {
 	other.Operator = "system:serviceaccount:x:y"
 	secrets, deployments := index(want, "ValidatingAdmissionPolicy", GuardSecretsName), index(want, "ValidatingAdmissionPolicy", GuardDeploymentsName)
 	install, binding := index(want, "ValidatingAdmissionPolicy", GuardInstallName), index(want, "ValidatingAdmissionPolicyBinding", GuardSecretsName)
+	argo := index(want, "ValidatingAdmissionPolicy", GuardArgoName)
 	for name, c := range map[string]struct {
 		live   func() *unstructured.Unstructured
 		which  int
@@ -217,6 +220,13 @@ func TestCompareSaysWhatDiffers(t *testing.T) {
 			_ = unstructured.SetNestedStringSlice(o.Object, []string{"Warn"}, "spec", "validationActions")
 			return o
 		}, binding, Outdated, "does not only deny"},
+		// Rules narrowed to a scope match none of the namespaced requests
+		// they name; the apiserver's own defaults match them all.
+		"rules narrowed to Cluster scope":    {func() *unstructured.Unstructured { return scoped(want[argo].Object, "Cluster") }, argo, Outdated, "matches other requests"},
+		"rules narrowed to Namespaced scope": {func() *unstructured.Unstructured { return scoped(want[argo].Object, "Namespaced") }, argo, Outdated, "matches other requests"},
+		"rules at every scope":               {func() *unstructured.Unstructured { return scoped(want[argo].Object, "*") }, argo, Installed, ""},
+		"an Exact match policy":              {func() *unstructured.Unstructured { return matchPolicy(want[argo].Object, "Exact") }, argo, Outdated, "matches other requests"},
+		"an Equivalent match policy":         {func() *unstructured.Unstructured { return matchPolicy(want[argo].Object, "Equivalent") }, argo, Installed, ""},
 	} {
 		got, detail := Compare(want[c.which].Object, c.live())
 		if got != c.state || !strings.Contains(detail, c.detail) {
@@ -228,6 +238,24 @@ func TestCompareSaysWhatDiffers(t *testing.T) {
 // index is where objs holds the kind named name, -1 if nowhere.
 func index(objs []Object, kind, name string) int {
 	return slices.IndexFunc(objs, func(o Object) bool { return o.Object.GetKind() == kind && o.Object.GetName() == name })
+}
+
+// scoped is o with every match rule set to scope.
+func scoped(o *unstructured.Unstructured, scope string) *unstructured.Unstructured {
+	o = o.DeepCopy()
+	rules, _, _ := unstructured.NestedSlice(o.Object, "spec", "matchConstraints", "resourceRules")
+	for _, r := range rules {
+		r.(map[string]any)["scope"] = scope
+	}
+	_ = unstructured.SetNestedSlice(o.Object, rules, "spec", "matchConstraints", "resourceRules")
+	return o
+}
+
+// matchPolicy is o with its match policy set to policy.
+func matchPolicy(o *unstructured.Unstructured, policy string) *unstructured.Unstructured {
+	o = o.DeepCopy()
+	_ = unstructured.SetNestedField(o.Object, policy, "spec", "matchConstraints", "matchPolicy")
+	return o
 }
 
 func withValidations(o *unstructured.Unstructured, extra string) *unstructured.Unstructured {

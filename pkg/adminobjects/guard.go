@@ -54,6 +54,10 @@ var Repositories = []string{"quay.io/epheo/dotvirt", "codeberg.org/forgejo/forge
 // namespace (pkg/tenancy.PlatformSyncAccount; a test holds them together).
 const PlatformSyncAccount = "dotvirt-platform-sync"
 
+// ProjectSyncPrefix starts every project's sync account name in the ArgoCD
+// namespace (pkg/tenancy.AppProjectPrefix; a test holds them together).
+const ProjectSyncPrefix = "dotvirt-p-"
+
 // Guard is the operator guard for p:
 //   - Secrets only in the install and ArgoCD namespaces, never a
 //     ServiceAccount token;
@@ -567,14 +571,17 @@ func mapKeys(m map[string][]string) func(func(string) bool) {
 // sync that fell back to it, through an AppProject edited by hand, a
 // controller older than its CRDs, or the setting removed, and a controller
 // holding every verb holds seat on pools. The accounts: the install's
-// controller, and every ServiceAccount named as Argo CD names its controllers,
-// those the argocd-operator runs for namespaces it manages included.
-// Impersonated syncs, which write as a project's account, pass.
+// controller, every ServiceAccount named as Argo CD names its controllers,
+// those the argocd-operator runs for namespaces it manages included, and
+// argocd-manager, the account Argo CD makes for a cluster it adds, which a
+// cluster Secret naming this cluster would sync as. Impersonated syncs, which
+// write as a project's account, pass, the one whose project name ends like a
+// controller's included.
 func argoDesktops(p Params) *admissionregistrationv1.ValidatingAdmissionPolicy {
 	u := `request.userInfo.username`
 	controller := u + ` == ` + quote("system:serviceaccount:"+p.ArgoNamespace+":"+p.ArgoController) + ` || (` +
-		u + `.startsWith("system:serviceaccount:") && (` + u + `.endsWith(":argocd-application-controller") || ` +
-		u + `.endsWith("-argocd-application-controller")))`
+		u + `.startsWith("system:serviceaccount:") && !` + u + `.startsWith(` + quote("system:serviceaccount:"+p.ArgoNamespace+":"+ProjectSyncPrefix) + `) && (` +
+		u + `.endsWith(":argocd-application-controller") || ` + u + `.endsWith("-argocd-application-controller") || ` + u + `.endsWith(":argocd-manager")))`
 	var match []admissionregistrationv1.NamedRuleWithOperations
 	for _, resource := range []string{"vdipools", "vdiinstances", "vdiclaims"} {
 		match = append(match, rule("vdi.desku.be", "*", resource, admissionregistrationv1.Create, admissionregistrationv1.Update)...)
@@ -707,12 +714,29 @@ func diffBinding(want, live *unstructured.Unstructured) string {
 	return ""
 }
 
+// sameMatch: the live rules match what the render's do. The render leaves
+// each rule's scope and the match policy unset, which the apiserver defaults
+// to every scope and Equivalent: a rule narrowed to Cluster scope, or an
+// Exact policy, matches none of the namespaced requests it names.
 func sameMatch(h, w *admissionregistrationv1.MatchResources) bool {
-	return len(h.ExcludeResourceRules) == 0 && selectsAll(h) &&
+	return len(h.ExcludeResourceRules) == 0 && selectsAll(h) && defaulted(h.MatchPolicy, w.MatchPolicy, admissionregistrationv1.Equivalent) &&
 		slices.EqualFunc(h.ResourceRules, w.ResourceRules, func(x, y admissionregistrationv1.NamedRuleWithOperations) bool {
-			return len(x.ResourceNames) == 0 && slices.Equal(x.Operations, y.Operations) &&
+			return len(x.ResourceNames) == 0 && defaulted(x.Scope, y.Scope, admissionregistrationv1.AllScopes) && slices.Equal(x.Operations, y.Operations) &&
 				slices.Equal(x.APIGroups, y.APIGroups) && slices.Equal(x.APIVersions, y.APIVersions) && slices.Equal(x.Resources, y.Resources)
 		})
+}
+
+// defaulted: live and want are the same setting once each unset one reads as
+// def, the apiserver's default.
+func defaulted[T comparable](live, want *T, def T) bool {
+	l, w := def, def
+	if live != nil {
+		l = *live
+	}
+	if want != nil {
+		w = *want
+	}
+	return l == w
 }
 
 // selectsAll: the apiserver defaults both selectors to empty, which selects

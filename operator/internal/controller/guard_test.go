@@ -265,6 +265,9 @@ func TestOperatorGuardMatchesTheOperand(t *testing.T) {
 	if adminobjects.PlatformSyncAccount != tenancy.PlatformSyncAccount {
 		t.Errorf("guard names %s, tenancy %s", adminobjects.PlatformSyncAccount, tenancy.PlatformSyncAccount)
 	}
+	if adminobjects.ProjectSyncPrefix != tenancy.AppProjectPrefix {
+		t.Errorf("guard spares %s, tenancy names sync accounts %s", adminobjects.ProjectSyncPrefix, tenancy.AppProjectPrefix)
+	}
 	env := map[string]string{}
 	for _, e := range install.Deployment(dv, "argocd", nil).Spec.Template.Spec.Containers[0].Env {
 		env[e.Name] = e.Value

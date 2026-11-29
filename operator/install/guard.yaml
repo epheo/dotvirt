@@ -994,8 +994,9 @@ spec:
   failurePolicy: Fail
   matchConditions:
   - expression: request.userInfo.username == "system:serviceaccount:${ARGO_NAMESPACE}:${ARGO_CONTROLLER}"
-      || (request.userInfo.username.startsWith("system:serviceaccount:") && (request.userInfo.username.endsWith(":argocd-application-controller")
-      || request.userInfo.username.endsWith("-argocd-application-controller")))
+      || (request.userInfo.username.startsWith("system:serviceaccount:") && !request.userInfo.username.startsWith("system:serviceaccount:${ARGO_NAMESPACE}:dotvirt-p-")
+      && (request.userInfo.username.endsWith(":argocd-application-controller") ||
+      request.userInfo.username.endsWith("-argocd-application-controller") || request.userInfo.username.endsWith(":argocd-manager")))
     name: argo-controller
   matchConstraints:
     resourceRules:

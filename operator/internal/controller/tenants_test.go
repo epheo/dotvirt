@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	admissionregistrationv1 "k8s.io/api/admissionregistration/v1"
 	corev1 "k8s.io/api/core/v1"
 	rbacv1 "k8s.io/api/rbac/v1"
 	"k8s.io/apimachinery/pkg/api/meta"
@@ -26,6 +27,7 @@ import (
 	dotvirtv1alpha1 "github.com/epheo/dotvirt/operator/api/v1alpha1"
 	"github.com/epheo/dotvirt/operator/internal/install"
 	"github.com/epheo/dotvirt/operator/internal/platform"
+	"github.com/epheo/dotvirt/pkg/adminobjects"
 )
 
 func projectNS(name, project, repo string) *corev1.Namespace {
@@ -292,6 +294,13 @@ func TestCacheByObjectScope(t *testing.T) {
 			if _, role := obj.(*rbacv1.Role); rb || role {
 				if !opts.Field.Matches(fields.Set{"metadata.name": install.ForgeCredentialGrantName}) || opts.Field.Matches(fields.Set{"metadata.name": "other"}) {
 					t.Errorf("%s: %T selector %q does not select the credential grant alone", plat, obj, opts.Field)
+				}
+				continue
+			}
+			_, pol := obj.(*admissionregistrationv1.ValidatingAdmissionPolicy)
+			if _, bound := obj.(*admissionregistrationv1.ValidatingAdmissionPolicyBinding); pol || bound {
+				if !opts.Field.Matches(fields.Set{"metadata.name": adminobjects.GuardArgoName}) || opts.Field.Matches(fields.Set{"metadata.name": adminobjects.GuardSecretsName}) {
+					t.Errorf("%s: %T selector %q does not select the guard's Argo policy alone", plat, obj, opts.Field)
 				}
 				continue
 			}
