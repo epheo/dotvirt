@@ -152,6 +152,9 @@ function trafficOf(name) {
 	return (40 + (h % 160)) * 1e6;
 }
 
+// A merge that changed only another object of the object's file.
+const NEIGHBOUR_HASH = 'c41c41c41c' + '0'.repeat(30);
+
 const networkCommits = (project, name) => [
 	{
 		hash: 'c42c42c42c' + '0'.repeat(30),
@@ -163,6 +166,17 @@ const networkCommits = (project, name) => [
 		merge: true,
 		prNumber: 42,
 		prURL: `https://forge.example/dotvirt/${project}/pulls/42`,
+	},
+	{
+		hash: NEIGHBOUR_HASH,
+		shortHash: NEIGHBOUR_HASH.slice(0, 8),
+		message: "Merge pull request 'Widen canary-net' (#41)",
+		title: 'Widen canary-net',
+		author: 'carol',
+		when: new Date(Date.now() - 5 * 864e5).toISOString(),
+		merge: true,
+		prNumber: 41,
+		prURL: `https://forge.example/dotvirt/${project}/pulls/41`,
 	},
 	{
 		hash: 'c39c39c39c' + '0'.repeat(30),
@@ -178,10 +192,12 @@ const networkCommits = (project, name) => [
 ];
 
 // An object's own change in each of networkCommits: the older one widened its
-// subnet, the newer one moved its file and left the document as it was.
+// subnet, the newer one moved its file and left the document as it was, and
+// the neighbour's left it untouched.
 function networkChange(resource, ns, name, hash) {
 	const udn = (subnet) =>
 		`apiVersion: k8s.ovn.org/v1\nkind: UserDefinedNetwork\nmetadata:\n  name: ${name}\n  namespace: ${ns}\nspec:\n  layer2:\n    subnets: [${subnet}]\n`;
+	if (hash === NEIGHBOUR_HASH) return {};
 	if (hash.startsWith('c42c42c42c'))
 		return { from: `${ns}/${name}.yaml`, to: `${ns}/networks/${name}.yaml` };
 	if (hash.startsWith('c39c39c39c'))
@@ -227,20 +243,22 @@ function ownDocument(s, key, ns) {
 }
 
 // A history narrower than its repo (an object's, a namespace's), as the server
-// answers it: whole to a reader of the whole repo, else each commit's hash,
-// author and date alone.
+// answers it: whole to a reader of the whole repo, else only the commits that
+// changed what the caller reads, each by its hash, author and date alone.
 function narrowHistory(s, ns, commits) {
 	if (readsWholeRepo(s, ns)) return commits;
-	return commits.map(({ hash, shortHash, author, when, merge }) => ({
-		hash,
-		shortHash,
-		message: '',
-		title: '',
-		author,
-		when,
-		merge,
-		withheld: true,
-	}));
+	return commits
+		.filter((c) => c.hash !== NEIGHBOUR_HASH)
+		.map(({ hash, shortHash, author, when, merge }) => ({
+			hash,
+			shortHash,
+			message: '',
+			title: '',
+			author,
+			when,
+			merge,
+			withheld: true,
+		}));
 }
 
 const state = {

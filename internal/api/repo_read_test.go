@@ -38,10 +38,10 @@ var (
 type gitReads struct{ *planeDraft }
 
 func (gitReads) History(project.ProjectInfo, int) ([]model.Commit, error) { return nil, nil }
-func (gitReads) NamespaceHistory(project.ProjectInfo, string, int) ([]model.Commit, error) {
+func (gitReads) NamespaceHistory(project.ProjectInfo, string, int, bool) ([]model.Commit, error) {
 	return nil, nil
 }
-func (gitReads) ObjectHistory(project.ProjectInfo, []model.Kind, string, string, int) ([]model.Commit, error) {
+func (gitReads) ObjectHistory(project.ProjectInfo, []model.Kind, string, string, int, bool) ([]model.Commit, error) {
 	return nil, nil
 }
 func (gitReads) ObjectSpec(project.ProjectInfo, string, []model.Kind, string, string, bool) (model.ObjectSpec, error) {

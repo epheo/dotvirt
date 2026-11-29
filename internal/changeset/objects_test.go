@@ -311,7 +311,7 @@ func TestSharedAndTrailingSeparatorFiles(t *testing.T) {
 	c := newTestCoordinator(t, false)
 	proj := project.ProjectInfo{Name: "p", Repo: bare}
 
-	commits, err := c.ObjectHistory(proj, kindsOf(draft.ResourceNetwork), "alpha", "vm-net", 10)
+	commits, err := c.ObjectHistory(proj, kindsOf(draft.ResourceNetwork), "alpha", "vm-net", 10, true)
 	if err != nil || len(commits) != 1 {
 		t.Errorf("history of a network sharing its file: %+v, %v", commits, err)
 	}

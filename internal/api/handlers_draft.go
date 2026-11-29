@@ -326,6 +326,9 @@ func (s *Server) handleResync(w http.ResponseWriter, r *http.Request) {
 	}
 	result, err := s.draft.Resync(r.Context(), sc.id, sc.proj, ns, name)
 	s.recordTask("Resync", ns, name, sc.id.Username, err == nil)
+	if unread := (*changeset.ArgoReadError)(nil); errors.As(err, &unread) && !s.readsWholeRepo(r.Context(), sc) {
+		err = unread.Withheld()
+	}
 	respond(w, result, err)
 }
 
@@ -366,8 +369,9 @@ func (s *Server) handleHistory(w http.ResponseWriter, r *http.Request) {
 		if !s.gateRepo(w, r, sc, ns) {
 			return
 		}
-		commits, err := s.reader.NamespaceHistory(sc.proj, ns, 25)
-		s.respondHistory(w, r, sc, commits, err)
+		whole := s.readsWholeRepo(r.Context(), sc)
+		commits, err := s.reader.NamespaceHistory(sc.proj, ns, 25, whole)
+		respondHistory(w, whole, commits, err)
 		return
 	}
 	if !s.gateRepo(w, r, sc, "") {
@@ -425,8 +429,9 @@ func (s *Server) handleVMHistory(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	commits, err := s.reader.ObjectHistory(sc.proj, []model.Kind{model.KindVM}, ns, name, 10)
-	s.respondHistory(w, r, sc, commits, err)
+	whole := s.readsWholeRepo(r.Context(), sc)
+	commits, err := s.reader.ObjectHistory(sc.proj, []model.Kind{model.KindVM}, ns, name, 10, whole)
+	respondHistory(w, whole, commits, err)
 }
 
 // handleVMChange is one VM's own change in one commit of its history, to
@@ -445,10 +450,10 @@ func (s *Server) handleVMChange(w http.ResponseWriter, r *http.Request) {
 	respond(w, change, err)
 }
 
-// respondHistory answers commits, a history narrower than sc's repo, as the
-// caller may read them: whole, or withheld unless they read the whole repo.
-func (s *Server) respondHistory(w http.ResponseWriter, r *http.Request, sc scope, commits []model.Commit, err error) {
-	if err == nil && !s.readsWholeRepo(r.Context(), sc) {
+// respondHistory answers commits, a history narrower than its repo, as the
+// caller may read them: withheld unless they read the whole repo (whole).
+func respondHistory(w http.ResponseWriter, whole bool, commits []model.Commit, err error) {
+	if err == nil && !whole {
 		commits = withholdSubjects(commits)
 	}
 	respond(w, commits, err)

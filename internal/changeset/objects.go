@@ -139,7 +139,9 @@ func (r *Reader) DeclaredKinds(proj project.ProjectInfo) ([]DeclaredKind, error)
 // kinds are those of resource the reader may list where the object lives:
 // one of any other kind reads as undeclared. A reader of the whole repo
 // (whole) reads the file; anyone else the object's own document of it.
-// BaseBlob is the file's either way, as the edit replaces the file.
+// locate serves only a file declaring the object alone, so either may stage
+// the edit, and BaseBlob is the version of what each read: the hash of the
+// file would confirm a guess at the text beside the document.
 func (r *Reader) ObjectSpec(proj project.ProjectInfo, resource string, kinds []model.Kind, namespace, name string, whole bool) (model.ObjectSpec, error) {
 	read, err := r.read(proj)
 	if err != nil {
@@ -153,7 +155,7 @@ func (r *Reader) ObjectSpec(proj project.ProjectInfo, resource string, kinds []m
 	if err != nil {
 		return model.ObjectSpec{}, err
 	}
-	out := model.ObjectSpec{Resource: resource, Namespace: namespace, Name: name, SourceFile: path, BaseBlob: git.BlobID(content)}
+	out := model.ObjectSpec{Resource: resource, Namespace: namespace, Name: name, SourceFile: path}
 	if !whole {
 		doc, ok := ownDeclaration(path, content, kinds, namespace, name)
 		if !ok {
@@ -161,7 +163,7 @@ func (r *Reader) ObjectSpec(proj project.ProjectInfo, resource string, kinds []m
 		}
 		content = []byte(doc.raw)
 	}
-	out.Manifest = string(content)
+	out.Manifest, out.BaseBlob = string(content), git.BlobID(content)
 	spec, err := netgen.Decode(content)
 	if err != nil {
 		out.Reason = err.Error()
@@ -178,15 +180,16 @@ func (r *Reader) ObjectSpec(proj project.ProjectInfo, resource string, kinds []m
 // whole-file rule as every other edit. The gate holds the new content to
 // exactly the object it replaces: a renamed or extra object is a different
 // change. req.BaseBlob, when set, is the version the editor loaded
-// (ObjectSpec): one that is no longer base's is refused, since the edit was
-// made on it.
+// (ObjectSpec), of the file or of the object's own document in it: one that
+// is no longer base's is refused, since the edit was made on it.
 func (c *Coordinator) StageUpdateManifest(id auth.Identity, proj project.ProjectInfo, resource, namespace, name string, req model.UpdateManifestRequest) (model.DraftView, error) {
 	yaml := req.YAML
 	read, err := c.read(proj)
 	if err != nil {
 		return model.DraftView{}, err
 	}
-	path, err := c.locate(read, kindsOf(draft.Resource(resource)), namespace, name)
+	kinds := kindsOf(draft.Resource(resource))
+	path, err := c.locate(read, kinds, namespace, name)
 	if err != nil {
 		return model.DraftView{}, err
 	}
@@ -194,7 +197,11 @@ func (c *Coordinator) StageUpdateManifest(id auth.Identity, proj project.Project
 	if err != nil {
 		return model.DraftView{}, err
 	}
-	if err := loadedCurrent(req.BaseBlob, current, namespace+"/"+name, c.baseBranch); err != nil {
+	loaded := current
+	if doc, ok := ownDeclaration(path, current, kinds, namespace, name); ok && req.BaseBlob == git.BlobID([]byte(doc.raw)) {
+		loaded = []byte(doc.raw)
+	}
+	if err := loadedCurrent(req.BaseBlob, loaded, namespace+"/"+name, c.baseBranch); err != nil {
 		return model.DraftView{}, err
 	}
 	if manifest.SameDocument(current, []byte(yaml)) {
