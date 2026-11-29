@@ -8,8 +8,10 @@ import (
 	"strings"
 
 	"github.com/epheo/dotvirt/internal/auth"
+	"github.com/epheo/dotvirt/internal/desktops"
 	"github.com/epheo/dotvirt/internal/draft"
 	"github.com/epheo/dotvirt/internal/git"
+	"github.com/epheo/dotvirt/internal/manifest"
 	"github.com/epheo/dotvirt/internal/model"
 	"github.com/epheo/dotvirt/internal/project"
 )
@@ -41,6 +43,14 @@ func (c *Coordinator) RestoreVersion(id auth.Identity, proj project.ProjectInfo,
 	}
 	if err != nil {
 		return model.DraftView{}, gitFailed(hash, err)
+	}
+	// An old file may carry a restart a desktop's page asked for then:
+	// restoring it would ask again. One the editor cannot strip stays, and
+	// the gate refuses it by name.
+	if r := draft.Resource(resource); r == draft.ResourceDesktop || r == draft.ResourceDesktopPool {
+		if out, err := manifest.StripAnnotation(restored, desktops.RestartAnnotation, desktopKind); err == nil {
+			restored = out
+		}
 	}
 	current, ok, err := read.LookupOnBranch(c.baseBranch, path)
 	if err != nil {

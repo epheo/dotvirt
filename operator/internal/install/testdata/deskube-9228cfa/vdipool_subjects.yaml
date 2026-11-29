@@ -1,0 +1,66 @@
+# The manager binds a pool's subjects to roles in the pool's namespace:
+# use on the pool, and the claim verbs. Whoever writes the list has
+# those RoleBindings made for them. Without this, the right to edit a
+# pool was the right to entitle anyone.
+# RBAC asks of whoever makes a RoleBinding that they may create one,
+# and that they hold what its role grants. This asks the same of
+# whoever sets or changes the list.
+# The rest of a pool, and a pool that names nobody, are free of it.
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: vdipool-subjects
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+    - apiGroups: ["vdi.desku.be"]
+      apiVersions: ["*"]
+      operations: ["CREATE", "UPDATE"]
+      resources: ["vdipools"]
+  variables:
+  - name: unchanged
+    expression: >-
+      object.spec.?subjects.orValue([]) ==
+      (request.operation == 'UPDATE' ? oldObject.spec.?subjects.orValue([]) : [])
+  - name: claims
+    expression: authorizer.group('vdi.desku.be').resource('vdiclaims').namespace(request.namespace)
+  validations:
+  - expression: >-
+      variables.unchanged ||
+      authorizer.group('rbac.authorization.k8s.io').resource('rolebindings')
+      .namespace(request.namespace).check('create').allowed()
+    message: only who may create RoleBindings in the namespace may set or change spec.subjects
+    reason: Forbidden
+  - expression: >-
+      variables.unchanged ||
+      authorizer.group('vdi.desku.be').resource('vdipools')
+      .namespace(request.namespace).name(object.metadata.name).check('use').allowed()
+    message: spec.subjects grants use on the pool, only who holds it may set or change the list
+    reason: Forbidden
+  # One entry per verb of config/rbac/vdiclaim_user_role.yaml, which the
+  # subjects are bound to. internal/controller/pool_policy_test.go fails
+  # when the two lists differ.
+  # The verbs, and not bind on that role: its name carries the prefix a
+  # deployment chooses, which a policy cannot know.
+  - expression: variables.unchanged || variables.claims.check('create').allowed()
+    message: spec.subjects grants create on claims, only who holds it may set or change the list
+    reason: Forbidden
+  - expression: variables.unchanged || variables.claims.check('delete').allowed()
+    message: spec.subjects grants delete on claims, only who holds it may set or change the list
+    reason: Forbidden
+  - expression: variables.unchanged || variables.claims.check('get').allowed()
+    message: spec.subjects grants get on claims, only who holds it may set or change the list
+    reason: Forbidden
+  - expression: variables.unchanged || variables.claims.check('list').allowed()
+    message: spec.subjects grants list on claims, only who holds it may set or change the list
+    reason: Forbidden
+  - expression: variables.unchanged || variables.claims.check('patch').allowed()
+    message: spec.subjects grants patch on claims, only who holds it may set or change the list
+    reason: Forbidden
+  - expression: variables.unchanged || variables.claims.check('update').allowed()
+    message: spec.subjects grants update on claims, only who holds it may set or change the list
+    reason: Forbidden
+  - expression: variables.unchanged || variables.claims.check('watch').allowed()
+    message: spec.subjects grants watch on claims, only who holds it may set or change the list
+    reason: Forbidden

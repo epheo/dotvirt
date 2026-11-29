@@ -129,7 +129,7 @@ test('a kind the caller may not list says so, never an empty table', async ({ pa
 	await page.goto('/desktops/team-batch/batch-prod/pool/render');
 	const main = page.locator('main');
 	await expect(
-		main.getByText('Desktops here are not shown to you: a platform admin can let you read them.'),
+		main.getByText('Desktops here are not shown to you: a project admin can let you read them.'),
 	).toBeVisible();
 	await expect(main.getByRole('table', { name: 'Desktops of render' })).toHaveCount(0);
 	await expect(main.getByRole('region', { name: 'Desktops', exact: true })).not.toContainText(
@@ -164,7 +164,9 @@ test('a project persona reads its pools; desktops and classes are not shown, nev
 	await expect(main.getByText('3 pools', { exact: true })).toHaveCount(2);
 	await expect(main.getByText(/\d+ desktops?/)).toHaveCount(0);
 	await expect(
-		main.getByText(/^Desktops in batch-prod, db-prod, web-prod are not shown to you: a platform/),
+		main.getByText(
+			/^Desktops in batch-prod, db-prod, web-prod are not shown to you: a project admin/,
+		),
 	).toBeVisible();
 	await expect(main.getByRole('table', { name: 'All desktops' })).toHaveCount(0);
 	await expect(main.getByRole('table', { name: 'Pools' }).locator('tbody tr')).toHaveText([
@@ -338,7 +340,9 @@ test('a caller who may read no desktop is told so, never left reading', async ({
 	for (const path of ['/desktops', '/desktops/team-web/web-prod/pool/eng']) {
 		await page.goto(path);
 		await expect(main.getByText('No desktop is shown to you.')).toBeVisible();
-		await expect(main.getByText('A platform admin can let you read its desktops.')).toBeVisible();
+		await expect(
+			main.getByText("A project admin can let you read a project's pools and desktops."),
+		).toBeVisible();
 		await expect(main.getByText(/Reading|could not be read|yet/)).toHaveCount(0);
 	}
 	await expect(rail(page).getByText('No desktop is shown to you.')).toBeVisible();

@@ -131,6 +131,11 @@ export interface ClusterCaps {
   adminNetworkPolicy: ObjectCaps;
   baselineAdminNetworkPolicy: ObjectCaps;
   /**
+   * DesktopClass is DeskuBe's classes in the platform repo, adopted and
+   * edited as their manifest: no route deletes one, so Delete stays false.
+   */
+  desktopClass: ObjectCaps;
+  /**
    * NamespaceCreate is a new namespace, for New Namespace and New Project;
    * VMNetwork gives it a primary VM Network, false on a cluster that serves
    * no UserDefinedNetwork; GrantAdmin names its owners.
@@ -248,6 +253,16 @@ export interface NamespaceCaps {
   networkAttachment: ObjectCaps;
   networkPolicy: ObjectCaps;
   egressFirewall: ObjectCaps;
+  /**
+   * DesktopPool and Desktop (one made one by one) are adopted and edited as
+   * their manifest; no route deletes one, so Delete stays false. Both stay
+   * false until a tenant repo may declare them: Argo CD applies them as the
+   * project's own account. DesktopsHeld says the caller could author one
+   * here but for that.
+   */
+  desktopPool: ObjectCaps;
+  desktop: ObjectCaps;
+  desktopsHeld?: boolean;
   project: ProjectCaps;
 }
 /**
@@ -413,8 +428,8 @@ export interface AdminObject {
 
 /**
  * Desktops is GET /api/desktops: the desktops' live state in the caller's
- * project namespaces, each kind where the caller may list it. None of it is
- * read from git.
+ * project namespaces, each kind where the caller may list it, and beside a
+ * class, a pool and a desktop made one by one what git declares of it.
  */
 export interface Desktops {
   /**
@@ -460,6 +475,15 @@ export interface DesktopKind {
 export interface DesktopClass {
   name: string;
   image: string;
+  /**
+   * SourceFile is the file declaring it in the platform repo, told to a
+   * caller who may create classes. The class's own Argo CD drift goes to
+   * whoever reads the class, its apply error to that author alone.
+   */
+  sourceFile?: string;
+  sync?: SyncStatus;
+  health?: string;
+  syncError?: string;
 }
 /**
  * DesktopPool is a set of desktops of one class that people claim.
@@ -491,6 +515,14 @@ export interface DesktopPool {
    * Desktops are the ones the pool made, where the caller may list them.
    */
   desktops: Desktop[];
+  /**
+   * SourceFile is the file declaring the pool in its project's repo, empty
+   * when git does not; Sync, Health and SyncError are its own Argo CD drift.
+   */
+  sourceFile?: string;
+  sync?: SyncStatus;
+  health?: string;
+  syncError?: string;
 }
 /**
  * DesktopSubject is one User or Group a pool lets claim.
@@ -540,14 +572,28 @@ export interface Desktop {
    */
   restarting?: boolean;
   /**
-   * Pool is the pool that made it, empty for a desktop made one by one.
+   * Pool is the pool controlling it, empty for one made one by one, and
+   * for a pool's desktop its pool let go of.
    */
   pool?: string;
+  /**
+   * Pooled: a pool holds it or did, by owner reference or by a label only
+   * a pool sets. DeskuBe makes it, so no repo declares it.
+   */
+  pooled?: boolean;
   /**
    * Claim is the Bound claim holding it, where the caller may list claims.
    */
   claim?: string;
   conditions?: DesktopCondition[];
+  /**
+   * SourceFile, Sync, Health and SyncError read as a pool's, on a desktop
+   * made one by one only.
+   */
+  sourceFile?: string;
+  sync?: SyncStatus;
+  health?: string;
+  syncError?: string;
 }
 /**
  * DesktopClaim is a person's claim on a desktop: through a pool, or on one
@@ -756,7 +802,8 @@ export interface ObjectRef {
  * ObjectSpec is a git-declared object read back for editing: GET
  * /api/objects/{resource}/{namespace}/{name}. Spec is the same JSON the
  * matching create route accepts, when the form can express the manifest; else
- * Reason says why not and the manifest itself is what gets edited.
+ * Reason says why not and the manifest itself is what gets edited. A resource
+ * no form renders carries neither.
  */
 export interface ObjectSpec {
   resource: string;

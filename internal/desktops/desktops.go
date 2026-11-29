@@ -4,9 +4,10 @@
 //
 // Two reads leave here. Overview: each namespaced kind where the caller may
 // list it, the classes for a caller who may list them cluster-wide, and the
-// kinds it may not list beside those, from its own rights alone. Desktop and
-// Instance: one desktop and the claim holding it, or the desktop alone, which
-// an act addresses, trusted only while Fresh.
+// kinds it may not list beside those, from its own rights alone; Declarable
+// names those of its objects a repo may declare. Desktop and Instance: one
+// desktop and the claim holding it, or the desktop alone, which an act
+// addresses, trusted only while Fresh.
 package desktops
 
 import (
@@ -368,6 +369,33 @@ func (s *Snapshot) Overview(readable map[Kind]bool, unlisted []Kind) model.Deskt
 	return out
 }
 
+// Declarable is each object Overview(readable) shows that a repo may declare:
+// the classes, the pools, and the desktops no pool holds.
+func (s *Snapshot) Declarable(readable map[Kind]bool) []model.ObjectRef {
+	if !s.started.Load() {
+		return nil
+	}
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	var out []model.ObjectRef
+	if readable[Kind{Resource: GVRClass.Resource}] {
+		for _, c := range s.classes.Rows {
+			out = append(out, model.ObjectRef{Kind: model.KindVdiClass.Kind, Name: c.Name})
+		}
+	}
+	for _, p := range s.pools.Rows {
+		if readable[Kind{p.Namespace, GVRPool.Resource}] {
+			out = append(out, model.ObjectRef{Kind: model.KindVdiPool.Kind, Namespace: p.Namespace, Name: p.Name})
+		}
+	}
+	for _, d := range s.instances.Rows {
+		if readable[Kind{d.Namespace, GVRInstance.Resource}] && !d.Pooled {
+			out = append(out, model.ObjectRef{Kind: model.KindVdiInstance.Kind, Namespace: d.Namespace, Name: d.Name})
+		}
+	}
+	return out
+}
+
 // holds reports whether c holds the desktop it names. A claim naming a desktop
 // it does not hold is no claim of the desktop's: a stranger's is refused.
 func holds(c model.DesktopClaim) bool { return c.Desktop != "" && c.Phase == "Bound" }
@@ -396,6 +424,27 @@ func (s *Snapshot) Instance(namespace, name string) (model.Desktop, bool) {
 	defer s.mu.RUnlock()
 	d, ok := s.instances.Rows[namespace+"/"+name]
 	return d, ok
+}
+
+// LiveOwner is the owner of desktop namespace/name as it runs, "" for none
+// or no such desktop; known is false while the desktops may be behind.
+func (s *Snapshot) LiveOwner(namespace, name string) (owner string, known bool) {
+	if !s.Fresh(GVRInstance) {
+		return "", false
+	}
+	d, _ := s.Instance(namespace, name)
+	return d.Owner, true
+}
+
+// LiveSubjects are the subjects of pool namespace/name as it runs, none for
+// no such pool; known is false while the pools may be behind.
+func (s *Snapshot) LiveSubjects(namespace, name string) (subjects []model.DesktopSubject, known bool) {
+	if !s.Fresh(GVRPool) {
+		return nil, false
+	}
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.pools.Rows[namespace+"/"+name].Subjects, true
 }
 
 // HasPod reports whether a desktop's phase shows its pod: Ready, or Starting
@@ -543,25 +592,29 @@ func decodeInstance(u *unstructured.Unstructured) (model.Desktop, bool) {
 		Session:    doc.Status.SessionState,
 		Restarting: asked != "" && asked != doc.Status.Restart && len(asked) <= maxRestartBytes,
 		Pool:       madeBy(u),
+		Pooled:     PoolHeld(u),
 		ClaimUID:   u.GetLabels()[claimUIDLabel],
 		Conditions: doc.Status.Conditions,
 	}, true
 }
 
-// poolLabels are what a pool reads its own desktops, and who holds each, by.
-var poolLabels = []string{Group + "/pool", Group + "/claim", claimUIDLabel}
+// PoolLabels are what a pool reads its own desktops, and who holds each, by.
+var PoolLabels = []string{Group + "/pool", Group + "/claim", claimUIDLabel}
+
+// PoolReference reports whether r names a VdiPool of any version of the group.
+func PoolReference(r metav1.OwnerReference) bool {
+	return r.Kind == "VdiPool" && strings.HasPrefix(r.APIVersion, Group+"/")
+}
 
 // PoolHeld reports whether a pool holds desktop o, or did: a VdiPool owner
 // reference, or a label a pool reads, which an orphaned desktop keeps.
 // DeskuBe's vdiinstance-pool-fields policy lets only the pool's manager set
 // either, so no repo could apply such a desktop.
 func PoolHeld(o metav1.Object) bool {
-	for _, r := range o.GetOwnerReferences() {
-		if r.Kind == "VdiPool" && strings.HasPrefix(r.APIVersion, Group+"/") {
-			return true
-		}
+	if slices.ContainsFunc(o.GetOwnerReferences(), PoolReference) {
+		return true
 	}
-	return slices.ContainsFunc(poolLabels, func(k string) bool {
+	return slices.ContainsFunc(PoolLabels, func(k string) bool {
 		_, ok := o.GetLabels()[k]
 		return ok
 	})

@@ -193,7 +193,7 @@ func (c *Coordinator) entryAccess(read *git.Repo, idx declaredIndex, proj projec
 		if err != nil {
 			return nil, err
 		}
-		return fileAccess(c.kindRule(), proj, idx, fileChange{path: e.SourceFile, before: before, after: []byte(e.Manifest)}, expected(*e))
+		return fileAccess(c.kindRule(), proj, idx, fileChange{path: e.SourceFile, before: before, after: []byte(e.Manifest), declared: c.declaredBody(read, idx), live: c.desktops}, expected(*e))
 	case removal:
 		before, err := c.based(read, e)
 		if err != nil || before == nil {
@@ -212,6 +212,31 @@ func (c *Coordinator) entryAccess(read *git.Repo, idx declaredIndex, proj projec
 		return fieldEditAccess(idx.Files[ref], content, e.Namespace, e.Name)
 	}
 	return nil, nil
+}
+
+// declaredBody is what base declares of an object, read from whatever file
+// declares it; nil when none does, or it no longer reads.
+func (c *Coordinator) declaredBody(read *git.Repo, idx declaredIndex) func(model.ObjectRef) map[string]any {
+	return func(ref model.ObjectRef) map[string]any {
+		path, ok := idx.Files[ref]
+		if !ok {
+			return nil
+		}
+		content, err := read.FileOnBranch(c.baseBranch, path)
+		if err != nil {
+			return nil
+		}
+		objs, err := argoObjects(path, content)
+		if err != nil {
+			return nil
+		}
+		for _, o := range objs {
+			if o.ref == ref {
+				return o.body
+			}
+		}
+		return nil
+	}
 }
 
 // based is what base holds at e's file (nil when absent), the version its
@@ -350,6 +375,11 @@ type fileChange struct {
 	path          string
 	before, after []byte
 	remove        bool
+	// declared is what base declares of an object in another file, nil when
+	// none does: a desktop's owner holds wherever git keeps it.
+	declared func(model.ObjectRef) map[string]any
+	// live is DeskuBe's pools and desktops as they run, nil for unknown.
+	live DesktopsLive
 }
 
 // fileAccess validates what ch leaves at its path and derives the accesses it
@@ -413,11 +443,19 @@ func fileAccess(rule KindRule, proj project.ProjectInfo, idx declaredIndex, ch f
 		if err := ownNetworks(rule, o); err != nil {
 			return nil, err
 		}
+		held := prev.body
+		if !inFile && onBranch && (o.kind == model.KindVdiInstance || o.kind == model.KindVdiPool) && ch.declared != nil {
+			held = ch.declared(o.ref)
+		}
+		if err := desktopFields(o, held); err != nil {
+			return nil, err
+		}
 		a, err := objectAccess(o, inFile || onBranch)
 		if err != nil {
 			return nil, err
 		}
 		need = append(need, a...)
+		need = append(need, desktopGrants(o, held, ch.live)...)
 		var had []string
 		if inFile {
 			had = cloneSources(prev)

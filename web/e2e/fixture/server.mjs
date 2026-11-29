@@ -232,6 +232,11 @@ const OWN_DOCUMENTS = {
 		own: web2DataDisk().yaml,
 		rest: 'kind: VirtualMachine\nmetadata:\n  name: web-2-canary\n  namespace: web-canary\n',
 	},
+	'objects/desktoppool/web-prod/eng': {
+		file: 'web-prod/desktop-pools/eng.yaml',
+		own: 'apiVersion: vdi.desku.be/v1alpha1\nkind: VdiPool\nmetadata:\n  name: eng\n  namespace: web-prod\nspec:\n  className: office\n  seats: 4\n',
+		rest: '',
+	},
 	'objects/networkpolicy/web-prod/allow-https': {
 		file: 'policies/allow-https.yaml',
 		own: allowHTTPS(443),
@@ -240,10 +245,14 @@ const OWN_DOCUMENTS = {
 	},
 };
 
+// The object routes' DeskuBe kinds, which no form renders.
+const DESKTOP_RESOURCES = new Set(['desktoppool', 'desktop', 'desktopclass']);
+
 function ownDocument(s, key, ns) {
 	const d = OWN_DOCUMENTS[key];
 	if (!d) return null;
-	return { file: d.file, content: readsWholeRepo(s, ns) ? `${d.rest}---\n${d.own}` : d.own };
+	const whole = d.rest && readsWholeRepo(s, ns);
+	return { file: d.file, content: whole ? `${d.rest}---\n${d.own}` : d.own };
 }
 
 // A whole-file edit or a restore of one of OWN_DOCUMENTS, staged as the draft
@@ -852,7 +861,8 @@ async function handleAPI(req, res, url) {
 				.slice(0, limit),
 		});
 	}
-	// The edit's read-back. No form holds the spec, so the manifest editor opens.
+	// The edit's read-back. No form holds the spec, so the manifest editor opens;
+	// a desktop kind has no form at all, so the server gives no reason.
 	m = path.match(/^\/api\/objects\/([^/]+)\/([^/]+)\/([^/]+)$/);
 	if (m && req.method === 'GET') {
 		const [, resource, ns, name] = m;
@@ -865,7 +875,7 @@ async function handleAPI(req, res, url) {
 			sourceFile: doc.file,
 			manifest: doc.content,
 			baseBlob: 'f00d',
-			reason: 'the form holds one port per rule',
+			...(DESKTOP_RESOURCES.has(resource) ? {} : { reason: 'the form holds one port per rule' }),
 		});
 	}
 	if (m && req.method === 'PUT') {
@@ -887,6 +897,23 @@ async function handleAPI(req, res, url) {
 			changes: [{ field: 'Restore', action: 'change', to: `version ${body.hash.slice(0, 8)}` }],
 			yaml: readsWholeRepo(s, ns) ? `${was.rest}---\n${was.own}` : was.own,
 		});
+	}
+	// One running object adopted: a create of its manifest, into the platform
+	// draft for a cluster-scoped one. A pool's desktop is refused as the
+	// server refuses it.
+	m = path.match(/^\/api\/objects\/([^/]+)\/([^/]+)\/([^/]+)\/adopt$/);
+	if (m && req.method === 'POST') {
+		const [, resource, ns, name] = m;
+		if (resource === 'desktop' && findDesktop(s, ns, name)?.pooled)
+			return sendText(res, 400, `invalid request: ${ns}/${name} is a pool's desktop`);
+		const item = {
+			kind: 'create',
+			resource,
+			changes: [{ field: 'manifest', action: 'add', to: 'captured from cluster' }],
+		};
+		if (ns !== 'cluster') return stage(res, ns, name, item);
+		stageInto('platform', { namespace: ns, name, ...item });
+		return sendJSON(res, 200, draftFor('platform'));
 	}
 	m = path.match(/^\/api\/objects\/([^/]+)\/([^/]+)\/([^/]+)\/history$/);
 	if (m) {
@@ -1452,6 +1479,9 @@ function namespaceCaps(s, project, ns) {
 		networkAttachment: objects,
 		networkPolicy: objects,
 		egressFirewall: objects,
+		// No route deletes a pool or a desktop.
+		desktopPool: { ...objects, delete: false },
+		desktop: { ...objects, delete: false },
 		repoRead: true,
 		...override,
 		project: {
@@ -1511,6 +1541,7 @@ function clusterCaps(s) {
 		externalRoute: objects(c.externalRoute),
 		adminNetworkPolicy: objects(c.adminNetworkPolicy),
 		baselineAdminNetworkPolicy: objects(c.adminNetworkPolicy),
+		desktopClass: { ...objects(n.canManage), delete: false },
 		namespaceCreate: !!c.namespace,
 		vmNetwork: !!c.namespace,
 		projectNetwork: !!c.namespace,

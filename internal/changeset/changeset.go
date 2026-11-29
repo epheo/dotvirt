@@ -126,6 +126,9 @@ type Coordinator struct {
 	publishing publish.Settings
 	// product names the console in the forge (WithProductName).
 	product string
+	// desktops is DeskuBe's pools and desktops as they run (WithDesktops);
+	// nil reads every one as unknown.
+	desktops DesktopsLive
 
 	// seeds is what this process knows of each repo's starter-library offer
 	// (seed.go), keyed by normalized repo URL; seedQueue feeds its one
@@ -147,6 +150,13 @@ func New(store *draft.Store, repos *git.RepoSet, ff *forge.Factory, rs Resyncer,
 		prune:     prune,
 		seedPause: seedSpacing,
 	}
+}
+
+// WithDesktops reads DeskuBe's pools and desktops as they run, against
+// which a grant a staged one makes is weighed. Set once, before serving.
+func (c *Coordinator) WithDesktops(live DesktopsLive) *Coordinator {
+	c.desktops = live
+	return c
 }
 
 // WithPublishing sets the platform's publishing settings; the zero value

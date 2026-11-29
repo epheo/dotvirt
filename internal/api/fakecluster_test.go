@@ -47,9 +47,10 @@ type fakeCluster struct {
 	vms        []kubevirtcorev1.VirtualMachine
 	vmis       []kubevirtcorev1.VirtualMachineInstance
 
-	mu     sync.Mutex
-	routes map[string]http.HandlerFunc // "METHOD /path"
-	calls  []string                    // "METHOD /path" of every non-authz, non-snapshot request
+	mu      sync.Mutex
+	routes  map[string]http.HandlerFunc // "METHOD /path"
+	watches map[string]chan any         // a watch's events, by path; nil idles
+	calls   []string                    // "METHOD /path" of every non-authz, non-snapshot request
 	// ssar decides a SelfSubjectAccessReview; nil allows exactly admin-token.
 	ssar func(token string, a *authzv1.ResourceAttributes) bool
 	// readsVMs grants list on what a namespace shows, VMs first, in one namespace, the visibility
@@ -114,6 +115,19 @@ func (fc *fakeCluster) on(method, path string, h http.HandlerFunc) {
 	fc.routes[method+" "+path] = h
 }
 
+// watch is a send of one object as modified, on a watch on path open then:
+// it waits for one.
+func (fc *fakeCluster) watch(path string) func(obj map[string]any) {
+	events := make(chan any)
+	fc.mu.Lock()
+	defer fc.mu.Unlock()
+	if fc.watches == nil {
+		fc.watches = map[string]chan any{}
+	}
+	fc.watches[path] = events
+	return func(obj map[string]any) { events <- map[string]any{"type": "MODIFIED", "object": obj} }
+}
+
 // seen reports the recorded calls.
 func (fc *fakeCluster) seen() []string {
 	fc.mu.Lock()
@@ -151,12 +165,23 @@ func bearer(r *http.Request) string {
 
 func (fc *fakeCluster) serve(w http.ResponseWriter, r *http.Request) {
 	if r.URL.Query().Get("watch") == "true" {
-		// An idle watch: the snapshot keeps what its LIST returned.
+		// An idle watch, unless the test streams events on its path: the
+		// snapshot keeps what its LIST returned.
+		fc.mu.Lock()
+		events := fc.watches[r.URL.Path]
+		fc.mu.Unlock()
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusOK)
 		w.(http.Flusher).Flush()
-		<-r.Context().Done()
-		return
+		for {
+			select {
+			case <-r.Context().Done():
+				return
+			case e := <-events:
+				_ = json.NewEncoder(w).Encode(e)
+				w.(http.Flusher).Flush()
+			}
+		}
 	}
 	switch r.URL.Path {
 	case "/apis/authorization.k8s.io/v1/selfsubjectaccessreviews":

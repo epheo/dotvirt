@@ -12,7 +12,9 @@ import (
 	"github.com/epheo/dotvirt/internal/argo"
 	"github.com/epheo/dotvirt/internal/auth"
 	"github.com/epheo/dotvirt/internal/cluster"
+	"github.com/epheo/dotvirt/internal/desktops"
 	"github.com/epheo/dotvirt/internal/model"
+	"github.com/epheo/dotvirt/internal/project"
 	"github.com/epheo/dotvirt/internal/tasks"
 )
 
@@ -193,23 +195,44 @@ func (s *Server) routesWatermark(ctx context.Context, id auth.Identity, c *clust
 
 // desktopsWatermark covers what the caller's desktops pull reads, from its
 // own rights: each kind where it may list it, the kinds it may not list
-// beside those, and whether the kinds it reads are synced or stale. 0 for a
-// caller who may list none, as on a cluster without DeskuBe.
-func (s *Server) desktopsWatermark(v callerView, namespaces []string) uint64 {
+// beside those, whether the kinds it reads are synced or stale, the file
+// declaring each object it shows a repo may declare, and their drift by
+// namespace. A file is the pull's own answer, never a repo head: a merge
+// moves it only where the pull shows what moved. 0 for a caller who may list
+// none, as on a cluster without DeskuBe.
+func (s *Server) desktopsWatermark(v callerView, projects []project.ProjectInfo) uint64 {
 	if s.desktops == nil {
 		return 0
 	}
+	namespaces := repoNamespaces(projects)
 	readable, unlisted := s.desktopsReadable(v, namespaces, namespaces)
 	if len(readable) == 0 && len(unlisted) == 0 {
 		return 0
 	}
 	var t term
 	sum := t.start("desktops").num(s.desktops.Base(readable)).sum()
+	scopes := map[string]bool{}
 	for k := range readable {
 		sum += t.start("desktops").str(k.Namespace, k.Resource).num(s.desktops.Gen(k)).sum()
+		switch k.Resource {
+		case desktops.GVRClass.Resource:
+			scopes[argo.ClusterScope(desktops.Group, model.KindVdiClass.Kind)] = true
+		case desktops.GVRPool.Resource, desktops.GVRInstance.Resource:
+			scopes[k.Namespace] = true
+		}
 	}
 	for _, k := range unlisted {
 		sum += t.start("desktops-unlisted").str(k.Namespace, k.Resource).sum()
+	}
+	g := s.desktopsGitFor(v.ctx, v.id, v.c, projects, readable)
+	sum += t.start("desktops-authors").num(bit(g.authors)).sum()
+	for _, o := range s.desktops.Declarable(readable) {
+		sum += t.start("desktops-file").str(o.Kind, o.Namespace, o.Name, g.file(o.Kind, o.Namespace, o.Name)).sum()
+	}
+	if s.drift != nil {
+		for scope := range scopes {
+			sum += t.start("desktops-drift").str(scope).num(s.drift.ObjectDriftGen(scope)).sum()
+		}
 	}
 	return sum & wireMask
 }

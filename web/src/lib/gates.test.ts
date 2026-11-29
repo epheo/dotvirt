@@ -9,7 +9,9 @@ vi.mock('#lib/api.js', async (actual) => ({ ...(await actual<object>()), ...api 
 import { ACCESS_UNKNOWN, NOT_IN_GIT } from './authoring';
 import {
 	clusterGate,
+	DESKTOPS_HELD,
 	desktopGate,
+	desktopGitGate,
 	desktopsGate,
 	hostGate,
 	imageGate,
@@ -63,6 +65,30 @@ describe('desktopsGate', () => {
 		});
 		expect(desktopsGate.on('web', 'web').ok).toBe(true);
 		expect(desktopsGate.on('web', 'db').why).toBe('You may not turn desktops on in db.');
+	});
+});
+
+describe('desktopGitGate', () => {
+	const pool = { resource: 'desktoppool', namespace: 'web' };
+	const cls = { resource: 'desktopclass', namespace: 'cluster' };
+
+	it("adopts a pool on its own field and a class on the cluster's", async () => {
+		await answer({
+			cluster: { desktopClass: { create: true, update: false, delete: false } },
+			namespace: { namespace: 'web', desktopPool: own(false), desktop: own(true) },
+		});
+		expect(desktopGitGate(pool).why).toBe('You may not create desktop pools in web.');
+		expect(desktopGitGate({ resource: 'desktop', namespace: 'web' }).ok).toBe(true);
+		expect(desktopGitGate(cls).ok).toBe(true);
+		expect(desktopGitGate(cls, 'update').why).toBe('You may not change desktop classes.');
+	});
+
+	it('says what holds a caller who could author one back, never that they may not', async () => {
+		await answer({
+			namespace: { namespace: 'web', desktopPool: own(false), desktopsHeld: true },
+		});
+		expect(desktopGitGate(pool)).toEqual({ ok: false, why: DESKTOPS_HELD });
+		expect(desktopGitGate(pool, 'update')).toEqual({ ok: false, why: DESKTOPS_HELD });
 	});
 });
 

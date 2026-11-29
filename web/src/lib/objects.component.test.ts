@@ -24,6 +24,18 @@ describe('openEdit', () => {
 		expect(ui.modal).toMatchObject({ kind: 'editManifest', name: 'web', yaml: spec.manifest });
 	});
 
+	it('opens a kind no form renders as its manifest, with no reason given', async () => {
+		const pool = { resource: 'desktoppool', namespace: 'team-a', name: 'lab' };
+		vi.stubGlobal(
+			'fetch',
+			vi.fn(async () =>
+				json({ ...pool, sourceFile: 'team-a/desktop-pools/lab.yaml', manifest: 'kind: VdiPool\n' }),
+			),
+		);
+		await openEdit(pool);
+		expect(ui.modal).toMatchObject({ kind: 'editManifest', name: 'lab', reason: '' });
+	});
+
 	it('hands the editor the version it read, so a stale edit is refused', async () => {
 		vi.stubGlobal(
 			'fetch',

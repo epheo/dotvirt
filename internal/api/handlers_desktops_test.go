@@ -183,12 +183,18 @@ var teams = []string{"team-a-dev", "team-b-dev", "team-d-dev"}
 // failed.
 func desktopsServer(t *testing.T, fc *fakeCluster, src *desktopsSource) *Server {
 	t.Helper()
+	return desktopsServerWith(t, fc, src, nil, Config{})
+}
+
+// desktopsServerWith is desktopsServer over d and cfg.
+func desktopsServerWith(t *testing.T, fc *fakeCluster, src *desktopsSource, d coordinator, cfg Config) *Server {
+	t.Helper()
 	for _, p := range []string{"team-b", "team-d"} {
 		fc.namespaces = append(fc.namespaces, corev1.Namespace{ObjectMeta: metav1.ObjectMeta{
 			Name: p + "-dev", Labels: map[string]string{"dotvirt.io/project": p}, Annotations: map[string]string{"dotvirt.io/repo": "https://forge/" + p + ".git"},
 		}})
 	}
-	s := fc.server(nil, Config{})
+	s := fc.server(d, cfg)
 	s.desktops = desktops.New(src, s.bus, func() bool { return true })
 	s.desktops.Run(t.Context())
 	every := map[desktops.Kind]bool{{Resource: desktops.GVRClass.Resource}: true}
@@ -223,7 +229,11 @@ func desktopsVersion(t *testing.T, s *Server, token string, namespaces ...string
 		t.Fatal(err)
 	}
 	v := callerView{s: s, ctx: r.Context(), id: id, c: c}
-	return s.desktopsWatermark(v, namespaces)
+	visible := map[string]bool{}
+	for _, ns := range namespaces {
+		visible[ns] = true
+	}
+	return s.desktopsWatermark(v, s.resolver.Resolve(s.state.Namespaces(), visible))
 }
 
 func desktopsBody(t *testing.T, s *Server, token, target string) string {

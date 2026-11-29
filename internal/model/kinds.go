@@ -121,8 +121,9 @@ type Resource struct {
 	// The others (VM, namespace, role binding, template, rebalancing) have routes of
 	// their own.
 	NetworkFamily bool
-	// Adopted marks a resource adoption captures outside the network family,
-	// whose kinds no form reads back yet.
+	// Adopted marks a resource outside the network family that adoption
+	// captures and the object routes read back as its manifest alone: no form
+	// renders one, and no route deletes one.
 	Adopted bool
 }
 

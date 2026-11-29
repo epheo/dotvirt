@@ -70,6 +70,9 @@ type ClusterCaps struct {
 	ExternalRoute              ObjectCaps `json:"externalRoute"`
 	AdminNetworkPolicy         ObjectCaps `json:"adminNetworkPolicy"`
 	BaselineAdminNetworkPolicy ObjectCaps `json:"baselineAdminNetworkPolicy"`
+	// DesktopClass is DeskuBe's classes in the platform repo, adopted and
+	// edited as their manifest: no route deletes one, so Delete stays false.
+	DesktopClass ObjectCaps `json:"desktopClass"`
 	// NamespaceCreate is a new namespace, for New Namespace and New Project;
 	// VMNetwork gives it a primary VM Network, false on a cluster that serves
 	// no UserDefinedNetwork; GrantAdmin names its owners.
@@ -146,10 +149,18 @@ type NamespaceCaps struct {
 	Network ObjectCaps `json:"network"`
 	// NetworkAttachment is a NetworkAttachmentDefinition git still declares
 	// under the network routes (update, delete): no form creates one.
-	NetworkAttachment ObjectCaps  `json:"networkAttachment"`
-	NetworkPolicy     ObjectCaps  `json:"networkPolicy"`
-	EgressFirewall    ObjectCaps  `json:"egressFirewall"`
-	Project           ProjectCaps `json:"project"`
+	NetworkAttachment ObjectCaps `json:"networkAttachment"`
+	NetworkPolicy     ObjectCaps `json:"networkPolicy"`
+	EgressFirewall    ObjectCaps `json:"egressFirewall"`
+	// DesktopPool and Desktop (one made one by one) are adopted and edited as
+	// their manifest; no route deletes one, so Delete stays false. Both stay
+	// false until a tenant repo may declare them: Argo CD applies them as the
+	// project's own account. DesktopsHeld says the caller could author one
+	// here but for that.
+	DesktopPool  ObjectCaps  `json:"desktopPool"`
+	Desktop      ObjectCaps  `json:"desktop"`
+	DesktopsHeld bool        `json:"desktopsHeld,omitempty"`
+	Project      ProjectCaps `json:"project"`
 }
 
 // ProjectCaps are the actions on a namespace's whole project, over every one

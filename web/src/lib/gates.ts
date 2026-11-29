@@ -121,6 +121,8 @@ const NS_OBJECT: Record<string, { pick: (c: NamespaceCaps) => ObjectCaps; noun: 
 	networkattachment: { pick: (c) => c.networkAttachment, noun: 'network attachments' },
 	networkpolicy: { pick: (c) => c.networkPolicy, noun: 'project rules' },
 	egressfirewall: { pick: (c) => c.egressFirewall, noun: 'outbound rules' },
+	desktoppool: { pick: (c) => c.desktopPool, noun: 'desktop pools' },
+	desktop: { pick: (c) => c.desktop, noun: 'desktops' },
 };
 // Cluster-scoped objects, by draft resource.
 const CLUSTER_OBJECT: Record<string, { pick: (c: ClusterCaps) => ObjectCaps; noun: string }> = {
@@ -133,6 +135,7 @@ const CLUSTER_OBJECT: Record<string, { pick: (c: ClusterCaps) => ObjectCaps; nou
 		pick: (c) => c.baselineAdminNetworkPolicy,
 		noun: 'the baseline cluster rule',
 	},
+	desktopclass: { pick: (c) => c.desktopClass, noun: 'desktop classes' },
 };
 
 export const CLUSTER_NS = 'cluster';
@@ -160,6 +163,23 @@ export const clusterObjectGate = (resource: string, verb: Verb) =>
 export function objectAdoptGate(ref: { resource: string; namespace: string }): Gate {
 	const create = objectGate(ref, 'create');
 	return create.ok ? create : objectGate(ref, 'update').ok ? { ok: true, why: '' } : create;
+}
+
+// No tenant repo declares a pool or a desktop until Argo CD applies it as its
+// project's own account: the caller who could author one is told so, never
+// told they may not.
+export const DESKTOPS_HELD =
+	"Argo CD does not apply desktops as their project's own account yet: a cluster admin turns sync impersonation on and installs the operator guard.";
+
+// A pool's or a desktop's verdict on one of the object routes' writes, adopt
+// by default, said apart where only the sync account's setup holds it back.
+export function desktopGitGate(
+	ref: { resource: string; namespace: string },
+	verb: Verb | 'adopt' = 'adopt',
+): Gate {
+	const g = verb === 'adopt' ? objectAdoptGate(ref) : objectGate(ref, verb);
+	if (g.ok || ref.namespace === CLUSTER_NS) return g;
+	return caps.ns(ref.namespace)?.desktopsHeld ? { ok: false, why: DESKTOPS_HELD } : g;
 }
 
 // The platform tier and the cluster-wide actions.
