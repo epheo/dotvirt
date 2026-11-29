@@ -3,6 +3,7 @@ package api
 import (
 	"encoding/json"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -17,15 +18,15 @@ import (
 )
 
 // teamAServer serves teamA over repo, with the coordinator weighing every
-// write under the caller's own token.
-func teamAServer(t *testing.T, repo string) (*Server, *draft.Store) {
+// write under the caller's own token; push lets a propose reach repo.
+func teamAServer(t *testing.T, repo string, push bool) (*Server, *draft.Store) {
 	t.Helper()
 	fc := teamA(t, repo)
 	store, err := draft.Open(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
-	repos := git.NewRepoSet(t.Context(), "", "", nil, false, nil, time.Hour)
+	repos := git.NewRepoSet(t.Context(), "", "", nil, push, nil, time.Hour)
 	c := changeset.New(store, repos, nil, nil, nil, nil, "main", "dotvirt/proposed")
 	s := fc.server(c, Config{BaseBranch: "main"})
 	c.UseAuthorizer(s)
@@ -74,7 +75,7 @@ func TestSettingsEditRefusalsNameTheFilesOtherObjectsToTheWholeRepoReaderAlone(t
 		"team-a-dev/cache.yaml": cache,
 		"team-a-dev/job.yaml":   job + vmManifest("team-a-prod", "db", 8),
 	})
-	s, _ := teamAServer(t, repo)
+	s, _ := teamAServer(t, repo, false)
 	leaks := []string{"prod-keys", "Vault", "Namespace", "team-a-prod", "secrets.example.com"}
 
 	refused := func(token, path, body string, status int, file string) {
@@ -132,7 +133,7 @@ func TestWholeFileEditBaseIsWhatTheEditorRead(t *testing.T) {
 	repo, _, _ := seedCommits(t, map[string]string{"team-a-dev/side.yaml": "x: 1\n"}, map[string]string{
 		"team-a-dev/allow-web.yaml": headed,
 	})
-	s, store := teamAServer(t, repo)
+	s, store := teamAServer(t, repo, false)
 	const path = "/api/objects/networkpolicy/team-a-dev/allow-web"
 	edited := netpolManifest("team-a-dev", "allow-web", "web-v2")
 
@@ -161,6 +162,47 @@ func TestWholeFileEditBaseIsWhatTheEditorRead(t *testing.T) {
 	}
 }
 
+// A reader of an object alone edits its own document, and their edit replaces
+// that document alone: the pull request carries every other byte of the file
+// as it was, text they never read included.
+func TestWholeFileEditOfAReaderOfTheObjectAloneKeepsTheTextBesideIt(t *testing.T) {
+	header := "# team-a-prod/db-prod opens 5432\n---\n"
+	own := netpolManifest("team-a-dev", "allow-web", "web")
+	repo, _, _ := seedCommits(t, map[string]string{"team-a-dev/side.yaml": "x: 1\n"}, map[string]string{
+		"team-a-dev/allow-web.yaml": header + own,
+	})
+	s, _ := teamAServer(t, repo, true)
+	const path = "/api/objects/networkpolicy/team-a-dev/allow-web"
+	rec := do(s, tenantToken, http.MethodGet, path, "")
+	wantStatus(t, rec, http.StatusOK)
+	loaded := decodeBody[model.ObjectSpec](t, rec).BaseBlob
+	put := func(yaml string) *httptest.ResponseRecorder {
+		body, _ := json.Marshal(model.UpdateManifestRequest{YAML: yaml, BaseBlob: loaded})
+		return do(s, tenantToken, http.MethodPut, path, string(body))
+	}
+
+	if rec := put(own); rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "already matches") {
+		t.Errorf("their document unchanged = %d %s, want it refused as a no-op", rec.Code, rec.Body.String())
+	}
+	edited := netpolManifest("team-a-dev", "allow-web", "web-v2")
+	rec = put(edited)
+	wantStatus(t, rec, http.StatusOK)
+	if v := decodeBody[model.DraftView](t, rec); len(v.Items) != 1 || v.Items[0].YAML != edited || v.Items[0].BaseYAML != own {
+		t.Errorf("staged = %+v, want their edit over their document", v.Items)
+	}
+	wantStatus(t, do(s, tenantToken, http.MethodPost, "/api/draft/propose?project=team-a", `{"title":"t"}`), http.StatusOK)
+
+	bare := strings.TrimPrefix(repo, "file://")
+	branch, err := exec.Command("git", "--git-dir", bare, "for-each-ref", "--format=%(refname:short)", "refs/heads/dotvirt/proposed/u/").Output()
+	if err != nil || strings.Count(string(branch), "\n") != 1 {
+		t.Fatalf("proposed branches = %q (%v), want one", branch, err)
+	}
+	committed, err := exec.Command("git", "--git-dir", bare, "show", strings.TrimSpace(string(branch))+":team-a-dev/allow-web.yaml").Output()
+	if err != nil || string(committed) != header+edited {
+		t.Errorf("committed file = %q (%v), want %q", committed, err, header+edited)
+	}
+}
+
 // A restore brings back a past version. A reader of the object alone
 // restores its own document of it into the file as it is now, and sees that
 // document alone on either side: never what else the past or present file
@@ -186,7 +228,7 @@ func TestRestoreToAReaderOfTheObjectAloneIsItsOwnDocument(t *testing.T) {
 			"team-a-dev/moved.yaml": vmManifest("team-a-dev", "rename", 1),
 		},
 	)
-	s, store := teamAServer(t, repo)
+	s, store := teamAServer(t, repo, false)
 	leaks := []string{"team-a-prod", "vault-keys", "5432", "runbook", "name: db", "cores: 8", "cache", "batch"}
 	restore := func(token, vm, hash string) (int, string) {
 		t.Helper()
