@@ -143,7 +143,7 @@ func TestSoleDeclarerRefusals(t *testing.T) {
 	if _, err := c.StageDelete(id, proj, string(draft.ResourceEgressFirewall), "alpha", "default"); !errors.Is(err, model.ErrConflict) {
 		t.Errorf("file with an unnamed trailing document: want ErrConflict, got %v", err)
 	}
-	if path, err := c.locate(mustRead(t, c, proj), draft.ResourceExternalRoute, model.ClusterScopeNS, "gw"); err != nil || path != routePath {
+	if path, err := c.locate(mustRead(t, c, proj), kindsOf(draft.ResourceExternalRoute), model.ClusterScopeNS, "gw"); err != nil || path != routePath {
 		t.Errorf("cluster-scoped route: path=%q err=%v", path, err)
 	}
 	raw, _ := json.Marshal(netgen.NamespaceSpec{Name: "alpha", VMNetwork: &netgen.PrimaryNet{Name: "vm-net2", Subnet: "10.30.0.0/24"}})
@@ -234,7 +234,7 @@ func TestObjectSpecWithoutFormAndVerbatimEdit(t *testing.T) {
 	id := auth.Identity{Username: "alice"}
 	proj := project.ProjectInfo{Name: "platform", Repo: bare}
 
-	got, err := c.ObjectSpec(proj, string(draft.ResourceNetwork), model.ClusterScopeNS, "dc-vlan")
+	got, err := c.ObjectSpec(proj, string(draft.ResourceNetwork), kindsOf(draft.ResourceNetwork), model.ClusterScopeNS, "dc-vlan")
 	if err != nil {
 		t.Fatalf("ObjectSpec: %v", err)
 	}
@@ -279,7 +279,7 @@ func TestObjectSpec(t *testing.T) {
 	c := newTestCoordinator(t, false)
 	proj := project.ProjectInfo{Name: "p", Repo: bare}
 
-	got, err := c.ObjectSpec(proj, string(draft.ResourceNetwork), "alpha", "db-net")
+	got, err := c.ObjectSpec(proj, string(draft.ResourceNetwork), kindsOf(draft.ResourceNetwork), "alpha", "db-net")
 	if err != nil {
 		t.Fatalf("ObjectSpec: %v", err)
 	}
@@ -311,7 +311,7 @@ func TestSharedAndTrailingSeparatorFiles(t *testing.T) {
 	c := newTestCoordinator(t, false)
 	proj := project.ProjectInfo{Name: "p", Repo: bare}
 
-	commits, err := c.ObjectHistory(proj, string(draft.ResourceNetwork), "alpha", "vm-net", 10)
+	commits, err := c.ObjectHistory(proj, kindsOf(draft.ResourceNetwork), "alpha", "vm-net", 10)
 	if err != nil || len(commits) != 1 {
 		t.Errorf("history of a network sharing its file: %+v, %v", commits, err)
 	}

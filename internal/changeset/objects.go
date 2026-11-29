@@ -14,44 +14,53 @@ import (
 	"github.com/epheo/dotvirt/internal/project"
 )
 
-// locate finds the base-branch file declaring (resource, namespace, name) - the
-// object identity every draft entry carries - under soleDeclarer's rule, since
-// a delete or rewrite acts on the whole file. namespace is model.ClusterScopeNS for a
-// cluster-scoped object.
-func (r *Reader) locate(read *git.Repo, resource draft.Resource, namespace, name string) (string, error) {
+// locate finds the base-branch file declaring (namespace, name) as one of
+// kinds - the object identity every draft entry carries - under soleDeclarer's
+// rule, since a delete or rewrite acts on the whole file. namespace is
+// model.ClusterScopeNS for a cluster-scoped object.
+func (r *Reader) locate(read *git.Repo, kinds []model.Kind, namespace, name string) (string, error) {
 	idx, err := indexDeclared(read, r.baseBranch)
 	if err != nil {
 		return "", err
 	}
-	ref, ok := declaredRef(idx, resource, namespace, name)
+	k, ok := declaredKind(idx, kinds, namespace, name)
 	if !ok {
 		return "", fmt.Errorf("%w: %s/%s not on %s", model.ErrNotFound, namespace, name, r.baseBranch)
 	}
-	return soleDeclarer(idx, []model.ObjectRef{ref})
+	return soleDeclarer(idx, []model.ObjectRef{refOf(k, namespace, name)})
+}
+
+// kindsOf is every kind of resource ("" the VM): what a write of it may touch.
+func kindsOf(resource draft.Resource) []model.Kind {
+	row, _ := model.LookupResource(string(resource))
+	return row.Kinds
 }
 
 // declaredRef is the identity under which idx declares (resource, namespace,
 // name), whatever file and document it sits in; ok=false when the branch
 // declares no such object.
 func declaredRef(idx declaredIndex, resource draft.Resource, namespace, name string) (model.ObjectRef, bool) {
-	k, ok := declaredKind(idx, resource, namespace, name)
+	k, ok := declaredKind(idx, kindsOf(resource), namespace, name)
 	if !ok {
 		return model.ObjectRef{}, false
 	}
-	return model.ObjectRef{Kind: k.Kind, Namespace: model.ObjectNamespace(namespace), Name: name}, true
+	return refOf(k, namespace, name), true
 }
 
-// declaredKind is declaredRef's kind with its API group, which the index
-// does not key on.
-func declaredKind(idx declaredIndex, resource draft.Resource, namespace, name string) (model.Kind, bool) {
-	row, _ := model.LookupResource(string(resource))
-	ns := model.ObjectNamespace(namespace)
-	for _, k := range row.Kinds {
-		if _, ok := idx.Files[model.ObjectRef{Kind: k.Kind, Namespace: ns, Name: name}]; ok {
+// declaredKind is the first of kinds under which idx declares (namespace,
+// name), with its API group, which the index does not key on.
+func declaredKind(idx declaredIndex, kinds []model.Kind, namespace, name string) (model.Kind, bool) {
+	for _, k := range kinds {
+		if _, ok := idx.Files[refOf(k, namespace, name)]; ok {
 			return k, true
 		}
 	}
 	return model.Kind{}, false
+}
+
+// refOf is the index's key for (namespace, name) as kind k.
+func refOf(k model.Kind, namespace, name string) model.ObjectRef {
+	return model.ObjectRef{Kind: k.Kind, Namespace: model.ObjectNamespace(namespace), Name: name}
 }
 
 // AdoptObject makes git say what the cluster runs for one object: a create when
@@ -124,15 +133,17 @@ func (r *Reader) DeclaredKinds(proj project.ProjectInfo) ([]DeclaredKind, error)
 	return idx.Kinds, nil
 }
 
-// ObjectSpec reads a declared object back as the form spec its create route
-// accepts, so the same form can edit it. A manifest the form cannot represent
-// (hand-written settings) is refused, never approximated.
-func (r *Reader) ObjectSpec(proj project.ProjectInfo, resource, namespace, name string) (model.ObjectSpec, error) {
+// ObjectSpec reads a declared object of resource back as the form spec its
+// create route accepts, so the same form can edit it. A manifest the form
+// cannot represent (hand-written settings) is refused, never approximated.
+// kinds are those of resource the reader may list where the object lives:
+// one of any other kind reads as undeclared.
+func (r *Reader) ObjectSpec(proj project.ProjectInfo, resource string, kinds []model.Kind, namespace, name string) (model.ObjectSpec, error) {
 	read, err := r.read(proj)
 	if err != nil {
 		return model.ObjectSpec{}, err
 	}
-	path, err := r.locate(read, draft.Resource(resource), namespace, name)
+	path, err := r.locate(read, kinds, namespace, name)
 	if err != nil {
 		return model.ObjectSpec{}, err
 	}
@@ -165,7 +176,7 @@ func (c *Coordinator) StageUpdateManifest(id auth.Identity, proj project.Project
 	if err != nil {
 		return model.DraftView{}, err
 	}
-	path, err := c.locate(read, draft.Resource(resource), namespace, name)
+	path, err := c.locate(read, kindsOf(draft.Resource(resource)), namespace, name)
 	if err != nil {
 		return model.DraftView{}, err
 	}

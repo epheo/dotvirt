@@ -510,7 +510,7 @@ func (c *Coordinator) StageDelete(id auth.Identity, proj project.ProjectInfo, re
 	if err != nil {
 		return model.DraftView{}, err
 	}
-	path, err := c.locate(read, draft.Resource(resource), namespace, name)
+	path, err := c.locate(read, kindsOf(draft.Resource(resource)), namespace, name)
 	if err != nil {
 		return model.DraftView{}, err
 	}

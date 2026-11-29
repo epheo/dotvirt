@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -72,7 +73,15 @@ func seedCommits(t *testing.T, side map[string]string, steps ...map[string]strin
 	return "file://" + bare, hashes, sideHash
 }
 
-const nadLan = "apiVersion: k8s.cni.cncf.io/v1\nkind: NetworkAttachmentDefinition\nmetadata:\n  name: lan\n  namespace: team-a-dev\nspec:\n  config: '{\"vlan\": 10}'\n"
+func nadManifest(name string, vlan int) string {
+	return "apiVersion: k8s.cni.cncf.io/v1\nkind: NetworkAttachmentDefinition\nmetadata:\n  name: " + name +
+		"\n  namespace: team-a-dev\nspec:\n  config: '{\"vlan\": " + string(rune('0'+vlan)) + "}'\n"
+}
+
+func udnManifest(name string, octet int) string {
+	return "apiVersion: k8s.ovn.org/v1\nkind: UserDefinedNetwork\nmetadata:\n  name: " + name +
+		"\n  namespace: team-a-dev\nspec:\n  topology: Layer2\n  layer2:\n    role: Secondary\n    subnets: [10." + string(rune('0'+octet)) + ".0.0/24]\n"
+}
 
 // An object's history opens each change of that object alone: its own
 // document before and after, cut from whatever files the commit touched, to
@@ -86,7 +95,9 @@ func TestObjectChangeIsTheObjectsOwnDocument(t *testing.T) {
 			"team-a-dev/pair.yaml":      pair(2, 2),
 			"team-a-dev/allow-web.yaml": netpolManifest("team-a-dev", "allow-web", "web"),
 			"team-a-dev/cache.yaml":     vmManifest("team-a-dev", "cache", 2),
-			"team-a-dev/lan.yaml":       nadLan,
+			"team-a-dev/lan.yaml":       nadManifest("lan", 1),
+			"team-a-dev/twin-nad.yaml":  nadManifest("twin", 1),
+			"team-a-dev/twin-udn.yaml":  udnManifest("twin", 1),
 		},
 		// The commit under test: a two-document file, two namespaces, and
 		// other files beside it.
@@ -95,7 +106,9 @@ func TestObjectChangeIsTheObjectsOwnDocument(t *testing.T) {
 			"team-a-dev/allow-web.yaml": netpolManifest("team-a-dev", "allow-web", "web-v2"),
 			"team-a-dev/api.yaml":       vmManifest("team-a-dev", "api", 1),
 			"team-a-dev/cache.yaml":     "",
-			"team-a-dev/lan.yaml":       strings.Replace(nadLan, "10", "20", 1),
+			"team-a-dev/lan.yaml":       nadManifest("lan", 2),
+			"team-a-dev/twin-nad.yaml":  nadManifest("twin", 2),
+			"team-a-dev/twin-udn.yaml":  udnManifest("twin", 2),
 		},
 		map[string]string{
 			"team-a-dev/pair.yaml":  pair(4, 6),
@@ -113,15 +126,19 @@ func TestObjectChangeIsTheObjectsOwnDocument(t *testing.T) {
 		}})
 	}
 	// tenant reads team-a-dev alone; kindless lists its VMs but no
-	// NetworkPolicy; udnonly lists its UDNs but no NAD.
+	// NetworkPolicy; udnonly and nadonly list its VMs and one network kind.
 	fc.readsVMs = tenantReadsTeamA
 	fc.ssar = func(token string, a *authzv1.ResourceAttributes) bool {
-		dev := a.Namespace == "team-a-dev"
+		lists := func(resources ...string) bool {
+			return a.Namespace == "team-a-dev" && (a.Verb == verbGet && a.Resource == "namespaces" || a.Verb == verbList && slices.Contains(resources, a.Resource))
+		}
 		switch token {
 		case "kindless":
-			return dev && (a.Verb == verbGet && a.Resource == "namespaces" || a.Verb == verbList && a.Resource == "virtualmachines")
+			return lists("virtualmachines")
 		case "udnonly":
-			return dev && (a.Verb == verbGet && a.Resource == "namespaces" || a.Verb == verbList && (a.Resource == "virtualmachines" || a.Resource == model.KindUDN.Plural))
+			return lists("virtualmachines", model.KindUDN.Plural)
+		case "nadonly":
+			return lists("virtualmachines", model.KindNAD.Plural)
 		}
 		return token == adminToken
 	}
@@ -204,13 +221,28 @@ func TestObjectChangeIsTheObjectsOwnDocument(t *testing.T) {
 			t.Errorf("%s as %s: change %d %q, history %d %q", r.history, r.token, d.Code, d.Body.String(), h.Code, h.Body.String())
 		}
 	}
-	// A network's history opens on any of its kinds; its change on the
-	// document's own.
-	wantStatus(t, do(s, "udnonly", http.MethodGet, "/api/objects/network/team-a-dev/lan/history", ""), http.StatusOK)
-	rec := do(s, "udnonly", http.MethodGet, path, "")
-	wantStatus(t, rec, http.StatusForbidden)
-	if strings.Contains(rec.Body.String(), "vlan") {
-		t.Errorf("a refusal carries the document: %s", rec.Body.String())
+	// A network opens on a list of any of its kinds, and its reads look it up
+	// among the kinds the caller lists: one of another kind answers as an
+	// undeclared one does, byte for byte, on every read.
+	network := func(name string) string { return "/api/objects/network/team-a-dev/" + name }
+	for _, sub := range []string{"", "/history", "/history/" + c[1]} {
+		nad := do(s, "udnonly", http.MethodGet, network("lan")+sub, "")
+		none := do(s, "udnonly", http.MethodGet, network("ghost")+sub, "")
+		if nad.Code != none.Code || nad.Body.String() != strings.ReplaceAll(none.Body.String(), "ghost", "lan") {
+			t.Errorf("%q: a NAD the caller may not list = %d %q, an undeclared name = %d %q", sub, nad.Code, nad.Body.String(), none.Code, none.Body.String())
+		}
+	}
+	// Where a UDN and a NAD share a name, each reader reads the one they list.
+	for token, want := range map[string]string{"udnonly": "UserDefinedNetwork", "nadonly": "NetworkAttachmentDefinition"} {
+		path = network("twin") + "/history/" + c[1]
+		if twin := item(path, change(token, path), "edit"); !strings.Contains(twin.YAML, "kind: "+want) {
+			t.Errorf("%s as %s = %+v, want the %s", path, token, twin, want)
+		}
+		rec := do(s, token, http.MethodGet, network("twin"), "")
+		wantStatus(t, rec, http.StatusOK)
+		if spec := decodeBody[model.ObjectSpec](t, rec); !strings.Contains(spec.Manifest, "kind: "+want) {
+			t.Errorf("twin's spec as %s = %q, want the %s", token, spec.Manifest, want)
+		}
 	}
 
 	// Only states main held, by their full hash.

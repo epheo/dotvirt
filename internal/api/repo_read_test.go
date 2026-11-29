@@ -41,10 +41,10 @@ func (gitReads) History(project.ProjectInfo, int) ([]model.Commit, error) { retu
 func (gitReads) NamespaceHistory(project.ProjectInfo, string, int) ([]model.Commit, error) {
 	return nil, nil
 }
-func (gitReads) ObjectHistory(project.ProjectInfo, string, string, string, int) ([]model.Commit, error) {
+func (gitReads) ObjectHistory(project.ProjectInfo, []model.Kind, string, string, int) ([]model.Commit, error) {
 	return nil, nil
 }
-func (gitReads) ObjectSpec(project.ProjectInfo, string, string, string) (model.ObjectSpec, error) {
+func (gitReads) ObjectSpec(project.ProjectInfo, string, []model.Kind, string, string) (model.ObjectSpec, error) {
 	return model.ObjectSpec{}, nil
 }
 func (gitReads) Commit(project.ProjectInfo, string) (model.CommitDetail, error) {

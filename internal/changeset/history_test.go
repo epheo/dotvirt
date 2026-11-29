@@ -633,18 +633,18 @@ func TestVMHistoryNamesMergedPR(t *testing.T) {
 	c := newTestCoordinator(t, false)
 	proj := project.ProjectInfo{Name: "p", Repo: bare}
 
-	web, err := c.ObjectHistory(proj, "", "alpha", "web", 10)
+	web, err := c.ObjectHistory(proj, kindsOf(draft.ResourceVM), "alpha", "web", 10)
 	if err != nil {
 		t.Fatalf("VMHistory: %v", err)
 	}
 	if len(web) != 2 || web[0].Hash != hash || web[0].Title != "Resize web" || web[0].PRNumber != 12 {
 		t.Fatalf("web history = %+v", web)
 	}
-	db, err := c.ObjectHistory(proj, "", "alpha", "db", 10)
+	db, err := c.ObjectHistory(proj, kindsOf(draft.ResourceVM), "alpha", "db", 10)
 	if err != nil || len(db) != 1 || db[0].Hash != hash {
 		t.Errorf("db history = %v %+v, want the one merge that added it", err, db)
 	}
-	none, err := c.ObjectHistory(proj, "", "alpha", "ghost", 10)
+	none, err := c.ObjectHistory(proj, kindsOf(draft.ResourceVM), "alpha", "ghost", 10)
 	if err != nil || len(none) != 0 {
 		t.Errorf("untracked VM: %v %+v", err, none)
 	}
@@ -753,9 +753,9 @@ func TestObjectChangeMatchesTheWholeIdentity(t *testing.T) {
 
 	at := func(hash string) model.ObjectChange {
 		t.Helper()
-		kind, got, err := c.ObjectChange(proj, string(draft.ResourceNetworkPolicy), "alpha", "allow-web", hash)
-		if err != nil || kind != model.KindNetpol {
-			t.Fatalf("ObjectChange = %v %v", kind, err)
+		got, err := c.ObjectChange(proj, kindsOf(draft.ResourceNetworkPolicy), "alpha", "allow-web", hash)
+		if err != nil {
+			t.Fatalf("ObjectChange: %v", err)
 		}
 		raw, _ := json.Marshal(got)
 		for _, leak := range []string{"calico", "neighbour"} {

@@ -38,21 +38,22 @@ func (r *Reader) NamespaceHistory(proj project.ProjectInfo, namespace string, li
 }
 
 // ObjectHistory is History narrowed to the commits that changed one object's
-// file (a VM when resource is empty): what changed on it and when, from its
-// page. An object not in git has no history, not an error - the page already
-// says it is untracked. Reading touches nothing, so the file may declare
-// other objects too, unlike the whole-file rewrites locate serves.
-func (r *Reader) ObjectHistory(proj project.ProjectInfo, resource, namespace, name string, limit int) ([]model.Commit, error) {
+// file: what changed on it and when, from its page. kinds are those of its
+// resource the reader may list where it lives: one of any other kind reads as
+// undeclared. An object not in git has no history, not an error - the page
+// already says it is untracked. Reading touches nothing, so the file may
+// declare other objects too, unlike the whole-file rewrites locate serves.
+func (r *Reader) ObjectHistory(proj project.ProjectInfo, kinds []model.Kind, namespace, name string, limit int) ([]model.Commit, error) {
 	return r.history(proj, func(read *git.Repo) ([]model.Commit, error) {
 		idx, err := indexDeclared(read, r.baseBranch)
 		if err != nil {
 			return nil, err
 		}
-		ref, ok := declaredRef(idx, draft.Resource(resource), namespace, name)
+		k, ok := declaredKind(idx, kinds, namespace, name)
 		if !ok {
 			return []model.Commit{}, nil
 		}
-		return read.FileHistory(r.baseBranch, idx.Files[ref], limit)
+		return read.FileHistory(r.baseBranch, idx.Files[refOf(k, namespace, name)], limit)
 	})
 }
 
@@ -272,31 +273,30 @@ func changeItem(prev, doc *document) (item model.DraftItem, changed bool) {
 // the base branch held, against the commit's first parent: its document on
 // each side, cut from whichever files the commit touched and matched by API
 // group, kind, namespace and name, never by place. The object is the one base
-// declares now (a VM when resource is empty), as for ObjectHistory, whose
-// commits may have added, removed or edited it, moved it between files, or
-// changed only other objects. kind is the one matched, for the caller to
-// gate on.
-func (r *Reader) ObjectChange(proj project.ProjectInfo, resource, namespace, name, hash string) (model.Kind, model.ObjectChange, error) {
+// declares now as one of kinds, as for ObjectHistory, whose commits may have
+// added, removed or edited it, moved it between files, or changed only other
+// objects.
+func (r *Reader) ObjectChange(proj project.ProjectInfo, kinds []model.Kind, namespace, name, hash string) (model.ObjectChange, error) {
 	read, err := r.read(proj)
 	if err != nil {
-		return model.Kind{}, model.ObjectChange{}, err
+		return model.ObjectChange{}, err
 	}
 	idx, err := indexDeclared(read, r.baseBranch)
 	if err != nil {
-		return model.Kind{}, model.ObjectChange{}, err
+		return model.ObjectChange{}, err
 	}
-	kind, ok := declaredKind(idx, draft.Resource(resource), namespace, name)
+	kind, ok := declaredKind(idx, kinds, namespace, name)
 	if !ok {
-		return model.Kind{}, model.ObjectChange{}, fmt.Errorf("%w: %s/%s not on %s", model.ErrNotFound, namespace, name, r.baseBranch)
+		return model.ObjectChange{}, fmt.Errorf("%w: %s/%s not on %s", model.ErrNotFound, namespace, name, r.baseBranch)
 	}
 	if err := r.onBase(read, hash); err != nil {
-		return model.Kind{}, model.ObjectChange{}, err
+		return model.ObjectChange{}, err
 	}
 	d, err := read.CommitDiff(hash)
 	if err != nil {
-		return model.Kind{}, model.ObjectChange{}, gitFailed(hash, err)
+		return model.ObjectChange{}, gitFailed(hash, err)
 	}
-	id := GroupRef{ObjectRef: model.ObjectRef{Kind: kind.Kind, Namespace: model.ObjectNamespace(namespace), Name: name}, Group: kind.Group}
+	id := GroupRef{ObjectRef: refOf(kind, namespace, name), Group: kind.Group}
 	var before, after []placedDoc
 	for _, f := range d.Files {
 		if doc, ok := ownDocument(f.Path, f.Before, id); ok {
@@ -306,7 +306,7 @@ func (r *Reader) ObjectChange(proj project.ProjectInfo, resource, namespace, nam
 			after = append(after, placedDoc{f.Path, doc})
 		}
 	}
-	return kind, objectChange(before, after), nil
+	return objectChange(before, after), nil
 }
 
 // placedDoc is one document and the file holding it.

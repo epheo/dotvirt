@@ -77,13 +77,34 @@ func (s *Server) objectScope(w http.ResponseWriter, r *http.Request, verbs ...st
 	return sc, resource, ns, name, s.gateAny(w, r, sc, objectActions(verbs, resource, ns))
 }
 
+// readKinds is the kinds of resource the caller may list where an object at
+// ns lives, once objectScope opened its read: a read looks the object up
+// among these alone. A network opens on a list of any of its namespaced kinds,
+// so one of a kind the caller may not list must answer as an undeclared one
+// does, never as a refusal that names its kind. A cluster-scoped object's one
+// kind was gated whole.
+func (s *Server) readKinds(r *http.Request, sc scope, resource, ns string) []model.Kind {
+	res, _ := model.LookupResource(resource)
+	if ns == model.ClusterScopeNS {
+		k, _ := res.ClusterKind()
+		return []model.Kind{k}
+	}
+	var kinds []model.Kind
+	for _, k := range res.Kinds {
+		if !k.ClusterScoped && s.capable(r.Context(), sc.id, sc.cluster, kindAction(verbList, k, ns)) {
+			kinds = append(kinds, k)
+		}
+	}
+	return kinds
+}
+
 // handleObjectSpec reads a declared object back as the spec its form edits.
 func (s *Server) handleObjectSpec(w http.ResponseWriter, r *http.Request) {
 	sc, resource, ns, name, ok := s.objectScope(w, r)
 	if !ok {
 		return
 	}
-	spec, err := s.reader.ObjectSpec(sc.proj, resource, ns, name)
+	spec, err := s.reader.ObjectSpec(sc.proj, resource, s.readKinds(r, sc, resource, ns), ns, name)
 	respond(w, spec, err)
 }
 
@@ -157,14 +178,12 @@ func (s *Server) handleObjectHistory(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	commits, err := s.reader.ObjectHistory(sc.proj, resource, ns, name, 10)
+	commits, err := s.reader.ObjectHistory(sc.proj, s.readKinds(r, sc, resource, ns), ns, name, 10)
 	s.respondHistory(w, r, sc, commits, err)
 }
 
 // handleObjectChange is one declared object's own change in one commit of its
-// history, to whoever reads that history. A resource of several kinds in a
-// namespace (a network) opens on a list of any of them, so the kind the
-// document turns out to be is asked too.
+// history, to whoever reads that history.
 func (s *Server) handleObjectChange(w http.ResponseWriter, r *http.Request) {
 	sc, resource, ns, name, ok := s.objectScope(w, r)
 	if !ok {
@@ -174,10 +193,7 @@ func (s *Server) handleObjectChange(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	kind, change, err := s.reader.ObjectChange(sc.proj, resource, ns, name, hash)
-	if err == nil && ns != model.ClusterScopeNS && !s.gate(w, r, sc, kindAction(verbList, kind, ns)) {
-		return
-	}
+	change, err := s.reader.ObjectChange(sc.proj, s.readKinds(r, sc, resource, ns), ns, name, hash)
 	respond(w, change, err)
 }
 

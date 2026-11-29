@@ -425,7 +425,7 @@ func (s *Server) handleVMHistory(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	commits, err := s.reader.ObjectHistory(sc.proj, "", ns, name, 10)
+	commits, err := s.reader.ObjectHistory(sc.proj, []model.Kind{model.KindVM}, ns, name, 10)
 	s.respondHistory(w, r, sc, commits, err)
 }
 
@@ -441,7 +441,7 @@ func (s *Server) handleVMChange(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	_, change, err := s.reader.ObjectChange(sc.proj, "", ns, name, hash)
+	change, err := s.reader.ObjectChange(sc.proj, []model.Kind{model.KindVM}, ns, name, hash)
 	respond(w, change, err)
 }
 
