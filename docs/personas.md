@@ -93,30 +93,34 @@ It stages one RoleBinding in the platform repo, beside the namespace's admin gra
 | --- | --- | --- |
 | `<ns>-desktops` | `dotvirt-tenant-desktops` | the admin grant's subjects, the project's sync account among them |
 
-`dotvirt-tenant-desktops` holds the rules of DeskuBe's pool editor and claim user roles: pool writes, `use` on pools, and the claim verbs.
-DeskuBe's admission asks these of whoever sets a pool's subjects, the sync account included.
+`dotvirt-tenant-desktops` holds the rules of DeskuBe's pool editor, desktop editor and claim user roles, and create on pairing requests: pool and desktop writes, `use` on pools, and the claim verbs.
+DeskuBe's admission asks these of whoever sets a pool's subjects or a desktop's owner, the sync account included.
+The admin grant beside it carries the rest DeskuBe asks of a desktop's owner: create on rolebindings, and get on the desktop's admin Secret.
 Delete on pools lets a project admin start, stop and release anyone's desktop of them with `oc`.
 The console does so once it reads desktops, which comes with DeskuBe's VdiPairing.
+The desktop writes let a project admin restart or delete any desktop there with `oc`, a pool's included; only DeskuBe changes a pool's desktop's spec.
+Create on pairing requests pairs a client in its holder's own name only, so only with a desktop they own.
 dotvirt ships the role, so no binding depends on the name prefix a DeskuBe install chooses.
-It grants no `*`, no `seat`, no `assign`, and nothing on desktops.
+It grants no `*`, no `seat`, no `assign`, and no read of pairing requests, each carrying its pending PIN.
 
-A project repo declares desktop pools only once Argo CD applies them as the project's own account for sure:
-- the cluster serves DeskuBe;
+A project repo declares desktop pools, and desktops made one by one, only once Argo CD applies them as the project's own account for sure:
+- the cluster serves DeskuBe with its VdiPairing, so no desktop carries a pending pairing PIN;
 - sync impersonation is in effect, as an earlier operator pass saw;
 - the installed operator guard holds `dotvirt-argo-desktops`, which refuses every Argo CD controller's own writes of pools, desktops and claims.
 
 The guard closes what impersonation alone leaves open: an AppProject or `argocd-cm` edited by hand, or a controller older than its CRDs, falls back to the controller's account, which on community Argo CD holds `seat`.
 A cluster admin installs it from the console's Install action, or from the release's `install/guard.yaml`.
-Until all three hold, dotvirt refuses to stage a pool, and Argo CD refuses one a repo declares.
-No repo declares desktops, claims or pairings: a desktop carries its pending pairing PIN.
+Until all three hold, dotvirt refuses to stage either, and Argo CD refuses one a repo declares.
+No repo declares a pool's own desktops, claims or pairings: DeskuBe makes a pool's desktops, a claim is a person's live hold, and a pairing request carries its pending PIN.
+A desktop's owner is set once: handing one over is a new desktop under another name in git, with a fresh home.
 
-What the guard cannot see: an AppProject that maps a dotvirt project to an account holding `seat`, DeskuBe's manager or a cluster-admin ServiceAccount, applies that project's pools with `seat`.
+What the guard cannot see: an AppProject that maps a dotvirt project to an account holding `seat`, DeskuBe's manager or a cluster-admin ServiceAccount, applies that project's pools and desktops with `seat`.
 Admission sees only the impersonated account.
 Only cluster admins, and Argo CD users who may update AppProjects, can write that mapping, and with impersonation on they may already act as any account: Argo CD's own trust boundary.
 The operator renders each dotvirt AppProject's mapping back on its next pass.
 
-DeskuBe aggregates its pool and claim viewer roles into `view`, so every project persona reads pools and claims.
-No persona reads desktops through dotvirt's grants.
+DeskuBe aggregates its pool, claim and desktop viewer roles into `view`, so every project persona reads pools, claims and desktops, and keeps the repo read where it declares them.
+No persona reads pairing requests.
 
 ## What the platform sync account may bind
 

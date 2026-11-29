@@ -391,42 +391,57 @@ func TestDesktopsOnFollowsBindingReads(t *testing.T) {
 	}
 }
 
-// Adopting a pool into a namespace without desktops on warns that its
-// project's account may not apply it: whether they are on only to a caller
-// who may list rolebindings there, the same words to every other.
-func TestAdoptingAPoolWarnsWhereDesktopsAreOff(t *testing.T) {
-	pool := model.DraftView{Items: []model.DraftItem{{Resource: string(draft.ResourceDesktopPool), Namespace: "team-a-dev", Name: "design"}}}
+// Adopting a pool or a desktop into a namespace without desktops on warns
+// that its project's account may not apply it: whether they are on only to a
+// caller who may list rolebindings there, the same words to every other.
+func TestAdoptingDesktopsWarnsWhereDesktopsAreOff(t *testing.T) {
+	item := func(r draft.Resource, name string) model.DraftItem {
+		return model.DraftItem{Resource: string(r), Namespace: "team-a-dev", Name: name}
+	}
 	path, binding, err := netgen.DesktopsManifest(netgen.RoleBindingSpec{Namespace: "team-a-dev", Kept: []netgen.Subject{{Kind: "User", Name: "alice"}}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	const neutral = "team-a-dev: a desktop pool applies only where a platform admin has turned desktops on."
-	for _, on := range []bool{false, true} {
-		files := map[string]string{}
-		if on {
-			files[path] = string(binding)
-		}
-		g := newCoordinatorRig(t, files)
-		warning := func(grants []grant, v model.DraftView) string {
-			t.Helper()
-			id, c, err := g.s.userCluster(asUser(httptest.NewRequest(http.MethodGet, "/", nil), g.token(grants)))
-			if err != nil {
-				t.Fatal(err)
+	for _, tc := range []struct {
+		staged  []model.DraftItem
+		neutral string
+	}{
+		{[]model.DraftItem{item(draft.ResourceDesktopPool, "design")},
+			"team-a-dev: desktop pools apply only where a platform admin has turned desktops on."},
+		{[]model.DraftItem{item(draft.ResourceDesktop, "alice-desk")},
+			"team-a-dev: desktops apply only where a platform admin has turned desktops on."},
+		{[]model.DraftItem{item(draft.ResourceDesktop, "alice-desk"), item(draft.ResourceDesktopPool, "design")},
+			"team-a-dev: desktop pools and desktops apply only where a platform admin has turned desktops on."},
+	} {
+		v := model.DraftView{Items: tc.staged}
+		for _, on := range []bool{false, true} {
+			files := map[string]string{}
+			if on {
+				files[path] = string(binding)
 			}
-			return g.s.desktopsWarning(t.Context(), scope{id: id, cluster: c, proj: project.ProjectInfo{Name: "team-a"}}, "team-a-dev", v)
-		}
-		lister := []grant{kind(verbList, model.KindRB, "team-a-dev")}
-		if got := warning(lister, pool); on && got != "" || !on && !strings.Contains(got, "desktops are not on there") {
-			t.Errorf("on=%v, told: %q", on, got)
-		}
-		if got := warning(nil, pool); got != neutral {
-			t.Errorf("on=%v, not told: %q, want the same words either way", on, got)
-		}
-		if got := warning(lister, model.DraftView{}); got != "" {
-			t.Errorf("on=%v, no pool staged: %q", on, got)
+			g := newCoordinatorRig(t, files)
+			warning := func(grants []grant, v model.DraftView) string {
+				t.Helper()
+				id, c, err := g.s.userCluster(asUser(httptest.NewRequest(http.MethodGet, "/", nil), g.token(grants)))
+				if err != nil {
+					t.Fatal(err)
+				}
+				return g.s.desktopsWarning(t.Context(), scope{id: id, cluster: c, proj: project.ProjectInfo{Name: "team-a"}}, "team-a-dev", v)
+			}
+			lister := []grant{kind(verbList, model.KindRB, "team-a-dev")}
+			if got := warning(lister, v); on && got != "" || !on && !strings.Contains(got, "desktops are not on there") {
+				t.Errorf("on=%v, %d staged, told: %q", on, len(tc.staged), got)
+			}
+			if got := warning(nil, v); got != tc.neutral {
+				t.Errorf("on=%v, not told: %q, want %q either way", on, got, tc.neutral)
+			}
+			if got := warning(lister, model.DraftView{}); got != "" {
+				t.Errorf("on=%v, nothing of DeskuBe's staged: %q", on, got)
+			}
 		}
 	}
 }
+
 // A project the cluster holds no publish namespace for is told so, naming it,
 // and only to a caller who could otherwise stage its publishing or the
 // namespace; the route refuses it and stages nothing.

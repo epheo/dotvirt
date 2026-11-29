@@ -283,7 +283,7 @@ func RoutesManifest(s RoleBindingSpec) (path string, content []byte, err error) 
 	return grantManifest(s, tenancy.RoutesBinding(s.Namespace), tenancy.TenantRoutesRole)
 }
 
-// DesktopsManifest renders a namespace's desktop pool writes
+// DesktopsManifest renders a namespace's desktop pool and desktop writes
 // (tenancy.TenantDesktopsRole) to the same subjects as its
 // RoleBindingManifest, its sync account among them. s.Role does not apply.
 func DesktopsManifest(s RoleBindingSpec) (path string, content []byte, err error) {

@@ -191,19 +191,19 @@ func NamedTenantKinds(dv *dotvirtv1alpha1.Dotvirt) (allowed, refused []tenancy.G
 // project back to the listed kinds. Asking for impersonation off flips back
 // in the pass that removes the setting, before it does. impersonated is the
 // caller's stricter answer for the impersonated kinds, which a fallback to
-// the controller must never apply.
+// the controller must never apply: a provider naming one does not admit it
+// sooner.
 func TenantAllowed(dv *dotvirtv1alpha1.Dotvirt, impersonating, impersonated bool) []tenancy.GroupKind {
 	if !dv.Spec.ArgoCD.SyncImpersonation.On() || !impersonating {
 		return nil
 	}
 	allowed, _ := NamedTenantKinds(dv)
+	allowed = slices.DeleteFunc(allowed, func(g tenancy.GroupKind) bool { return tenancy.Impersonated(g.Group, g.Kind) })
 	if !impersonated {
 		return allowed
 	}
 	for _, k := range tenancy.ImpersonatedKinds {
-		if g := (tenancy.GroupKind{Group: k.Group, Kind: k.Kind}); !slices.Contains(allowed, g) {
-			allowed = append(allowed, g)
-		}
+		allowed = append(allowed, tenancy.GroupKind{Group: k.Group, Kind: k.Kind})
 	}
 	return allowed
 }

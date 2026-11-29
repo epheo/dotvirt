@@ -147,16 +147,18 @@ func personaGrants(desktops bool) map[string]map[string][]string {
 }
 
 // deskubeAggregated are the rules DeskuBe aggregates into view, and so into
-// edit and admin: its pool and claim viewer roles, never its desktop viewer.
+// edit and admin: its pool, claim and desktop viewer roles, never its pairing
+// viewer, as a pending pairing carries its PIN.
 var deskubeAggregated = []rbacv1.PolicyRule{
-	{Verbs: []string{"get", "list", "watch"}, APIGroups: []string{"vdi.desku.be"}, Resources: []string{"vdipools", "vdiclaims"}},
-	{Verbs: []string{"get"}, APIGroups: []string{"vdi.desku.be"}, Resources: []string{"vdipools/status", "vdiclaims/status"}},
+	{Verbs: []string{"get", "list", "watch"}, APIGroups: []string{"vdi.desku.be"}, Resources: []string{"vdipools", "vdiclaims", "vdiinstances"}},
+	{Verbs: []string{"get"}, APIGroups: []string{"vdi.desku.be"}, Resources: []string{"vdipools/status", "vdiclaims/status", "vdiinstances/status"}},
 }
 
 // personaServer is the fake apiserver weighing each persona's rules, serving
 // the kinds platform serves, behind a tenant repo declaring every tenant kind
 // in team-a-dev and VMs alone in team-a-prod. desktops: the cluster serves
-// DeskuBe too, and team-a-dev has desktops on and declares a pool.
+// DeskuBe too, and team-a-dev has desktops on and declares a pool and a
+// desktop.
 func personaServer(t *testing.T, platform string, desktops bool) *Server {
 	t.Helper()
 	roles := personaRoles(t, platform)
@@ -197,7 +199,7 @@ func personaServer(t *testing.T, platform string, desktops bool) *Server {
 	}
 	kinds := tenancy.TenantKinds
 	if desktops {
-		served = append(served, model.KindVdiPool)
+		served = append(served, model.KindVdiPool, model.KindVdiInstance)
 		kinds = slices.Concat(kinds, tenancy.ImpersonatedKinds)
 	}
 	fc.serveKinds(served...)
@@ -220,6 +222,7 @@ type fingerprint struct {
 	RepoRead       bool   // team-a's whole repo
 	ProdRepoRead   bool   // team-a-prod's history, which declares VMs alone
 	PoolCreate     bool   // a desktop pool in team-a-dev, as its RBAC answers
+	DesktopCreate  bool   // a desktop in team-a-dev, likewise
 	VMCreate       bool
 	Console        bool
 	EgressFWCreate bool
@@ -256,6 +259,7 @@ func personaFingerprint(t *testing.T, s *Server, token string) fingerprint {
 		fp.ProdRepoRead = decodeBody[model.Capabilities](t, rec).Namespace.RepoRead
 	}
 	fp.PoolCreate = s.capable(t.Context(), id, c, kindAction(verbCreate, model.KindVdiPool, "team-a-dev"))
+	fp.DesktopCreate = s.capable(t.Context(), id, c, kindAction(verbCreate, model.KindVdiInstance, "team-a-dev"))
 	if c := decodeBody[model.Capabilities](t, do(s, token, http.MethodGet, "/api/capabilities", "")).Cluster; c != nil {
 		fp.Hosts, fp.PlatformRead, fp.Platform = c.Hosts, c.PlatformRead, c.Platform
 	}
@@ -271,8 +275,8 @@ func TestPersonas(t *testing.T) {
 	author.VMCreate, author.Console, author.NetworkCreate = true, true, true
 	admin := author
 	admin.EgressFWCreate = true
-	all := fingerprint{Projects: "orphans,team-a", RepoRead: true, ProdRepoRead: true, PoolCreate: true, VMCreate: true, Console: true,
-		EgressFWCreate: true, NetworkCreate: true, StorageClasses: true, Hosts: true, PlatformRead: true, Platform: true}
+	all := fingerprint{Projects: "orphans,team-a", RepoRead: true, ProdRepoRead: true, PoolCreate: true, DesktopCreate: true, VMCreate: true,
+		Console: true, EgressFWCreate: true, NetworkCreate: true, StorageClasses: true, Hosts: true, PlatformRead: true, Platform: true}
 	// Stages platform changes; reading the platform repo would need list on
 	// every kind it declares, which no shipped role grants.
 	network := fingerprint{StorageClasses: true, Platform: true}
@@ -299,15 +303,16 @@ func TestPersonas(t *testing.T) {
 		}
 	}
 
-	// With desktops on in team-a-dev, and a pool declared there, every persona
-	// keeps its reads, team-a-prod's included: DeskuBe aggregates its pool
-	// reads into view, and a kind is asked only where it is declared. The
-	// project admin writes pools there.
+	// With desktops on in team-a-dev, and a pool and a desktop declared there,
+	// every persona keeps its reads, team-a-prod's included: DeskuBe
+	// aggregates its pool and desktop reads into view, and a kind is asked
+	// only where it is declared. The project admin writes pools and desktops
+	// there.
 	for platform, personas := range want {
 		s := personaServer(t, platform, true)
 		for token, w := range personas {
 			if token == pProjectAdminToken {
-				w.PoolCreate = true
+				w.PoolCreate, w.DesktopCreate = true, true
 			}
 			if got := personaFingerprint(t, s, token); got != w {
 				t.Errorf("%s with desktops %s:\n got %+v\nwant %+v", platform, token, got, w)

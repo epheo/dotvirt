@@ -382,7 +382,7 @@ type reconcileCtx struct {
 	tenantKindsRead bool
 	// impersonation is impersonating's answer for this pass, nil until asked.
 	impersonation *bool
-	// desktopsServed: discovery served DeskuBe's pools this pass.
+	// desktopsServed: discovery served DeskuBe's pools and pairings this pass.
 	desktopsServed bool
 	// argoGuarded: the guard's Argo policy and its binding are installed as
 	// rendered, so no Argo controller writes DeskuBe's kinds as itself.
@@ -666,9 +666,9 @@ func (r *DotvirtReconciler) SetupWithManager(mgr ctrl.Manager) error {
 		// once, not on the drift timer.
 		Watches(&rbacv1.RoleBinding{}, handler.EnqueueRequestsFromMapFunc(r.installs)).
 		Watches(&rbacv1.Role{}, handler.EnqueueRequestsFromMapFunc(r.installs)).
-		// Desktop pools wait on the guard's Argo policy: one deleted or edited
-		// by hand takes them out of the tenant AppProjects at once, not on the
-		// drift timer.
+		// Desktop pools and desktops wait on the guard's Argo policy: one
+		// deleted or edited by hand takes them out of the tenant AppProjects
+		// at once, not on the drift timer.
 		Watches(&admissionregistrationv1.ValidatingAdmissionPolicy{}, handler.EnqueueRequestsFromMapFunc(r.installs)).
 		Watches(&admissionregistrationv1.ValidatingAdmissionPolicyBinding{}, handler.EnqueueRequestsFromMapFunc(r.installs)).
 		WatchesRawSource(source.Channel(r.wake, &handler.EnqueueRequestForObject{}))
