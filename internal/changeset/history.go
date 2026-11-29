@@ -4,9 +4,12 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"maps"
 	"regexp"
 	"slices"
 	"strings"
+
+	"k8s.io/apimachinery/pkg/runtime/schema"
 
 	"github.com/epheo/dotvirt/internal/auth"
 	"github.com/epheo/dotvirt/internal/draft"
@@ -30,10 +33,28 @@ func (r *Reader) History(proj project.ProjectInfo, limit int) ([]model.Commit, e
 }
 
 // NamespaceHistory is History narrowed to the commits that touched one
-// namespace's directory - the Changes section scoped to a namespace.
-func (r *Reader) NamespaceHistory(proj project.ProjectInfo, namespace string, limit int) ([]model.Commit, error) {
+// namespace's directory - the Changes section scoped to a namespace. Its
+// files may declare objects of other namespaces, so a reader of the
+// namespace alone (not whole) gets only the commits changing the own document
+// of one of its objects, of a kind base declares there: the kinds whose list
+// reading the namespace asked.
+func (r *Reader) NamespaceHistory(proj project.ProjectInfo, namespace string, limit int, whole bool) ([]model.Commit, error) {
 	return r.history(proj, func(read *git.Repo) ([]model.Commit, error) {
-		return read.DirHistory(r.baseBranch, namespace, limit)
+		commits, err := read.DirHistory(r.baseBranch, namespace, limit)
+		if err != nil || whole {
+			return commits, err
+		}
+		idx, err := indexDeclared(read, r.baseBranch)
+		if err != nil {
+			return nil, err
+		}
+		listed := map[schema.GroupKind]bool{}
+		for _, k := range idx.Kinds {
+			listed[k.GroupKind] = k.Unplaced || slices.Contains(k.Namespaces, namespace)
+		}
+		return changing(read, commits, func(o GroupRef) bool {
+			return o.Namespace == namespace && listed[schema.GroupKind{Group: o.Group, Kind: o.Kind}]
+		})
 	})
 }
 
@@ -42,8 +63,10 @@ func (r *Reader) NamespaceHistory(proj project.ProjectInfo, namespace string, li
 // resource the reader may list where it lives: one of any other kind reads as
 // undeclared. An object not in git has no history, not an error - the page
 // already says it is untracked. Reading touches nothing, so the file may
-// declare other objects too, unlike the whole-file rewrites locate serves.
-func (r *Reader) ObjectHistory(proj project.ProjectInfo, kinds []model.Kind, namespace, name string, limit int) ([]model.Commit, error) {
+// declare other objects too, unlike the whole-file rewrites locate serves: a
+// reader of the object alone (not whole) gets only the commits ObjectChange
+// answers a change or a move for.
+func (r *Reader) ObjectHistory(proj project.ProjectInfo, kinds []model.Kind, namespace, name string, limit int, whole bool) ([]model.Commit, error) {
 	return r.history(proj, func(read *git.Repo) ([]model.Commit, error) {
 		idx, err := indexDeclared(read, r.baseBranch)
 		if err != nil {
@@ -53,8 +76,35 @@ func (r *Reader) ObjectHistory(proj project.ProjectInfo, kinds []model.Kind, nam
 		if !ok {
 			return []model.Commit{}, nil
 		}
-		return read.FileHistory(r.baseBranch, idx.Files[refOf(k, namespace, name)], limit)
+		id := GroupRef{ObjectRef: refOf(k, namespace, name), Group: k.Group}
+		commits, err := read.FileHistory(r.baseBranch, idx.Files[id.ObjectRef], limit)
+		if err != nil || whole {
+			return commits, err
+		}
+		return changing(read, commits, func(o GroupRef) bool { return o == id })
 	})
+}
+
+// changing keeps those of commits that change, or move, the own document of
+// an object objs accepts, as ObjectChange reads each: one diff per commit, so
+// the history's limit bounds the work.
+func changing(read *git.Repo, commits []model.Commit, objs func(GroupRef) bool) ([]model.Commit, error) {
+	out := []model.Commit{}
+	for _, c := range commits {
+		d, err := read.CommitDiff(c.Hash)
+		if err != nil {
+			return nil, gitFailed(c.Hash, err)
+		}
+		before, after := ownSides(d.Files, objs)
+		ids := slices.Concat(slices.Collect(maps.Keys(before)), slices.Collect(maps.Keys(after)))
+		if slices.ContainsFunc(ids, func(id GroupRef) bool {
+			ch := objectChange(before[id], after[id])
+			return ch.Item != nil || ch.From != ""
+		}) {
+			out = append(out, c)
+		}
+	}
+	return out, nil
 }
 
 // history is the one body behind the three views. A repoless project has no
@@ -297,22 +347,29 @@ func (r *Reader) ObjectChange(proj project.ProjectInfo, kinds []model.Kind, name
 		return model.ObjectChange{}, gitFailed(hash, err)
 	}
 	id := GroupRef{ObjectRef: refOf(kind, namespace, name), Group: kind.Group}
-	var before, after []placedDoc
-	for _, f := range d.Files {
-		if doc, ok := ownDocument(f.Path, f.Before, id); ok {
-			before = append(before, placedDoc{f.Path, doc})
-		}
-		if doc, ok := ownDocument(f.Path, f.After, id); ok {
-			after = append(after, placedDoc{f.Path, doc})
-		}
-	}
-	return objectChange(before, after), nil
+	before, after := ownSides(d.Files, func(o GroupRef) bool { return o == id })
+	return objectChange(before[id], after[id]), nil
 }
 
 // placedDoc is one document and the file holding it.
 type placedDoc struct {
 	path string
 	doc  document
+}
+
+// ownSides is the own document of each object objs accepts in each of files,
+// before and after the change, in file order.
+func ownSides(files []git.FileChange, objs func(GroupRef) bool) (before, after map[GroupRef][]placedDoc) {
+	before, after = map[GroupRef][]placedDoc{}, map[GroupRef][]placedDoc{}
+	for _, f := range files {
+		for id, doc := range ownDocuments(f.Path, f.Before, objs) {
+			before[id] = append(before[id], placedDoc{f.Path, doc})
+		}
+		for id, doc := range ownDocuments(f.Path, f.After, objs) {
+			after[id] = append(after[id], placedDoc{f.Path, doc})
+		}
+	}
+	return before, after
 }
 
 // objectChange pairs one object's documents across the files a commit
@@ -386,17 +443,28 @@ func documentsIn(path string, content []byte) orderedDocs {
 	return out
 }
 
-// ownDocument is the document of content declaring id and nothing else. A
-// chunk the separator left holding more than one document is never it,
-// whatever it declares: the rest may be another object's text.
+// ownDocument is the document of content declaring id and nothing else.
 func ownDocument(path string, content []byte, id GroupRef) (document, bool) {
+	doc, ok := ownDocuments(path, content, func(o GroupRef) bool { return o == id })[id]
+	return doc, ok
+}
+
+// ownDocuments is the first document of content declaring each object objs
+// accepts and nothing else. A chunk the separator left holding more than one
+// document is never one, whatever it declares: the rest may be another
+// object's text.
+func ownDocuments(path string, content []byte, objs func(GroupRef) bool) map[GroupRef]document {
+	out := map[GroupRef]document{}
 	for _, chunk := range chunks(content) {
-		objs, _, docs := declared(path, []byte(chunk))
-		if docs == 1 && len(objs) == 1 && objs[0] == id {
-			return newDocument(path, chunk, id.ObjectRef), true
+		decl, _, docs := declared(path, []byte(chunk))
+		if docs != 1 || len(decl) != 1 || !objs(decl[0]) {
+			continue
+		}
+		if _, seen := out[decl[0]]; !seen {
+			out[decl[0]] = newDocument(path, chunk, decl[0].ObjectRef)
 		}
 	}
-	return document{}, false
+	return out
 }
 
 // ownDeclaration is ownDocument for (namespace, name) as the first of kinds

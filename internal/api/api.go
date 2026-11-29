@@ -59,15 +59,17 @@ type Reader interface {
 	// Read-only git views: the coordinator owns branch names and source-file
 	// matching, so the transport never reads the repo tree itself. whole, on
 	// Manifest and ObjectSpec, is readsWholeRepo's verdict: the file to that
-	// caller, else the object's own document of it.
+	// caller, else the object's own document of it; on the narrowed
+	// histories, every commit touching the file or directory to that caller,
+	// else those changing a document of what the caller reads.
 	Manifest(proj project.ProjectInfo, namespace, name string, whole bool) (path string, content []byte, err error)
 	History(proj project.ProjectInfo, limit int) ([]model.Commit, error)
-	NamespaceHistory(proj project.ProjectInfo, namespace string, limit int) ([]model.Commit, error)
+	NamespaceHistory(proj project.ProjectInfo, namespace string, limit int, whole bool) ([]model.Commit, error)
 	// ObjectHistory lists the merged changes to one object's manifest; empty
 	// when git does not declare it as one of kinds. kinds are those of its
 	// resource the caller may list where it lives (readKinds), here as for
 	// ObjectChange and ObjectSpec: one of any other kind reads as undeclared.
-	ObjectHistory(proj project.ProjectInfo, kinds []model.Kind, namespace, name string, limit int) ([]model.Commit, error)
+	ObjectHistory(proj project.ProjectInfo, kinds []model.Kind, namespace, name string, limit int, whole bool) ([]model.Commit, error)
 	// ObjectChange is that object's own document before and after one commit
 	// of base.
 	ObjectChange(proj project.ProjectInfo, kinds []model.Kind, namespace, name, hash string) (model.ObjectChange, error)

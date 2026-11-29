@@ -88,11 +88,11 @@ func TestReadsOfOneObjectReturnItsOwnDocument(t *testing.T) {
 		return decodeBody[model.ObjectSpec](t, rec)
 	}
 	own := spec(tenantToken, "/api/objects/networkpolicy/team-a-dev/allow-web")
-	if own.Manifest != netpolManifest("team-a-dev", "allow-web", "web") || own.SourceFile != "team-a-dev/allow-web.yaml" || own.BaseBlob != git.BlobID([]byte(headed)) {
-		t.Errorf("allow-web's spec as tenant = %+v, want its own document, its path and its file's version", own)
+	if own.Manifest != netpolManifest("team-a-dev", "allow-web", "web") || own.SourceFile != "team-a-dev/allow-web.yaml" || own.BaseBlob != git.BlobID([]byte(own.Manifest)) {
+		t.Errorf("allow-web's spec as tenant = %+v, want its own document, its path and that document's version", own)
 	}
-	if whole := spec(adminToken, "/api/objects/networkpolicy/team-a-dev/allow-web"); whole.Manifest != headed || whole.BaseBlob != own.BaseBlob {
-		t.Errorf("allow-web's spec as admin = %+v, want the file", whole)
+	if whole := spec(adminToken, "/api/objects/networkpolicy/team-a-dev/allow-web"); whole.Manifest != headed || whole.BaseBlob != git.BlobID([]byte(headed)) {
+		t.Errorf("allow-web's spec as admin = %+v, want the file and its version", whole)
 	}
 
 	// A file declaring another object is no form's or editor's to rewrite,

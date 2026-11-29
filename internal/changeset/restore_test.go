@@ -67,11 +67,11 @@ func TestNamespaceHistoryFollowsDirectory(t *testing.T) {
 	c := newTestCoordinator(t, false)
 	proj := project.ProjectInfo{Name: "p", Repo: bare}
 
-	alpha, err := c.NamespaceHistory(proj, "alpha", 25)
+	alpha, err := c.NamespaceHistory(proj, "alpha", 25, true)
 	if err != nil || len(alpha) != 2 || alpha[0].Hash != mergeHash {
 		t.Fatalf("alpha history = %v %+v", err, alpha)
 	}
-	beta, err := c.NamespaceHistory(proj, "beta", 25)
+	beta, err := c.NamespaceHistory(proj, "beta", 25, true)
 	if err != nil || len(beta) != 0 {
 		t.Errorf("beta history = %v %+v, want none", err, beta)
 	}

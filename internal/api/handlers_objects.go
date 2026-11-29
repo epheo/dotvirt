@@ -198,14 +198,16 @@ func (s *Server) pooledDesktop(ctx context.Context, sc scope, ns, name string) b
 	return ok && d.Pooled
 }
 
-// handleObjectHistory lists the merged changes to one declared object's file.
+// handleObjectHistory lists the merged changes to one declared object's file,
+// to a reader of that object alone only those changing it.
 func (s *Server) handleObjectHistory(w http.ResponseWriter, r *http.Request) {
 	sc, resource, ns, name, ok := s.objectScope(w, r)
 	if !ok {
 		return
 	}
-	commits, err := s.reader.ObjectHistory(sc.proj, s.readKinds(r, sc, resource, ns), ns, name, 10)
-	s.respondHistory(w, r, sc, commits, err)
+	whole := s.readsWholeRepo(r.Context(), sc)
+	commits, err := s.reader.ObjectHistory(sc.proj, s.readKinds(r, sc, resource, ns), ns, name, 10, whole)
+	respondHistory(w, whole, commits, err)
 }
 
 // handleObjectChange is one declared object's own change in one commit of its
