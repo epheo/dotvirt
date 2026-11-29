@@ -394,6 +394,9 @@ const createRoutes = {
 	adminNetworkPolicy: '/api/adminnetworkpolicies',
 	namespace: '/api/namespaces',
 	project: '/api/projects',
+	desktopPool: '/api/desktoppools',
+	desktop: '/api/desktops',
+	desktopClass: '/api/desktopclasses',
 } as const;
 export type CreateBodies = {
 	vm: CreateVMRequest;
@@ -407,6 +410,9 @@ export type CreateBodies = {
 	adminNetworkPolicy: AdminNetworkPolicyCreate;
 	namespace: NamespaceCreate;
 	project: ProjectCreate;
+	desktopPool: gen.DesktopPoolCreate;
+	desktop: gen.DesktopCreate;
+	desktopClass: gen.DesktopClassCreate;
 };
 export type CreateKind = keyof CreateBodies;
 
@@ -551,6 +557,10 @@ export const api = {
 		post<DraftView>(createRoutes.adminNetworkPolicy, req),
 	createNamespace: (req: NamespaceCreate) => post<DraftView>(createRoutes.namespace, req),
 	createProject: (req: ProjectCreate) => post<DraftView>(createRoutes.project, req),
+	createDesktopPool: (req: gen.DesktopPoolCreate) => post<DraftView>(createRoutes.desktopPool, req),
+	createDesktop: (req: gen.DesktopCreate) => post<DraftView>(createRoutes.desktop, req),
+	createDesktopClass: (req: gen.DesktopClassCreate) =>
+		post<DraftView>(createRoutes.desktopClass, req),
 	// The files a create would stage, rendered by its own route and staged
 	// nowhere: the create sheet's Show YAML.
 	previewCreate: <K extends CreateKind>(kind: K, body: CreateBodies[K]) =>

@@ -129,8 +129,10 @@ No persona reads pairing requests.
 Whoever reads a pool, or a desktop made one by one, is shown the file declaring it and its Argo CD sync and health, its manifest, its history and each change in it.
 A class's file goes to who may create classes; its apply error too, the other class readers seeing that it failed.
 Adopting one asks create or update on its kind, and a repo that may declare it; until then a caller who could is told what holds it back.
+A new pool, or a desktop made one by one, is staged as a file of its own from its project's Desktops page, by whoever may create its kind there; a new class goes to the platform repo, by who may create classes.
+Each form says what DeskuBe would refuse before it sends, and refuses a name git declares or the cluster runs: its page changes that one.
 No route deletes one, and no one adopts a pool's desktop.
-Staging one refuses, by field, what DeskuBe would refuse at sync: an owner git holds changed or removed, a pool's labels or owner reference, a restart request, and DeskuBe's rules on the spec; restoring a version drops a restart it carried.
+Staging one refuses, by field, what DeskuBe would refuse at sync: an owner git holds changed or removed, a pool's name, labels or owner reference, a restart request, and DeskuBe's rules on the spec, a class's included; restoring a version drops a restart it carried.
 A desktop's owner, and a pool's subjects, that git or the cluster does not hold yet ask their writer for what DeskuBe asks of whoever grants them: the project's account, which applies them, holds it all.
 A desktop made one by one is turned on or off in git as a VM is: its spec.running alone, staged by whoever may change it there, through the same refusals.
 Its page shows what git declares, its owner's claim on top, and DeskuBe's stop with no claim holding it, with the step that turns it on.

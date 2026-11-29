@@ -87,6 +87,25 @@ test('desktops surfaces are accessible', async ({ page }) => {
 	await checkA11y(page, 'restart confirm');
 });
 
+test('the desktop create sheet is accessible, its refusals said', async ({ page }) => {
+	await setScenario(page, 'desktopsgit');
+	await login(page);
+	await page.goto('/desktops/team-web/web-prod');
+	await page.locator('main').getByRole('button', { name: 'New pool' }).click();
+	const sheet = page.getByRole('dialog');
+	await sheet.getByRole('button', { name: 'Add who may claim' }).click();
+	await sheet.getByLabel('Warm', { exact: true }).fill('3');
+	await expect(sheet.getByText(/Warm cannot exceed seats/).first()).toBeVisible();
+	await checkA11y(page, 'pool sheet');
+	await sheet.locator('input[name="desktop-kind"][value="desktop"]').check();
+	await expect(sheet.getByLabel('Owner (optional)')).toBeVisible();
+	await checkA11y(page, 'desktop sheet');
+	await sheet.locator('input[name="desktop-kind"][value="class"]').check();
+	await page.evaluate(() => (document.documentElement.dataset.theme = 'dark'));
+	await expect(sheet.getByRole('heading', { name: 'New desktop class' })).toBeVisible();
+	await checkA11y(page, 'class sheet (dark)');
+});
+
 test('a VM opens by keyboard alone', async ({ page }) => {
 	await setScenario(page, 'base');
 	await login(page);

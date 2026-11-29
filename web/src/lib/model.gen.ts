@@ -500,7 +500,7 @@ export interface DesktopPool {
    * KeepWarm is how many running desktops the pool keeps ahead of claims.
    */
   keepWarm: number /* int32 */;
-  assignment: string; // Personal | Shared
+  assignment: DesktopAssignment;
   closed?: boolean;
   /**
    * Subjects may claim a desktop of the pool.
@@ -527,6 +527,17 @@ export interface DesktopPool {
   health?: string;
   syncError?: string;
 }
+/**
+ * DesktopAssignment says how long a person keeps a desktop of a pool.
+ */
+export type DesktopAssignment = string;
+export const DesktopPersonal: DesktopAssignment = "Personal"; // the desktop and its home stay the person's
+export const DesktopShared: DesktopAssignment = "Shared"; // any free one, deleted with its home when the person leaves
+/**
+ * MaxPoolName is the longest pool name DeskuBe takes: its desktops' names
+ * start with it.
+ */
+export const MaxPoolName = 40;
 /**
  * DesktopSubject is one User or Group a pool lets claim.
  */
@@ -644,6 +655,46 @@ export interface DesktopCondition {
   status: string;
   reason?: string;
   message?: string;
+}
+/**
+ * DesktopPoolCreate is POST /api/desktoppools: a pool new to its project's
+ * repo. The staging gate refuses what DeskuBe would of it, as sent.
+ */
+export interface DesktopPoolCreate {
+  namespace: string;
+  name: string;
+  class: string;
+  seats: number /* int32 */;
+  warm?: number /* int32 */;
+  assignment?: DesktopAssignment;
+  /**
+   * ReleaseAfter and IdleTimeout are durations as DeskuBe parses them
+   * (30m, 720h); empty leaves them unset.
+   */
+  releaseAfter?: string;
+  idleTimeout?: string;
+  subjects?: DesktopSubject[];
+}
+/**
+ * DesktopCreate is POST /api/desktops: a desktop made one by one, of a class,
+ * an image, or both. Owner, once set, is the desktop's for good.
+ */
+export interface DesktopCreate {
+  namespace: string;
+  name: string;
+  owner?: string;
+  class?: string;
+  image?: string;
+  running: boolean;
+}
+/**
+ * DesktopClassCreate is POST /api/desktopclasses: a class new to the
+ * platform repo.
+ */
+export interface DesktopClassCreate {
+  name: string;
+  image: string;
+  idleTimeout?: string;
 }
 
 //////////

@@ -51,9 +51,9 @@ type DesktopPool struct {
 	Class     string `json:"class"`
 	Seats     int32  `json:"seats"`
 	// KeepWarm is how many running desktops the pool keeps ahead of claims.
-	KeepWarm   int32  `json:"keepWarm"`
-	Assignment string `json:"assignment"` // Personal | Shared
-	Closed     bool   `json:"closed,omitempty"`
+	KeepWarm   int32             `json:"keepWarm"`
+	Assignment DesktopAssignment `json:"assignment"`
+	Closed     bool              `json:"closed,omitempty"`
 	// Subjects may claim a desktop of the pool.
 	Subjects []DesktopSubject `json:"subjects,omitempty"`
 	// IdleTimeout and ReleaseAfter are Go durations ("30m0s"), empty when
@@ -71,6 +71,18 @@ type DesktopPool struct {
 	Health     string     `json:"health,omitempty"`
 	SyncError  string     `json:"syncError,omitempty"`
 }
+
+// DesktopAssignment says how long a person keeps a desktop of a pool.
+type DesktopAssignment string
+
+const (
+	DesktopPersonal DesktopAssignment = "Personal" // the desktop and its home stay the person's
+	DesktopShared   DesktopAssignment = "Shared"   // any free one, deleted with its home when the person leaves
+)
+
+// MaxPoolName is the longest pool name DeskuBe takes: its desktops' names
+// start with it.
+const MaxPoolName = 40
 
 // DesktopSubject is one User or Group a pool lets claim.
 type DesktopSubject struct {
@@ -163,4 +175,39 @@ type DesktopCondition struct {
 	Status  string `json:"status"`
 	Reason  string `json:"reason,omitempty"`
 	Message string `json:"message,omitempty"`
+}
+
+// DesktopPoolCreate is POST /api/desktoppools: a pool new to its project's
+// repo. The staging gate refuses what DeskuBe would of it, as sent.
+type DesktopPoolCreate struct {
+	Namespace  string            `json:"namespace"`
+	Name       string            `json:"name"`
+	Class      string            `json:"class"`
+	Seats      int32             `json:"seats"`
+	Warm       int32             `json:"warm,omitempty"`
+	Assignment DesktopAssignment `json:"assignment,omitempty"`
+	// ReleaseAfter and IdleTimeout are durations as DeskuBe parses them
+	// (30m, 720h); empty leaves them unset.
+	ReleaseAfter string           `json:"releaseAfter,omitempty"`
+	IdleTimeout  string           `json:"idleTimeout,omitempty"`
+	Subjects     []DesktopSubject `json:"subjects,omitempty"`
+}
+
+// DesktopCreate is POST /api/desktops: a desktop made one by one, of a class,
+// an image, or both. Owner, once set, is the desktop's for good.
+type DesktopCreate struct {
+	Namespace string `json:"namespace"`
+	Name      string `json:"name"`
+	Owner     string `json:"owner,omitempty"`
+	Class     string `json:"class,omitempty"`
+	Image     string `json:"image,omitempty"`
+	Running   bool   `json:"running"`
+}
+
+// DesktopClassCreate is POST /api/desktopclasses: a class new to the
+// platform repo.
+type DesktopClassCreate struct {
+	Name        string `json:"name"`
+	Image       string `json:"image"`
+	IdleTimeout string `json:"idleTimeout,omitempty"`
 }

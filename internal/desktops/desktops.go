@@ -461,6 +461,28 @@ func (s *Snapshot) LiveSubjects(namespace, name string) (subjects []model.Deskto
 	return s.pools.Rows[namespace+"/"+name].Subjects, true
 }
 
+// Runs reports whether the cluster holds the class, pool or desktop of gvr
+// named namespace/name ("" for a class), as far as a fresh snapshot knows.
+func (s *Snapshot) Runs(gvr schema.GroupVersionResource, namespace, name string) bool {
+	if !s.Fresh(gvr) {
+		return false
+	}
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	switch gvr {
+	case GVRClass:
+		_, ok := s.classes.Rows[name]
+		return ok
+	case GVRPool:
+		_, ok := s.pools.Rows[namespace+"/"+name]
+		return ok
+	case GVRInstance:
+		_, ok := s.instances.Rows[namespace+"/"+name]
+		return ok
+	}
+	return false
+}
+
 // HasPod reports whether a desktop's phase shows its pod: Ready, or Starting
 // on a node. Any other has no session a restart would end: a Stopping or
 // Stopped one stays stopped, a Provisioning one has no pod yet, a Failed one
@@ -522,11 +544,11 @@ func decodeClass(u *unstructured.Unstructured) (model.DesktopClass, bool) {
 // poolDoc reads each count DeskuBe leaves out as 0.
 type poolDoc struct {
 	Spec struct {
-		ClassName  string `json:"className"`
-		Seats      int32  `json:"seats"`
-		Warm       int32  `json:"warm"`
-		Assignment string `json:"assignment"`
-		Closed     bool   `json:"closed"`
+		ClassName  string                  `json:"className"`
+		Seats      int32                   `json:"seats"`
+		Warm       int32                   `json:"warm"`
+		Assignment model.DesktopAssignment `json:"assignment"`
+		Closed     bool                    `json:"closed"`
 		Subjects   []struct {
 			Kind string `json:"kind"`
 			Name string `json:"name"`

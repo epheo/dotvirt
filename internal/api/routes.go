@@ -3,6 +3,7 @@ package api
 import (
 	"net/http"
 
+	"github.com/epheo/dotvirt/internal/desktops"
 	"github.com/epheo/dotvirt/internal/draft"
 	"github.com/epheo/dotvirt/internal/model"
 )
@@ -143,6 +144,15 @@ func (s *Server) routes(mux *http.ServeMux) {
 		mux.HandleFunc("POST /api/desktops/{namespace}/{name}/release", s.handleDesktopRelease)
 		// Names the desktop the caller saw, by its UID.
 		mux.HandleFunc("POST /api/desktops/{namespace}/{name}/restart", s.handleDesktopRestart)
+		// The create forms: a pool or a desktop made one by one goes to the
+		// tenant repo owning its namespace, a class to the platform repo. None
+		// edits: no form reads one back.
+		mux.HandleFunc("POST /api/desktoppools", s.namespacedCreate("a desktop pool", draft.ResourceDesktopPool, model.KindVdiPool,
+			s.notRunning(desktops.GVRPool, "desktop pool")))
+		mux.HandleFunc("POST /api/desktops", s.namespacedCreate("a desktop", draft.ResourceDesktop, model.KindVdiInstance,
+			s.notRunning(desktops.GVRInstance, "desktop")))
+		mux.HandleFunc("POST /api/desktopclasses", s.platformCreate(model.KindVdiClass, draft.ResourceDesktopClass,
+			s.notRunning(desktops.GVRClass, "desktop class")))
 	}
 	if s.replication != nil {
 		mux.HandleFunc("GET /api/storage/replication", s.handleReplication)
