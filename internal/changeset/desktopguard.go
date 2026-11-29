@@ -3,6 +3,7 @@ package changeset
 import (
 	"fmt"
 	"math"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -13,27 +14,35 @@ import (
 	"github.com/epheo/dotvirt/internal/model"
 )
 
-// What DeskuBe refuses of a pool or a desktop a repo declares, said as it is
-// staged: past the merge it surfaces only as a failed sync. A create the
-// snapshots cannot place is dry-run, so the apiserver weighs its schema and
-// CEL rules then; an edit is weighed as an update, which no dry run checks.
-// So these are mirrored for every write: the fields only DeskuBe's pool
-// manager sets, a restart request, the owner a desktop keeps for good,
-// DeskuBe's cross-field rules, a pool's counts and assignment, and the
-// durations its controller parses, which the apiserver takes as any string.
-// Field formats (quantities, ports, encoders, keyboard layouts, placement)
-// are left to the apiserver's answer at sync, which the object's Sync shows.
+// What DeskuBe refuses of a class, a pool or a desktop a repo declares, said
+// as it is staged: past the merge it surfaces only as a failed sync. A create
+// the snapshots cannot place is dry-run, so the apiserver weighs its schema
+// and CEL rules then; an edit is weighed as an update, which no dry run
+// checks. So these are mirrored for every write: the fields only DeskuBe's
+// pool manager sets, a restart request, the owner a desktop keeps for good,
+// DeskuBe's cross-field rules, a pool's name, counts and assignment, the
+// fields a class and a desktop cannot leave empty, and the durations its
+// controller parses, which the apiserver takes as any string. Field formats
+// (quantities, ports, encoders, keyboard layouts, placement) are left to the
+// apiserver's answer at sync, which the object's Sync shows.
+//
+// Each refusal names the manifest path it is about first: the create forms
+// say the same of the same paths before anything is sent
+// (web/src/lib/desktopspec.ts), the cases in testdata/desktopspecs.json
+// holding the two to one answer.
 
 // desktopKind reports whether a document's header names a pool or a desktop.
 func desktopKind(apiVersion, kind string) bool {
 	return strings.HasPrefix(apiVersion, desktops.Group+"/") && (kind == model.KindVdiPool.Kind || kind == model.KindVdiInstance.Kind)
 }
 
-// desktopFields refuses what o, a staged pool or desktop, carries that
+// desktopFields refuses what o, a staged class, pool or desktop, carries that
 // DeskuBe refuses. base is what git declares of it now, nil for none.
 func desktopFields(o object, base map[string]any) error {
 	var noun string
 	switch o.kind {
+	case model.KindVdiClass:
+		noun = "desktop class"
 	case model.KindVdiPool:
 		noun = "desktop pool"
 	case model.KindVdiInstance:
@@ -42,7 +51,11 @@ func desktopFields(o object, base map[string]any) error {
 		return nil
 	}
 	refuse := func(format string, args ...any) error {
-		return fmt.Errorf("%w: %s %s/%s: %s", model.ErrInvalid, noun, o.ref.Namespace, o.ref.Name, fmt.Sprintf(format, args...))
+		return fmt.Errorf("%w: %s %s: %s", model.ErrInvalid, noun, qualified(o.ref.Namespace, o.ref.Name), fmt.Sprintf(format, args...))
+	}
+	spec, _ := o.body["spec"].(map[string]any)
+	if o.kind == model.KindVdiClass {
+		return classSpec(spec, refuse)
 	}
 	u := unstructured.Unstructured{Object: o.body}
 	for _, k := range desktops.PoolLabels {
@@ -58,14 +71,20 @@ func desktopFields(o object, base map[string]any) error {
 		return refuse("metadata.annotations %s asks DeskuBe for a restart, which a desktop's page sends; declared in git it restarts again whenever a sync puts it back; remove it",
 			desktops.RestartAnnotation)
 	}
-	spec, _ := o.body["spec"].(map[string]any)
 	if o.kind == model.KindVdiPool {
-		return poolSpec(spec, refuse)
+		return poolSpec(o.ref.Name, spec, refuse)
 	}
 	return instanceSpec(spec, base, refuse)
 }
 
-func poolSpec(spec map[string]any, refuse func(string, ...any) error) error {
+// poolName is the name DeskuBe takes for a pool, the start of its desktops'.
+var poolName = regexp.MustCompile(`^[a-z]([-a-z0-9]*[a-z0-9])?$`)
+
+func poolSpec(name string, spec map[string]any, refuse func(string, ...any) error) error {
+	if len(name) > model.MaxPoolName || !poolName.MatchString(name) {
+		return refuse("metadata.name %s is no pool name DeskuBe takes: its desktops' names start with it, so it is a DNS label that starts with a letter, %d characters at most",
+			name, model.MaxPoolName)
+	}
 	if s, _ := spec["className"].(string); s == "" {
 		return refuse("spec.className is required: the class the pool's desktops are made of")
 	}
@@ -103,13 +122,20 @@ func instanceSpec(spec, base map[string]any, refuse func(string, ...any) error) 
 	className, _ := spec["className"].(string)
 	image, _ := spec["image"].(string)
 	if className == "" && image == "" {
-		return refuse("spec needs a className or an image")
+		return refuse("spec.className or spec.image is required: a desktop is made of a class, an image, or both")
 	}
 	baseSpec, _ := base["spec"].(map[string]any)
 	if held, _ := baseSpec["owner"].(string); held != "" {
 		if owner, _ := spec["owner"].(string); owner != held {
 			return refuse("spec.owner is set once, and git holds %s: hand a desktop over as a new desktop under another name, with a fresh home", held)
 		}
+	}
+	return durations(spec, refuse, "idleTimeout")
+}
+
+func classSpec(spec map[string]any, refuse func(string, ...any) error) error {
+	if s, _ := spec["image"].(string); s == "" {
+		return refuse("spec.image is required: the container image the class's desktops run")
 	}
 	return durations(spec, refuse, "idleTimeout")
 }

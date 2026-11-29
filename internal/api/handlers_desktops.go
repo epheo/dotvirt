@@ -2,7 +2,11 @@ package api
 
 import (
 	"context"
+	"encoding/json"
+	"fmt"
 	"net/http"
+
+	"k8s.io/apimachinery/pkg/runtime/schema"
 
 	"github.com/epheo/dotvirt/internal/argo"
 	"github.com/epheo/dotvirt/internal/auth"
@@ -133,5 +137,27 @@ func (g desktopsGit) declare(out *model.Desktops) {
 		if dr, ok := g.drift(model.KindVdiInstance.Kind, d.Namespace, d.Name); ok {
 			d.Sync, d.Health, d.SyncError = dr.Sync, dr.Health, dr.Message
 		}
+	}
+}
+
+// notRunning refuses a create form's class, pool or desktop of gvr when one
+// runs under its name: git would declare a new spec over it, one DeskuBe may
+// refuse at sync (a desktop's owner is set once), where its page adopts it or
+// edits it. Told past the route's gate: the apiserver tells whoever may
+// create the kind there that a name is taken too.
+func (s *Server) notRunning(gvr schema.GroupVersionResource, noun string) func(context.Context, []byte) error {
+	return func(_ context.Context, raw []byte) error {
+		var at struct {
+			Namespace string `json:"namespace"`
+			Name      string `json:"name"`
+		}
+		if s.desktops == nil || json.Unmarshal(raw, &at) != nil || !s.desktops.Runs(gvr, at.Namespace, at.Name) {
+			return nil
+		}
+		where := ""
+		if at.Namespace != "" {
+			where = " in " + at.Namespace
+		}
+		return fmt.Errorf("%w: %s %s runs%s already: open its page to change it, or pick another name", model.ErrConflict, noun, at.Name, where)
 	}
 }

@@ -2,8 +2,11 @@
 	import { page } from '$app/state';
 	import { allDesktops, joinClaims, poolState, unlistedLines } from '#lib/desktops.js';
 	import { plural } from '#lib/format.js';
+	import { clusterObjectGate } from '#lib/gates.js';
 	import { DESKTOPS_TABS } from '#lib/nav.js';
 	import { desktops } from '#lib/state/desktops.svelte.js';
+	import { ui } from '#lib/state/ui.svelte.js';
+	import Button from '#lib/components/Button.svelte';
 	import Card from '#lib/components/Card.svelte';
 	import SyncBadge from '#lib/components/SyncBadge.svelte';
 	import DesktopTable from './DesktopTable.svelte';
@@ -49,10 +52,22 @@
 			.join(', '),
 	);
 	const label = $derived(DESKTOPS_TABS.find((t) => t.id === tab)!.label);
+	// Offered to class authors alone: the card says who offers classes.
+	const newClass = $derived(clusterObjectGate('desktopclass', 'create'));
 	const TH =
 		'border-b border-line px-3 py-2 text-left text-xs font-bold whitespace-nowrap text-ink-muted';
 	const TD = 'border-b border-line-soft px-3 py-2.5';
 </script>
+
+{#snippet addClass()}
+	<Button
+		variant="outline"
+		size="sm"
+		onclick={() => (ui.modal = { kind: 'newDesktop', make: 'class' })}
+	>
+		New class
+	</Button>
+{/snippet}
 
 {#snippet none(line: string)}
 	<div class="px-card py-6 text-center text-[13px]">
@@ -78,7 +93,12 @@
 					lines={['Desktop classes are not shown to you: a platform admin can let you read them.']}
 				/>
 			{:else}
-				<Card title="Desktop classes" meta="Cluster-wide, offered by a platform admin" flush>
+				<Card
+					title="Desktop classes"
+					meta="Cluster-wide, offered by a platform admin"
+					actions={newClass.ok ? addClass : undefined}
+					flush
+				>
 					{#if d.classes.length}
 						<div class="overflow-x-auto">
 							<table class="w-full border-collapse text-[13px]" aria-label="Desktop classes">

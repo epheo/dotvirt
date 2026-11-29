@@ -2601,6 +2601,9 @@ const desktopsgitheld = {
 		},
 	},
 };
+// A caller who writes pools and desktops in web-prod and may bind no one
+// there: a new owner or new subjects ask what it lacks.
+const desktopsunbound = { ...desktopsgit, name: 'desktopsunbound', desktopsUnbound: ['web-prod'] };
 
 // Desktops made one by one in git, each powered otherwise: carol-dev on, on
 // her running claim; erin-dev off in git, her claim running on top; frank-dev
@@ -2817,6 +2820,7 @@ export const scenarios = {
 	desktopsgit,
 	desktopsgitviewer,
 	desktopsgitheld,
+	desktopsunbound,
 	desktopspower,
 	desktopspowerviewer,
 	desktopspowerreclaimed,

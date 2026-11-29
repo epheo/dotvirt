@@ -4,7 +4,7 @@
 // one line why not: still checking, the check failed, or the server's no.
 import type { ClusterCaps, DesktopCaps, NamespaceCaps, ObjectCaps } from '#lib/api.js';
 import { NOT_IN_GIT } from '#lib/authoring.js';
-import { caps, type Gate } from '#lib/state/caps.svelte.js';
+import { CHECKING, caps, type Gate } from '#lib/state/caps.svelte.js';
 import { PLATFORM_PROJECT } from '#lib/state/drafts.svelte.js';
 
 export type { Gate };
@@ -180,6 +180,27 @@ export function desktopGitGate(
 	const g = verb === 'adopt' ? objectAdoptGate(ref) : objectGate(ref, verb);
 	if (g.ok || ref.namespace === CLUSTER_NS) return g;
 	return caps.ns(ref.namespace)?.desktopsHeld ? { ok: false, why: DESKTOPS_HELD } : g;
+}
+
+// Where among namespaces the caller may make a new pool or desktop made one
+// by one: the first that opens it, else why none does. Still checking any
+// says nothing yet; held anywhere is said apart, as adopting says it.
+export function desktopCreateGate(
+	resource: 'desktoppool' | 'desktop',
+	namespaces: Iterable<string>,
+): Gate & { namespace: string } {
+	const whys: string[] = [];
+	for (const namespace of namespaces) {
+		const g = desktopGitGate({ resource, namespace }, 'create');
+		if (g.ok) return { ...g, namespace };
+		whys.push(g.why);
+	}
+	const why = whys.includes(CHECKING)
+		? CHECKING
+		: whys.includes(DESKTOPS_HELD)
+			? DESKTOPS_HELD
+			: (whys[0] ?? '');
+	return { ok: false, why, namespace: '' };
 }
 
 // The platform tier and the cluster-wide actions.

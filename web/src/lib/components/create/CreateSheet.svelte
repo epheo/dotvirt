@@ -1,9 +1,9 @@
 <script lang="ts">
-	import { Copy, Disc, Folder, LogOut, Monitor, Network, Shield, X } from '@lucide/svelte';
+	import { Copy, Disc, Folder, Laptop, LogOut, Monitor, Network, Shield, X } from '@lucide/svelte';
 	import { plural } from '#lib/format.js';
 	import { clusterGate, clusterObjectGate } from '#lib/gates.js';
 	import { inventory } from '#lib/state/inventory.svelte.js';
-	import { networksOff, vmsOff } from '#lib/state/modules.svelte.js';
+	import { desktopsOn, networksOff, vmsOff } from '#lib/state/modules.svelte.js';
 	import {
 		SHEET_TYPES,
 		SheetCtl,
@@ -19,6 +19,7 @@
 	import RuleForm from './RuleForm.svelte';
 	import OutboundForm from './OutboundForm.svelte';
 	import ProjectForm from './ProjectForm.svelte';
+	import DesktopForm from './DesktopForm.svelte';
 
 	// One right-side sheet for every create: the chips switch what it makes,
 	// the form keeps the place the user came from, and what the change stages
@@ -33,6 +34,7 @@
 		network: Network,
 		rule: Shield,
 		outbound: LogOut,
+		desktop: Laptop,
 		project: Folder,
 	};
 
@@ -64,16 +66,19 @@
 		network: !(vmsOff() && networksOff()) && (!noRepo || can('network')),
 		rule: !noRepo || can('adminnetworkpolicy') || can('baselineadminnetworkpolicy'),
 		outbound: can('egressip') || can('externalroute'),
+		desktop: desktopsOn() && (!noRepo || can('desktopclass')),
 		project: clusterGate.namespaceCreate().ok,
 	});
 	const chips = $derived(SHEET_TYPES.filter((t) => allowed[t.id] || t.id === type));
 
+	const ctl = new SheetCtl();
+	provideSheet(ctl);
 	const title = $derived(
 		editing
 			? `Change ${editName}`
 			: modal.kind === 'newProject' && modal.adopt
 				? `Adopt ${modal.adopt}`
-				: SHEET_TYPES.find((t) => t.id === type)!.title,
+				: ctl.title || SHEET_TYPES.find((t) => t.id === type)!.title,
 	);
 	const from = $derived(
 		('from' in modal && modal.from) ||
@@ -89,8 +94,6 @@
 	// The opener's payload belongs to its own type; another chip starts from the place alone.
 	const own = $derived(type === typeOf(modal) ? modal : null);
 
-	const ctl = new SheetCtl();
-	provideSheet(ctl);
 	const dismiss = () => {
 		if (!ctl.pinned) onclose();
 	};
@@ -271,6 +274,12 @@
 				<OutboundForm
 					bind:namespace
 					initial={own?.kind === 'clusterEdge' ? own.initial : undefined}
+					{onclose}
+				/>
+			{:else if type === 'desktop'}
+				<DesktopForm
+					bind:namespace
+					make={own?.kind === 'newDesktop' ? own.make : undefined}
 					{onclose}
 				/>
 			{:else}

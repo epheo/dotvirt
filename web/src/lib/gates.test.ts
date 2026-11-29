@@ -10,6 +10,7 @@ import { ACCESS_UNKNOWN, NOT_IN_GIT } from './authoring';
 import {
 	clusterGate,
 	DESKTOPS_HELD,
+	desktopCreateGate,
 	desktopGate,
 	desktopGitGate,
 	desktopsGate,
@@ -24,7 +25,7 @@ import {
 	vmEditGate,
 	vmGate,
 } from './gates';
-import { caps } from './state/caps.svelte';
+import { CHECKING, caps } from './state/caps.svelte';
 
 // Every control reads the field its server gate asks, and says why not in one
 // line: git does not hold the VM, the check failed, or the server's no.
@@ -89,6 +90,36 @@ describe('desktopGitGate', () => {
 		});
 		expect(desktopGitGate(pool)).toEqual({ ok: false, why: DESKTOPS_HELD });
 		expect(desktopGitGate(pool, 'update')).toEqual({ ok: false, why: DESKTOPS_HELD });
+	});
+});
+
+describe('desktopCreateGate', () => {
+	it('lands a new pool or desktop in the first namespace that takes one', async () => {
+		api.api.capabilities.mockImplementation(async (ns: string) => ({
+			namespace: { namespace: ns, desktopPool: own(ns === 'db'), desktop: own(false) },
+		}));
+		desktopCreateGate('desktoppool', ['web', 'db']);
+		await flush();
+		expect(desktopCreateGate('desktoppool', ['web', 'db'])).toEqual({
+			ok: true,
+			why: '',
+			namespace: 'db',
+		});
+		expect(desktopCreateGate('desktop', ['web', 'db']).why).toBe(
+			'You may not create desktops in web.',
+		);
+	});
+
+	it('says nothing while any namespace is checking, and held over a no', async () => {
+		expect(desktopCreateGate('desktoppool', ['web']).why).toBe(CHECKING);
+		api.api.capabilities.mockImplementation(async (ns: string) => ({
+			namespace: { namespace: ns, desktopPool: own(false), desktopsHeld: ns === 'db' },
+		}));
+		caps.invalidate();
+		desktopCreateGate('desktoppool', ['web', 'db']);
+		await flush();
+		expect(desktopCreateGate('desktoppool', ['web', 'db']).why).toBe(DESKTOPS_HELD);
+		expect(desktopCreateGate('desktoppool', []).ok).toBe(false);
 	});
 });
 

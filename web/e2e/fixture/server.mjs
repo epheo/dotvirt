@@ -680,7 +680,17 @@ async function handleAPI(req, res, url) {
 	}
 
 	// The create routes and their dry runs (create.mjs).
-	const createCtx = { state, sendJSON, sendText, readBody, projectOf, stageInto, draftFor };
+	const createCtx = {
+		state,
+		sendJSON,
+		sendText,
+		readBody,
+		projectOf,
+		stageInto,
+		draftFor,
+		nsCaps: (ns) => namespaceCaps(s, projectOf(ns), ns),
+		clusterCaps: () => clusterCaps(s),
+	};
 	if (await handleCreate(req, res, url, createCtx)) return;
 
 	// Mirrors the Go route: the read is the caller's, its answer never cached.

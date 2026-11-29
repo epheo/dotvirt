@@ -422,6 +422,70 @@ const ROUTES = {
 		tier: () => 'platform',
 		render: (b) => [namespaceFile(b.name, b.project, b.vmNetwork)],
 	},
+	'/api/desktoppools': {
+		tier: () => 'tenant',
+		gate: (b, ctx) => deskWriter(ctx.nsCaps(b.namespace).desktopPool, 'vdipools', b.namespace),
+		render: (b, s) => {
+			named('name', b.name);
+			deskFree(s, 'desktop pool', b.namespace, b.name);
+			if ((b.warm ?? 0) > b.seats)
+				deskRefused('desktop pool', b, `spec.warm ${b.warm} exceeds spec.seats ${b.seats}`);
+			if (b.releaseAfter && b.assignment && b.assignment !== 'Personal')
+				deskRefused('desktop pool', b, 'spec.releaseAfter needs assignment Personal');
+			deskGrants(s, b.namespace, b.subjects?.length);
+			// In the order the server's YAML writes them.
+			const spec = {
+				assignment: b.assignment,
+				className: b.class,
+				idleTimeout: b.idleTimeout,
+				releaseAfter: b.releaseAfter,
+				seats: b.seats,
+				subjects: b.subjects,
+				warm: b.warm,
+			};
+			return [deskFile('desktop-pools', 'desktoppool', 'VdiPool', b, spec)];
+		},
+	},
+	'/api/desktops': {
+		tier: () => 'tenant',
+		gate: (b, ctx) => deskWriter(ctx.nsCaps(b.namespace).desktop, 'vdiinstances', b.namespace),
+		render: (b, s) => {
+			named('name', b.name);
+			deskFree(s, 'desktop', b.namespace, b.name);
+			if (!b.class && !b.image)
+				deskRefused('desktop', b, 'spec.className or spec.image is required');
+			deskGrants(s, b.namespace, b.owner);
+			const spec = { className: b.class, image: b.image, owner: b.owner, running: b.running };
+			return [deskFile('desktops', 'desktop', 'VdiInstance', b, spec)];
+		},
+	},
+	'/api/desktopclasses': {
+		tier: () => 'platform',
+		gate: (b, ctx) => {
+			if (!ctx.clusterCaps().desktopClass?.create)
+				throw new Refused(403, 'forbidden: not authorized to create or update vdiclasses');
+		},
+		render: (b, s) => {
+			named('name', b.name);
+			if (s.desktops?.classes?.some((c) => c.name === b.name))
+				throw new Refused(409, `conflict: desktop class ${b.name} runs already`);
+			if (!b.image)
+				throw new Refused(400, `invalid request: desktop class ${b.name}: spec.image is required`);
+			return [
+				{
+					path: `desktop-classes/${b.name}.yaml`,
+					name: b.name,
+					resource: 'desktopclass',
+					yaml: doc({
+						apiVersion: 'vdi.desku.be/v1alpha1',
+						kind: 'VdiClass',
+						metadata: { name: b.name },
+						spec: { idleTimeout: b.idleTimeout, image: b.image },
+					}),
+				},
+			];
+		},
+	},
 	'/api/projects': {
 		tier: () => 'platform',
 		render: (b, s) => {
@@ -447,6 +511,53 @@ const ROUTES = {
 		},
 	},
 };
+
+// DeskuBe's creates, refused as the server refuses them: the route's right on
+// the kind there, a name that runs, the guard's rules, and an owner or
+// subjects set by a caller the scenario's desktopsUnbound says may bind no one
+// in that namespace.
+function deskWriter(caps, resource, ns) {
+	if (!caps?.create && !caps?.update)
+		throw new Refused(
+			403,
+			`forbidden: you may not create ${resource} in ${ns} or update ${resource} in ${ns}; this change needs that right, read access is not enough`,
+		);
+}
+function deskFree(s, noun, ns, name) {
+	const pools = s.desktops?.pools ?? [];
+	const running =
+		noun === 'desktop pool'
+			? pools
+			: [...pools.flatMap((p) => p.desktops), ...(s.desktops?.desktops ?? [])];
+	if (running.some((x) => x.namespace === ns && x.name === name))
+		throw new Refused(
+			409,
+			`conflict: ${noun} ${name} runs in ${ns} already: open its page to change it, or pick another name`,
+		);
+}
+function deskRefused(noun, b, why) {
+	throw new Refused(400, `invalid request: ${noun} ${b.namespace}/${b.name}: ${why}`);
+}
+function deskGrants(s, ns, grants) {
+	if (grants && s.desktopsUnbound?.includes(ns))
+		throw new Refused(
+			403,
+			`forbidden: you may not create rolebindings in ${ns}, which this change makes the cluster do once merged`,
+		);
+}
+function deskFile(dir, resource, kind, b, spec) {
+	return {
+		path: `${b.namespace}/${dir}/${b.name}.yaml`,
+		name: b.name,
+		resource,
+		yaml: doc({
+			apiVersion: 'vdi.desku.be/v1alpha1',
+			kind,
+			metadata: { name: b.name, namespace: b.namespace },
+			spec,
+		}),
+	};
+}
 
 function namespaceFile(name, project, vmNetwork) {
 	named('namespace name', name);
@@ -502,6 +613,7 @@ export async function handleCreate(req, res, url, ctx) {
 			if (!p) throw new Refused(404, 'namespace not found in any visible project');
 			project = p.name;
 		}
+		route.gate?.(body, ctx);
 		const files = route.render(body, state.scenario);
 		const declared = new Set(
 			(state.scenario.networks?.networks ?? []).map((n) => n.sourceFile).filter(Boolean),

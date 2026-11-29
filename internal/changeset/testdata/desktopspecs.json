@@ -1,0 +1,153 @@
+{
+	"durations": {
+		"read": ["0", "-0", "+1s", "30m", "720h", "1h30m", "1.5h", ".5h", "1.h", "300ms", "2us", "1µs", "1μs"],
+		"refused": ["", "30", "1d", "h", ".h", "30 m", "1h 30m", "soon", "--1h"]
+	},
+	"pool": [
+		{
+			"case": "what the form sends as it opens",
+			"spec": { "namespace": "team-a", "name": "lab", "class": "office", "seats": 1, "assignment": "Personal" }
+		},
+		{
+			"case": "every field set",
+			"spec": {
+				"namespace": "team-a",
+				"name": "design-2",
+				"class": "office",
+				"seats": 10,
+				"warm": 10,
+				"assignment": "Personal",
+				"idleTimeout": "30m",
+				"releaseAfter": "720h",
+				"subjects": [
+					{ "kind": "Group", "name": "designers" },
+					{ "kind": "User", "name": "alice" }
+				]
+			}
+		},
+		{
+			"case": "a shared pool idling out",
+			"spec": { "namespace": "team-a", "name": "lab", "class": "office", "seats": 4, "assignment": "Shared", "idleTimeout": "1h30m" }
+		},
+		{
+			"case": "durations as Go reads them",
+			"spec": { "namespace": "team-a", "name": "lab", "class": "office", "seats": 1, "idleTimeout": ".5h", "releaseAfter": "0" }
+		},
+		{
+			"case": "a name starting with a digit",
+			"spec": { "namespace": "team-a", "name": "9lab", "class": "office", "seats": 1 },
+			"refuses": "metadata.name"
+		},
+		{
+			"case": "a name past 40 characters",
+			"spec": { "namespace": "team-a", "name": "lab-for-the-design-team-of-the-north-wing", "class": "office", "seats": 1 },
+			"refuses": "metadata.name"
+		},
+		{
+			"case": "no class",
+			"spec": { "namespace": "team-a", "name": "lab", "class": "", "seats": 1 },
+			"refuses": "spec.className"
+		},
+		{
+			"case": "no seat",
+			"spec": { "namespace": "team-a", "name": "lab", "class": "office", "seats": 0 },
+			"refuses": "spec.seats"
+		},
+		{
+			"case": "warm over seats",
+			"spec": { "namespace": "team-a", "name": "lab", "class": "office", "seats": 2, "warm": 3 },
+			"refuses": "spec.warm"
+		},
+		{
+			"case": "warm below none",
+			"spec": { "namespace": "team-a", "name": "lab", "class": "office", "seats": 2, "warm": -1 },
+			"refuses": "spec.warm"
+		},
+		{
+			"case": "an assignment DeskuBe does not know",
+			"spec": { "namespace": "team-a", "name": "lab", "class": "office", "seats": 1, "assignment": "Weekly" },
+			"refuses": "spec.assignment"
+		},
+		{
+			"case": "a release on a shared pool",
+			"spec": { "namespace": "team-a", "name": "lab", "class": "office", "seats": 1, "assignment": "Shared", "releaseAfter": "720h" },
+			"refuses": "spec.releaseAfter"
+		},
+		{
+			"case": "a release in days, which Go does not read",
+			"spec": { "namespace": "team-a", "name": "lab", "class": "office", "seats": 1, "releaseAfter": "30d" },
+			"refuses": "spec.releaseAfter"
+		},
+		{
+			"case": "an idle timeout in words",
+			"spec": { "namespace": "team-a", "name": "lab", "class": "office", "seats": 1, "idleTimeout": "30 minutes" },
+			"refuses": "spec.idleTimeout"
+		},
+		{
+			"case": "a unit with no number",
+			"spec": { "namespace": "team-a", "name": "lab", "class": "office", "seats": 1, "idleTimeout": "h" },
+			"refuses": "spec.idleTimeout"
+		},
+		{
+			"case": "a subject that is a ServiceAccount",
+			"spec": {
+				"namespace": "team-a",
+				"name": "lab",
+				"class": "office",
+				"seats": 1,
+				"subjects": [{ "kind": "ServiceAccount", "name": "robot" }]
+			},
+			"refuses": "spec.subjects"
+		},
+		{
+			"case": "a subject without a name",
+			"spec": {
+				"namespace": "team-a",
+				"name": "lab",
+				"class": "office",
+				"seats": 1,
+				"subjects": [{ "kind": "User", "name": "" }]
+			},
+			"refuses": "spec.subjects"
+		}
+	],
+	"desktop": [
+		{
+			"case": "of a class, for its owner",
+			"spec": { "namespace": "team-a", "name": "carol-dev", "owner": "carol", "class": "office", "running": true }
+		},
+		{
+			"case": "of an image, for no one yet, off",
+			"spec": { "namespace": "team-a", "name": "kiosk", "image": "quay.io/example/desktop:1", "running": false }
+		},
+		{
+			"case": "of a class and an image over it",
+			"spec": { "namespace": "team-a", "name": "kiosk", "class": "office", "image": "quay.io/example/desktop:2", "running": true }
+		},
+		{
+			"case": "of neither a class nor an image",
+			"spec": { "namespace": "team-a", "name": "kiosk", "owner": "carol", "running": true },
+			"refuses": "spec.className"
+		}
+	],
+	"class": [
+		{
+			"case": "an image alone",
+			"spec": { "name": "office", "image": "quay.io/example/desktop-office:1.4" }
+		},
+		{
+			"case": "an image idling out",
+			"spec": { "name": "cad", "image": "quay.io/example/desktop-cad:2.1", "idleTimeout": "2h45m" }
+		},
+		{
+			"case": "no image",
+			"spec": { "name": "office", "image": "" },
+			"refuses": "spec.image"
+		},
+		{
+			"case": "an idle timeout in days",
+			"spec": { "name": "office", "image": "quay.io/example/desktop-office:1.4", "idleTimeout": "1d" },
+			"refuses": "spec.idleTimeout"
+		}
+	]
+}

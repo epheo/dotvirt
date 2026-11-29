@@ -20,6 +20,9 @@ import { tray } from './tray.svelte';
 export type EdgeInitial =
 	{ kind: 'snat'; spec: EgressIPCreate } | { kind: 'route'; spec: ExternalRouteCreate };
 
+// What a new desktop form makes.
+export type DesktopMake = 'pool' | 'desktop' | 'class';
+
 // The new boot image form opened on a download: the source, empty when the
 // caller picks it, else what imported disks downloaded (redacted: shown
 // without the query string or credentials they carried), with their size.
@@ -65,6 +68,9 @@ export type AppModal =
 	| { kind: 'publishing'; project: string }
 	| { kind: 'publishNamespace'; project: string }
 	| { kind: 'desktopsOn'; project: string; namespace: string }
+	// A new pool, desktop made one by one or class; namespace is where a pool
+	// or a desktop lands.
+	| { kind: 'newDesktop'; make?: DesktopMake; namespace?: string }
 	| { kind: 'egressFw'; namespaces: string[]; namespace?: string; initial?: EgressFirewallCreate }
 	| { kind: 'projectRule'; namespaces: string[]; namespace?: string; initial?: NetworkPolicyCreate }
 	| { kind: 'clusterEdge'; initial?: EdgeInitial }

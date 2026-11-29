@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/epheo/dotvirt/internal/auth"
+	"github.com/epheo/dotvirt/internal/deskgen"
 	"github.com/epheo/dotvirt/internal/draft"
 	"github.com/epheo/dotvirt/internal/git"
 	"github.com/epheo/dotvirt/internal/manifest"
@@ -272,12 +273,24 @@ func (c *Coordinator) renderedEntry(proj project.ProjectInfo, render func() (dra
 	if err != nil {
 		return draft.Entry{}, err
 	}
-	if path, err := soleDeclarer(idx, declaredRefs(entry.SourceFile, []byte(entry.Manifest))); err != nil {
+	path, err := soleDeclarer(idx, declaredRefs(entry.SourceFile, []byte(entry.Manifest)))
+	switch {
+	case err != nil:
 		return draft.Entry{}, err
-	} else if path != "" {
+	case path != "" && adoptedOnly(entry.Resource):
+		return draft.Entry{}, fmt.Errorf("%w: git declares %s already, in %s: change it from its page, or pick another name",
+			model.ErrConflict, objectLabel(entry), path)
+	case path != "":
 		entry.Kind, entry.SourceFile = draft.KindEdit, path
 	}
 	return entry, nil
+}
+
+// adoptedOnly reports whether no form reads resource back: a create form of
+// one makes a new object only, its edits being its manifest's.
+func adoptedOnly(resource draft.Resource) bool {
+	r, ok := model.LookupResource(string(resource))
+	return ok && r.Adopted
 }
 
 // soleDeclarer is the base-branch file declaring exactly refs, or "" when git
@@ -318,13 +331,14 @@ func soleDeclarer(idx declaredIndex, refs []model.ObjectRef) (string, error) {
 }
 
 // renderer turns a create form's spec into the entry it stages: the manifest
-// netgen renders and the identity the draft, the object routes and the Changes
-// pane carry.
+// netgen or deskgen renders and the identity the draft, the object routes and
+// the Changes pane carry.
 type renderer func(rawSpec json.RawMessage) (draft.Entry, error)
 
-// renderers is the network family's create forms, keyed by the resource a
-// route names. The route resolved the target tier from the object's scope; a
-// renderer decides only how the spec renders and what identity it stages under.
+// renderers is the network family's and DeskuBe's create forms, keyed by the
+// resource a route names. The route resolved the target tier from the
+// object's scope; a renderer decides only how the spec renders and what
+// identity it stages under.
 var renderers = map[draft.Resource]renderer{
 	// A namespace-scoped UDN (project scope) or a cluster-scoped CUDN
 	// (shared/vlan scope), the latter under the cluster sentinel.
@@ -353,6 +367,17 @@ var renderers = map[draft.Resource]renderer{
 	// singleton BaselineAdminNetworkPolicy, always named "default".
 	draft.ResourceAdminNetworkPolicy:         adminPolicy,
 	draft.ResourceBaselineAdminNetworkPolicy: adminPolicy,
+	// DeskuBe's: a pool and a desktop made one by one in their project's
+	// repo, a class in the platform repo.
+	draft.ResourceDesktopPool: render("desktop pool", deskgen.PoolManifest, func(s model.DesktopPoolCreate) (draft.Resource, string, string) {
+		return draft.ResourceDesktopPool, s.Namespace, s.Name
+	}),
+	draft.ResourceDesktop: render("desktop", deskgen.DesktopManifest, func(s model.DesktopCreate) (draft.Resource, string, string) {
+		return draft.ResourceDesktop, s.Namespace, s.Name
+	}),
+	draft.ResourceDesktopClass: render("desktop class", deskgen.ClassManifest, func(s model.DesktopClassCreate) (draft.Resource, string, string) {
+		return draft.ResourceDesktopClass, model.ClusterScopeNS, s.Name
+	}),
 }
 
 var adminPolicy = render("admin network policy", netgen.AdminNetworkPolicyManifest, func(s netgen.AdminNetworkPolicySpec) (draft.Resource, string, string) {
@@ -384,7 +409,7 @@ func render[S any](what string, manifest func(S) (path string, content []byte, e
 	}
 }
 
-// StageCreate records a new network-family object in (id, proj)'s draft, its
+// StageCreate records a new object of a create form in (id, proj)'s draft, its
 // form spec rendered to a manifest here, once. The route resolved proj from
 // the object's scope - the tenant repo owning a namespaced object, the
 // platform repo for a cluster-scoped one - so resource only picks the renderer.
