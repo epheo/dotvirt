@@ -82,6 +82,12 @@ func (c *Coordinator) toChangesetItems(proj project.ProjectInfo, entries []draft
 					if err := namedVM(e.SourceFile, current, e.Namespace, e.Name); err != nil {
 						return nil, err
 					}
+					// Refused here as staging refuses it: ApplyEditFor reads
+					// the whole file back, and its refusal, which staleEdit
+					// keeps, would quote the decoder on any document of it.
+					if _, err := vmsIn(e.SourceFile, current); err != nil {
+						return nil, err
+					}
 					out, err := manifest.ApplyEditFor(current, defaultNamespace(e.SourceFile), e.Namespace, e.Name, edit, targetOf(e))
 					if err != nil {
 						return nil, &staleEdit{entry: e, base: c.baseBranch, err: err}

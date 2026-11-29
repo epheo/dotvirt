@@ -74,9 +74,9 @@ func (c *Coordinator) editTarget(read *git.Repo, namespace, name string) (vmFile
 	if err := namedVM(path, content, namespace, name); err != nil {
 		return vmFile{}, err
 	}
-	vms, err := manifest.ParseVMs(path, content, defaultNamespace(path))
+	vms, err := vmsIn(path, content)
 	if err != nil {
-		return vmFile{}, fmt.Errorf("%w: %s does not parse; fix it in git: %v", model.ErrConflict, path, err)
+		return vmFile{}, err
 	}
 	i := slices.IndexFunc(vms, func(vm model.VM) bool { return vm.Namespace == namespace && vm.Name == name })
 	switch {
@@ -86,6 +86,15 @@ func (c *Coordinator) editTarget(read *git.Repo, namespace, name string) (vmFile
 		return vmFile{}, fmt.Errorf("%w: %s declares %s/%s twice; keep one declaration in git", model.ErrConflict, path, namespace, name)
 	}
 	return vmFile{path: path, content: content, vm: vms[i]}, nil
+}
+
+// vmsIn is every VM the file at path declares, as content holds it.
+func vmsIn(path string, content []byte) ([]model.VM, error) {
+	vms, err := manifest.ParseVMs(path, content, defaultNamespace(path))
+	if err != nil {
+		return nil, &WholeFileError{Path: path, Err: fmt.Errorf("%w: %s does not parse; fix it in git: %v", model.ErrConflict, path, err)}
+	}
+	return vms, nil
 }
 
 // namedVM refuses a VM document that leaves its namespace to the directory:
