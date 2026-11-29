@@ -113,6 +113,9 @@ test('history asks again once the caller no longer reads the repo', async ({ pag
 	expect(await fetches(`${vmPath('web-2')}/history`)).toBe(1);
 	await post(page, 'caps/web-prod', { project: { repoRead: false } });
 	await expect.poll(() => fetches(`${vmPath('web-2')}/history`)).toBe(2);
+	const main = page.locator('main');
+	await expect(main.getByText('Change by admin').first()).toBeVisible();
+	await expect(main.getByText('web-2: add data disk')).toHaveCount(0);
 });
 
 test('a VM the caller may no longer list takes its drift and history with it', async ({ page }) => {

@@ -258,9 +258,9 @@ export interface ProjectCaps {
   name: string;
   /**
    * RepoRead is the whole repo: the project's history, a past change's
-   * review and its Undo, and pull requests other than the caller's own. It
-   * needs every namespace of the project in view, and list on every kind
-   * the repo declares in each.
+   * review and its Undo, a merge's title in any history, and pull requests
+   * other than the caller's own. It needs every namespace of the project in
+   * view, and list on every kind the repo declares in each.
    */
   repoRead: boolean;
   /**
@@ -1015,6 +1015,12 @@ export interface Commit {
   merge?: boolean; // a merge commit; reverts against the base branch side
   prNumber?: number /* int */; // the merged PR, when the subject names one
   prURL?: string;
+  /**
+   * Withheld: the caller may not read the whole repo, so Message, Title and
+   * the PR are left out. A merge's subject speaks for every file it
+   * changed, which may name objects the caller cannot read.
+   */
+  withheld?: boolean;
 }
 /**
  * CommitDetail is one past change under review: the commit and what it did, as

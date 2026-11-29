@@ -272,9 +272,11 @@ test('a caller who sees part of a project reads its history one namespace at a t
 	await main.getByRole('link', { name: 'web-prod', exact: true }).click();
 	await expect(page).toHaveURL(/\/changes\/team-web\/web-prod\?tab=history$/);
 
-	// The namespace lists its commits; none opens a review that reads the whole repo.
-	await expect(main.getByText('web-2: add data disk')).toBeVisible();
-	await expect(main.getByRole('button', { name: /web-2: add data disk/ })).toHaveCount(0);
+	// The namespace lists its commits by who made them; none opens a review that
+	// reads the whole repo.
+	await expect(main.getByText('Change by admin')).toHaveCount(2);
+	await expect(main.getByText('web-2: add data disk')).toHaveCount(0);
+	await expect(main.getByRole('button', { name: /Change by admin/ })).toHaveCount(0);
 	await expect(main.getByText('You may not read all of team-web.')).toBeVisible();
 
 	// A deep link to one says the same instead of asking.
@@ -283,13 +285,48 @@ test('a caller who sees part of a project reads its history one namespace at a t
 		main.getByText("A past change's review and its Undo read everything in team-web's repo."),
 	).toBeVisible();
 
-	// The VM's versions still restore; their diffs and reviews read the whole repo.
+	// The VM's versions still restore; their titles, diffs and reviews read the whole repo.
 	await page.goto('/vm/web-prod/web-2?tab=changes');
-	await expect(main.getByText('web-2: add data disk')).toBeVisible();
-	await expect(main.getByRole('link', { name: /web-2: add data disk/ })).toHaveCount(0);
+	await expect(main.getByText('Change by admin')).toHaveCount(2);
+	await expect(main.getByText('web-2: add data disk')).toHaveCount(0);
+	await expect(main.getByRole('link', { name: /Change by admin/ })).toHaveCount(0);
 	await expect(main.getByRole('button', { name: 'Diff', exact: true })).toHaveCount(0);
 	await expect(main.getByRole('button', { name: 'Restore this version' })).toBeVisible();
 	expect(refused).toEqual([]);
+});
+
+// A merge's title speaks for every file it changed, so an object's history
+// shows it only to who reads the whole repo; anyone else learns who changed
+// the object and when.
+test("a reader of the whole repo sees an object's merges by title and pull request", async ({
+	page,
+}) => {
+	await setScenario(page, 'base');
+	await login(page);
+	const main = page.locator('main');
+	await page.goto('/vm/web-prod/web-2');
+	await expect(main.getByText('Last change: web-2: add data disk')).toBeVisible();
+	await page.goto('/networking/web-prod/web-net');
+	await expect(main.getByRole('link', { name: '#42 Attach two VMs to web-net' })).toBeVisible();
+	await expect(main.getByText(/Merged .* by admin/).first()).toBeVisible();
+});
+
+test("a caller who sees part of a project gets who changed an object, never the merge's title", async ({
+	page,
+}) => {
+	await setScenario(page, 'partialrepo');
+	await login(page);
+	const main = page.locator('main');
+	await page.goto('/vm/web-prod/web-2');
+	await expect(main.getByText('Last change by admin')).toHaveAttribute(
+		'title',
+		/only readers of the whole repo see it/,
+	);
+	await expect(main.getByText(/web-2: add data disk/)).toHaveCount(0);
+	await page.goto('/networking/web-prod/web-net');
+	await expect(main.getByText('Change by admin')).toHaveCount(2);
+	await expect(main.getByText(/Attach two VMs|Move web-net/)).toHaveCount(0);
+	await expect(main.getByRole('link', { name: /#4\d/ })).toHaveCount(0);
 });
 
 test('a caller who may not list a kind the repo holds opens only their own pull requests there', async ({

@@ -1,4 +1,4 @@
-import { vmKey, type Proposal } from './api';
+import { vmKey, type Commit, type Proposal } from './api';
 import { changesHref } from './nav';
 
 // The Changes section's selection as URL state, so a review is shareable and
@@ -47,6 +47,12 @@ export function parseReview(q: Pick<URLSearchParams, 'get'>): ReviewSel | null {
 export function sameReview(a: ReviewSel | null, b: ReviewSel | null): boolean {
 	return reviewURL(a) === reviewURL(b);
 }
+
+// A history row's line: the merged PR's title, or who made a change whose
+// title the server withheld.
+export const commitTitle = (c: Commit) => (c.withheld ? `Change by ${c.author}` : c.title);
+export const COMMIT_WITHHELD =
+	'Its title speaks for the whole merge, so only readers of the whole repo see it.';
 
 // Whether the app reviews p: a PR with a branch in the repo (never a fork's),
 // the caller's own or in a repo they read. Any other opens in the forge.

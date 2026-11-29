@@ -15,7 +15,7 @@
 	import { declaredShape } from '#lib/gitops.js';
 	import { runPhase } from '#lib/status.js';
 	import { resource } from '#lib/resource.svelte.js';
-	import { itemKey } from '#lib/review.js';
+	import { COMMIT_WITHHELD, itemKey } from '#lib/review.js';
 	import CapacityUsage from './CapacityUsage.svelte';
 	import Button from './Button.svelte';
 	import { inventory } from '#lib/state/inventory.svelte.js';
@@ -151,8 +151,13 @@
 						{:else if !latest}
 							<span class="text-ink-faint">No merged changes yet.</span>
 						{:else}
-							<span class="min-w-0 truncate text-ink-soft" title={latest.title}>
-								Last change: {latest.title}
+							<span
+								class="min-w-0 truncate text-ink-soft"
+								title={latest.withheld ? COMMIT_WITHHELD : latest.title}
+							>
+								{latest.withheld
+									? `Last change by ${latest.author}`
+									: `Last change: ${latest.title}`}
 							</span>
 							<span class="shrink-0 text-ink-faint">{relativeAge(latest.when)}</span>
 						{/if}
