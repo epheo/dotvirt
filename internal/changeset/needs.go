@@ -105,9 +105,9 @@ func (c *Coordinator) ResyncNeeds(proj project.ProjectInfo, namespace, name stri
 	if err != nil {
 		return nil, err
 	}
-	objs, err := argoObjects(path, content)
+	objs, err := standing(path, content)
 	if err != nil {
-		return nil, &ArgoReadError{Path: path, Cause: err}
+		return nil, err
 	}
 	for _, o := range objs {
 		if o.kind == model.KindVM && o.ref.Namespace == namespace && o.ref.Name == name {
@@ -115,23 +115,4 @@ func (c *Coordinator) ResyncNeeds(proj project.ProjectInfo, namespace, name stri
 		}
 	}
 	return nil, fmt.Errorf("%w: VM %s/%s is not in git", model.ErrNotFound, namespace, name)
-}
-
-// ArgoReadError refuses a file Argo CD reads otherwise than the console.
-// Cause says how, read off the whole file: it may quote any of its
-// documents or name any object it declares.
-type ArgoReadError struct {
-	Path  string
-	Cause error
-}
-
-func (e *ArgoReadError) Error() string {
-	return fmt.Sprintf("%v: %s %v; change it in git", model.ErrConflict, e.Path, e.Cause)
-}
-
-func (e *ArgoReadError) Unwrap() error { return model.ErrConflict }
-
-// Withheld is e as a caller who may not read all of the file hears it.
-func (e *ArgoReadError) Withheld() error {
-	return fmt.Errorf("%w: Argo CD reads %s otherwise than the console; someone who can read the whole repo can see why and change it in git", model.ErrConflict, e.Path)
 }

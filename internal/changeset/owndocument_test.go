@@ -83,21 +83,41 @@ func TestWholeFileWritesRefuseWhatTheyCannotWeigh(t *testing.T) {
 	}
 }
 
-// A whole-file edit's diff shows the file it was staged on; once base moved
-// on, only its object's own document of whatever the file holds now.
-func TestEditBaseIsTheStagedVersionOrTheObjectsOwn(t *testing.T) {
+// A whole-file edit's diff shows a reader of the whole repo the file it was
+// staged on; once base moved on, only its object's own document of whatever
+// the file holds now. Anyone else sees the own document of either side that
+// holds more, and whether they read the whole repo is asked only then.
+func TestEditSidesShowWhatTheCallerReads(t *testing.T) {
 	staged := namedPolicy("networking.k8s.io", "alpha", "allow-web", "web")
-	e := draft.Entry{Kind: draft.KindEdit, Resource: draft.ResourceNetworkPolicy, Namespace: "alpha", Name: "allow-web",
-		SourceFile: "alpha/allow-web.yaml", BaseBlob: git.BlobID([]byte("# kept\n---\n" + staged))}
-	if got := editBase(e, []byte("# kept\n---\n"+staged)); got != "# kept\n---\n"+staged {
-		t.Errorf("base on the staged version = %q, want the file", got)
+	edited := namedPolicy("networking.k8s.io", "alpha", "allow-web", "web-v2")
+	headed := "# beta/deny-hidden opens 5432\n---\n" + staged
+	sibling := namedPolicy("networking.k8s.io", "beta", "deny-hidden", "hidden")
+	entry := func(manifest, pinned string) draft.Entry {
+		return draft.Entry{Kind: draft.KindEdit, Resource: draft.ResourceNetworkPolicy, Namespace: "alpha", Name: "allow-web",
+			SourceFile: "alpha/allow-web.yaml", Manifest: manifest, BaseBlob: git.BlobID([]byte(pinned))}
 	}
-	moved := staged + "---\n" + namedPolicy("networking.k8s.io", "beta", "deny-hidden", "hidden")
-	if got := editBase(e, []byte(moved)); got != staged {
-		t.Errorf("base once a sibling joined = %q, want the object's own document", got)
-	}
-	if got := editBase(e, []byte(namedPolicy("networking.k8s.io", "beta", "deny-hidden", "hidden"))); got != "" {
-		t.Errorf("base once the object left = %q, want none", got)
+	for _, tc := range []struct {
+		what            string
+		e               draft.Entry
+		current         string
+		whole, asked    bool
+		wantYAML, wantB string
+	}{
+		{"on the staged version", entry(edited, headed), headed, true, true, edited, headed},
+		{"once a sibling joined", entry(edited, headed), staged + "---\n" + sibling, true, true, edited, staged},
+		{"once the object left", entry(edited, headed), sibling, true, true, edited, ""},
+		{"beside a header, to a reader of it alone", entry(edited, headed), headed, false, true, edited, staged},
+		{"a restore keeping a header", entry("# kept\n---\n"+edited, staged), staged, false, true, edited, staged},
+		{"of nothing but the document", entry(edited, staged), staged, false, false, edited, staged},
+	} {
+		asked := false
+		yaml, base := editSides(tc.e, []byte(tc.current), func() bool { asked = true; return tc.whole })
+		if yaml != tc.wantYAML || base != tc.wantB {
+			t.Errorf("%s: sides = %q over %q, want %q over %q", tc.what, yaml, base, tc.wantYAML, tc.wantB)
+		}
+		if asked != tc.asked {
+			t.Errorf("%s: asked whether the caller reads the whole repo = %v, want %v", tc.what, asked, tc.asked)
+		}
 	}
 }
 

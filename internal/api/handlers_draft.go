@@ -32,7 +32,7 @@ func (s *Server) handleEdit(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	result, err := s.draft.StageEdit(sc.id, sc.proj, ns, name, req)
-	respond(w, result, err)
+	respond(w, result, s.withheld(r.Context(), sc, err))
 }
 
 // handleEditPreview answers what staging an edit would change, without staging
@@ -47,7 +47,7 @@ func (s *Server) handleEditPreview(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	changes, err := s.draft.PreviewEdit(sc.id, sc.proj, ns, name, edit)
-	respond(w, changes, err)
+	respond(w, changes, s.withheld(r.Context(), sc, err))
 }
 
 // handleCreate stages a new VM. The path carries no namespace, so we peek the
@@ -174,7 +174,7 @@ func (s *Server) handlePropose(w http.ResponseWriter, r *http.Request) {
 	if err == nil {
 		s.proposalOpened(sc)
 	}
-	respond(w, result, err)
+	respond(w, result, s.withheld(r.Context(), sc, err))
 }
 
 // handleDrift answers the VM detail's drift, with the caller's verdict on
@@ -335,10 +335,17 @@ func (s *Server) handleResync(w http.ResponseWriter, r *http.Request) {
 	}
 	result, err := s.draft.Resync(r.Context(), sc.id, sc.proj, ns, name)
 	s.recordTask("Resync", ns, name, sc.id.Username, err == nil)
-	if unread := (*changeset.ArgoReadError)(nil); errors.As(err, &unread) && !s.readsWholeRepo(r.Context(), sc) {
-		err = unread.Withheld()
+	respond(w, result, s.withheld(r.Context(), sc, err))
+}
+
+// withheld is err as sc's caller may hear it: a refusal read off a whole
+// file, which may name or quote objects beside theirs, with its cause only
+// to a reader of the whole repo.
+func (s *Server) withheld(ctx context.Context, sc scope, err error) error {
+	if file := (*changeset.WholeFileError)(nil); errors.As(err, &file) && !s.readsWholeRepo(ctx, sc) {
+		return file.Withheld()
 	}
-	respond(w, result, err)
+	return err
 }
 
 // handleManifest returns the VM's declaration as it exists on the base branch -
