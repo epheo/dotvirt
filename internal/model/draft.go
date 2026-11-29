@@ -397,3 +397,17 @@ type CommitDetail struct {
 	RevertWarning string      `json:"revertWarning,omitempty"`
 	Reverted      bool        `json:"reverted,omitempty"`
 }
+
+// ObjectChange is one declared object's own change in one commit of its
+// history, against the commit's first parent. It carries the object's own
+// document alone, so whoever may read the object reads it, whatever else the
+// commit or the file changed.
+type ObjectChange struct {
+	// Item is the change, its document before and after; absent when the
+	// commit left the document as it was.
+	Item *DraftItem `json:"item,omitempty"`
+	// From and To are the files holding the document before and after, set
+	// when the commit moved it from one file to another.
+	From string `json:"from,omitempty"`
+	To   string `json:"to,omitempty"`
+}

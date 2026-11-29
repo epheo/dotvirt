@@ -285,13 +285,58 @@ test('a caller who sees part of a project reads its history one namespace at a t
 		main.getByText("A past change's review and its Undo read everything in team-web's repo."),
 	).toBeVisible();
 
-	// The VM's versions still restore; their titles, diffs and reviews read the whole repo.
+	// The VM's versions still restore and open their own diffs; their titles
+	// and reviews read the whole repo.
 	await page.goto('/vm/web-prod/web-2?tab=changes');
 	await expect(main.getByText('Change by admin')).toHaveCount(2);
 	await expect(main.getByText('web-2: add data disk')).toHaveCount(0);
 	await expect(main.getByRole('link', { name: /Change by admin/ })).toHaveCount(0);
-	await expect(main.getByRole('button', { name: 'Diff', exact: true })).toHaveCount(0);
+	await expect(main.getByRole('button', { name: 'Diff', exact: true })).toHaveCount(2);
 	await expect(main.getByRole('button', { name: 'Restore this version' })).toBeVisible();
+	expect(refused).toEqual([]);
+});
+
+// A commit may change several objects of one file, so its diff reads the
+// whole repo; one object's own change in it reads that object alone.
+test("a caller who sees part of a project opens an object's own change, never its title", async ({
+	page,
+}) => {
+	await setScenario(page, 'partialrepo');
+	const refused: string[] = [];
+	page.on('response', (r) => {
+		if (r.status() === 403) refused.push(r.url());
+	});
+	const opened: string[] = [];
+	page.on('request', (r) => {
+		if (/\/history\/[0-9a-f]{40}$/.test(new URL(r.url()).pathname)) opened.push(r.url());
+	});
+	await login(page);
+	const main = page.locator('main');
+
+	await page.goto('/vm/web-prod/web-2?tab=changes');
+	const diffs = main.getByRole('button', { name: 'Diff', exact: true });
+	await diffs.first().click();
+	await expect(main.getByText(/data \(50Gi\)/)).toBeVisible();
+	await main.getByText('Manifest diff').click();
+	await expect(main.getByText(/^\+\s+- name: data$/)).toBeVisible();
+	await main.getByRole('button', { name: 'Hide diff' }).click();
+	await expect(main.getByText(/data \(50Gi\)/)).toHaveCount(0);
+	// Opened again, it is the answer already loaded.
+	await diffs.first().click();
+	await expect(main.getByText(/data \(50Gi\)/)).toBeVisible();
+	await expect(main.getByText('web-2: add data disk')).toHaveCount(0);
+	expect(opened.filter((u) => u.includes('/api/vms/web-prod/web-2/history/'))).toHaveLength(1);
+
+	await page.goto('/networking/web-prod/web-net?tab=history');
+	await expect(main.getByText('Change by admin')).toHaveCount(2);
+	await main.getByRole('button', { name: 'Diff', exact: true }).first().click();
+	await expect(
+		main.getByText('Moved from web-prod/web-net.yaml to web-prod/networks/web-net.yaml.'),
+	).toBeVisible();
+	await main.getByRole('button', { name: 'Diff', exact: true }).last().click();
+	await main.getByText('Manifest diff').click();
+	await expect(main.getByText(/^\+.*10\.0\.0\.0\/16/)).toBeVisible();
+	await expect(main.getByText(/Attach two VMs|Move web-net/)).toHaveCount(0);
 	expect(refused).toEqual([]);
 });
 

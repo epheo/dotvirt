@@ -172,13 +172,12 @@
 			{@const ref = policyRef(p)}
 			<FileHistory
 				project={projectOf(p)}
-				name={p.name}
+				object={ref}
 				version={String(inventory.networksVersion)}
 				load={() => api.objectHistory(ref.resource, ref.namespace, ref.name)}
 				restore={canAuthorRef(ref)
 					? (hash) => api.restoreObjectVersion(ref.resource, ref.namespace, ref.name, hash)
 					: undefined}
-				mine={(it) => it.resource === ref.resource && it.name === ref.name}
 			/>
 		{/if}
 	</li>

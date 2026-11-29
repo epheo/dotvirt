@@ -25,7 +25,7 @@ func (c *Coordinator) RestoreVersion(id auth.Identity, proj project.ProjectInfo,
 	if err := c.onBase(read, hash); err != nil {
 		return model.DraftView{}, err
 	}
-	path, err := c.locate(read, draft.Resource(resource), namespace, name)
+	path, err := c.locate(read, kindsOf(draft.Resource(resource)), namespace, name)
 	if err != nil {
 		return model.DraftView{}, err
 	}

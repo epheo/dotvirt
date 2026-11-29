@@ -1,21 +1,31 @@
 import { untrack } from 'svelte';
-import { api, HttpError, type CommitDetail, type Proposal, type ProposalDetail } from '#lib/api.js';
+import {
+	api,
+	HttpError,
+	type CommitDetail,
+	type ObjectChange,
+	type Proposal,
+	type ProposalDetail,
+} from '#lib/api.js';
 import { friendlyError } from '#lib/format.js';
-import { commitKey, prKey } from '#lib/review.js';
+import { commitKey, itemKey, prKey } from '#lib/review.js';
 import { itemLine } from '#lib/tray.js';
 import { inventory } from './inventory.svelte';
 
 // A review is a past commit's or an open PR's items: the same field diff a
-// staged item shows. The Changes panes, the VM page's Changes tab and every
-// object's History card look at the same ones, so a review loads once per
-// key for the session. A commit never changes; a PR's review is keyed on the
-// head the live lane reports, so a push to the PR, from this app or not, is
-// a miss that loads the new version. Denied is the server's 403: its message
-// is the answer, and asking again cannot change it.
+// staged item shows. The Changes panes and the VM page's Changes tab look at
+// the same ones, so a review loads once per key for the session; so does one
+// object's own change in a commit, which its History card opens. A commit
+// never changes; a PR's review is keyed on the head the live lane reports, so
+// a push to the PR, from this app or not, is a miss that loads the new
+// version. Denied is the server's 403: its message is the answer, and asking
+// again cannot change it.
 type Review<T> = { readonly data: T | null; readonly error: string; readonly denied?: boolean };
+type ObjectID = { resource?: string; namespace: string; name: string };
 
 class ReviewCache {
 	#commits = $state<Record<string, Review<CommitDetail>>>({});
+	#objectChanges = $state<Record<string, Review<ObjectChange>>>({});
 	#proposals = $state<Record<string, Review<ProposalDetail>>>({});
 	// Bumped by reset(), so a load started before a sign-out drops its answer.
 	#generation = 0;
@@ -35,6 +45,9 @@ class ReviewCache {
 	commit(project: string, hash: string): Review<CommitDetail> | undefined {
 		return this.#commits[commitKey(project, hash)];
 	}
+	objectChange(object: ObjectID, hash: string): Review<ObjectChange> | undefined {
+		return this.#objectChanges[`${itemKey(object)}@${hash}`];
+	}
 	proposal(project: string, prNumber: number): Review<ProposalDetail> | undefined {
 		return this.#proposals[this.#reviewKey(project, prNumber)];
 	}
@@ -43,6 +56,11 @@ class ReviewCache {
 	// never from a derived.
 	loadCommit(project: string, hash: string) {
 		this.#fill(this.#commits, commitKey(project, hash), () => api.commit(project, hash));
+	}
+	loadObjectChange(object: ObjectID, hash: string) {
+		this.#fill(this.#objectChanges, `${itemKey(object)}@${hash}`, () =>
+			api.objectChange(object, hash),
+		);
 	}
 	// retry asks again after a failure: the head branch is read from the
 	// mirror, so a PR pushed moments ago can answer not-yet.
@@ -78,6 +96,7 @@ class ReviewCache {
 	reset() {
 		this.#generation++;
 		this.#commits = {};
+		this.#objectChanges = {};
 		this.#proposals = {};
 	}
 

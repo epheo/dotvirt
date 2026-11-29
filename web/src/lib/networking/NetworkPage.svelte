@@ -234,13 +234,12 @@
 				{@const ref = networkRef(net)}
 				<FileHistory
 					{project}
-					name={net.name}
+					object={ref}
 					version={String(inventory.networksVersion)}
 					load={() => api.objectHistory(ref.resource, ref.namespace, ref.name)}
 					restore={canAuthorNetwork(net)
 						? (hash) => api.restoreObjectVersion(ref.resource, ref.namespace, ref.name, hash)
 						: undefined}
-					mine={(it) => it.resource === ref.resource && it.name === ref.name}
 				/>
 			{:else}
 				<Card title="History">

@@ -425,8 +425,24 @@ func (s *Server) handleVMHistory(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	commits, err := s.reader.ObjectHistory(sc.proj, "", ns, name, 10)
+	commits, err := s.reader.ObjectHistory(sc.proj, []model.Kind{model.KindVM}, ns, name, 10)
 	s.respondHistory(w, r, sc, commits, err)
+}
+
+// handleVMChange is one VM's own change in one commit of its history, to
+// whoever reads that history: the VM's document alone, so it needs no read
+// of the rest of the repo.
+func (s *Server) handleVMChange(w http.ResponseWriter, r *http.Request) {
+	sc, ns, name, ok := s.vmScope(w, r, dotvirtReads)
+	if !ok {
+		return
+	}
+	hash, ok := pathHash(w, r)
+	if !ok {
+		return
+	}
+	change, err := s.reader.ObjectChange(sc.proj, []model.Kind{model.KindVM}, ns, name, hash)
+	respond(w, change, err)
 }
 
 // respondHistory answers commits, a history narrower than sc's repo, as the
@@ -463,6 +479,17 @@ func withholdSubjects(commits []model.Commit) []model.Commit {
 // hash a history row carries, so no abbreviation is ever resolved server-side.
 var commitHash = regexp.MustCompile(`^[0-9a-f]{40}$`)
 
+// pathHash is the commit a route's path names, held to commitHash; ok=false
+// means the refusal is written.
+func pathHash(w http.ResponseWriter, r *http.Request) (string, bool) {
+	hash := r.PathValue("hash")
+	if !commitHash.MatchString(hash) {
+		fail(w, invalid(errors.New("commit hash must be the full 40-character hash")))
+		return "", false
+	}
+	return hash, true
+}
+
 // handleCommit renders one past commit as semantic items - the Changes pane's
 // review of a merged change, and what reverting it now would do.
 func (s *Server) handleCommit(w http.ResponseWriter, r *http.Request) {
@@ -470,9 +497,8 @@ func (s *Server) handleCommit(w http.ResponseWriter, r *http.Request) {
 	if !ok || !s.gateRepo(w, r, sc, "") {
 		return
 	}
-	hash := r.PathValue("hash")
-	if !commitHash.MatchString(hash) {
-		fail(w, invalid(errors.New("commit hash must be the full 40-character hash")))
+	hash, ok := pathHash(w, r)
+	if !ok {
 		return
 	}
 	detail, err := s.reader.Commit(sc.proj, hash)
@@ -487,9 +513,8 @@ func (s *Server) handleRevertPrune(w http.ResponseWriter, r *http.Request) {
 	if !ok || !s.gateRepo(w, r, sc, "") {
 		return
 	}
-	hash := r.PathValue("hash")
-	if !commitHash.MatchString(hash) {
-		fail(w, invalid(errors.New("commit hash must be the full 40-character hash")))
+	hash, ok := pathHash(w, r)
+	if !ok {
 		return
 	}
 	set, err := s.draft.RevertPrune(sc.id, sc.proj, hash)
