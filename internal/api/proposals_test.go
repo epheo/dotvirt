@@ -103,7 +103,7 @@ func TestProposalsHotPathNeverCallsForge(t *testing.T) {
 	id := auth.Identity{Token: "tok-alice", Username: "alice"}
 	projects := []project.ProjectInfo{{Name: "team-a", Repo: "http://x/r.git"}}
 
-	if got := s.proposalsFor(id, projects, false); got != nil {
+	if got := s.proposalsFor(id, projects, false, nil); got != nil {
 		t.Fatalf("cold cache should yield no lane, got %v", got)
 	}
 	if fd.forgeCalls() != 0 {
@@ -119,7 +119,7 @@ func TestProposalsHotPathNeverCallsForge(t *testing.T) {
 	if s.refreshProposals(true) {
 		t.Fatal("empty cold lane should not wake the hub")
 	}
-	if got := s.proposalsFor(id, projects, false); got == nil || len(got) != 0 {
+	if got := s.proposalsFor(id, projects, false, nil); got == nil || len(got) != 0 {
 		t.Fatalf("after refresh the lane should be cached empty, got %v", got)
 	}
 
@@ -130,7 +130,7 @@ func TestProposalsHotPathNeverCallsForge(t *testing.T) {
 	if !s.refreshProposals(true) {
 		t.Fatal("a new PR should wake the hub")
 	}
-	got := s.proposalsFor(id, projects, false)
+	got := s.proposalsFor(id, projects, false, nil)
 	if len(got) != 1 || got[0].PRNumber != 7 {
 		t.Fatalf("lane = %v, want PR #7", got)
 	}
@@ -147,7 +147,7 @@ func TestProposalsHotPathNeverCallsForge(t *testing.T) {
 	if !s.refreshProposals(true) {
 		t.Fatal("a merged PR should wake the hub")
 	}
-	if got := s.proposalsFor(id, projects, false); len(got) != 0 {
+	if got := s.proposalsFor(id, projects, false, nil); len(got) != 0 {
 		t.Fatalf("lane should be empty after the merge, got %v", got)
 	}
 }
@@ -163,15 +163,15 @@ func TestProposalsLaneIsProjectScoped(t *testing.T) {
 	projects := []project.ProjectInfo{{Name: "team-a", Repo: "http://x/r.git"}}
 	alice := auth.Identity{Token: "tok-alice", Username: "alice"}
 	bob := auth.Identity{Token: "tok-bob", Username: "bob"}
-	s.proposalsFor(alice, projects, false)
-	s.proposalsFor(bob, projects, false)
+	s.proposalsFor(alice, projects, false, nil)
+	s.proposalsFor(bob, projects, false, nil)
 	if !s.refreshProposals(true) {
 		t.Fatal("a PR should wake the hub")
 	}
 	if fd.forgeCalls() != 1 {
 		t.Fatalf("one project watched twice cost %d forge calls; want 1", fd.forgeCalls())
 	}
-	a, b := s.proposalsFor(alice, projects, false), s.proposalsFor(bob, projects, false)
+	a, b := s.proposalsFor(alice, projects, false, nil), s.proposalsFor(bob, projects, false, nil)
 	if len(a) != 1 || !a[0].Mine {
 		t.Fatalf("alice's lane = %+v, want her PR marked mine", a)
 	}
@@ -193,7 +193,7 @@ func TestProposalsHeadMoveWakesHub(t *testing.T) {
 	}}
 	s := NewServer(Deps{Reader: fd, Draft: fd})
 	id := auth.Identity{Token: "tok-alice", Username: "alice"}
-	s.proposalsFor(id, []project.ProjectInfo{{Name: "team-a", Repo: "http://x/r.git"}}, false)
+	s.proposalsFor(id, []project.ProjectInfo{{Name: "team-a", Repo: "http://x/r.git"}}, false, nil)
 	if !s.refreshProposals(true) {
 		t.Fatal("a PR should wake the hub")
 	}
@@ -234,14 +234,14 @@ func TestProposalsPlatformProjectSticky(t *testing.T) {
 	if !s.refreshProposals(true) {
 		t.Fatal("platform PR should wake the hub after a propose tracks it")
 	}
-	if got := s.proposalsFor(id, []project.ProjectInfo{platform}, false); !hasPlatform(got) {
+	if got := s.proposalsFor(id, []project.ProjectInfo{platform}, false, nil); !hasPlatform(got) {
 		t.Fatalf("platform lane = %v, want PR for platform", got)
 	}
 
-	if got := s.proposalsFor(id, teamA, true); !hasPlatform(got) {
+	if got := s.proposalsFor(id, teamA, true, nil); !hasPlatform(got) {
 		t.Fatalf("platform lane dropped by a build whose review failed: %v", got)
 	}
-	if got := s.proposalsFor(id, teamA, false); hasPlatform(got) {
+	if got := s.proposalsFor(id, teamA, false, nil); hasPlatform(got) {
 		t.Fatalf("platform lane survived a build that found no platform authority: %v", got)
 	}
 }
@@ -264,7 +264,7 @@ func TestProposalsTargetExpiry(t *testing.T) {
 	fd := &fakeDraft{prs: map[string]model.Proposal{}}
 	s := NewServer(Deps{Reader: fd, Draft: fd})
 	id := auth.Identity{Token: "tok-bob", Username: "bob"}
-	s.proposalsFor(id, []project.ProjectInfo{{Name: "team-b"}}, false)
+	s.proposalsFor(id, []project.ProjectInfo{{Name: "team-b"}}, false, nil)
 
 	// Age the target past the tracking window.
 	s.propMu.Lock()
@@ -359,7 +359,7 @@ func TestProposalsFailingForgeNotAmplified(t *testing.T) {
 	projects := []project.ProjectInfo{{Name: "team-a", Repo: "http://x/a.git"}, {Name: "team-b", Repo: "http://x/b.git"}}
 
 	for range 5 {
-		s.proposalsFor(id, projects, false)
+		s.proposalsFor(id, projects, false, nil)
 		s.refreshProposals(false)
 	}
 	if got := fd.takeCalls(); got["team-b"] != 1 {
@@ -370,7 +370,7 @@ func TestProposalsFailingForgeNotAmplified(t *testing.T) {
 	fd.fail = "team-a"
 	fd.mu.Unlock()
 	s.refreshProposals(true)
-	if got := s.proposalsFor(id, projects, false); len(got) != 1 || got[0].PRNumber != 7 {
+	if got := s.proposalsFor(id, projects, false, nil); len(got) != 1 || got[0].PRNumber != 7 {
 		t.Fatalf("a failed refresh dropped the last known rows: %v", got)
 	}
 }
@@ -396,7 +396,7 @@ func TestProposalsOpenStreamKeepsTokenWatched(t *testing.T) {
 	}()
 	<-entered
 
-	s.proposalsFor(id, []project.ProjectInfo{{Name: "team-b"}}, false)
+	s.proposalsFor(id, []project.ProjectInfo{{Name: "team-b"}}, false, nil)
 	age := func() {
 		s.propMu.Lock()
 		for key, tgt := range s.propTargets {
@@ -483,7 +483,7 @@ func TestMergedLaneReadsOnHeadMoves(t *testing.T) {
 func TestPlatformLaneReadWithNoTenantWatched(t *testing.T) {
 	fd := &fakeDraft{prs: map[string]model.Proposal{platformProjectName: {Project: platformProjectName, PRNumber: 1}}}
 	s := NewServer(Deps{Reader: fd, Draft: fd, Config: Config{PlatformRepo: "https://forge/dotvirt/platform.git"}})
-	s.proposalsFor(auth.Identity{Token: "tok", Username: "u"}, nil, false)
+	s.proposalsFor(auth.Identity{Token: "tok", Username: "u"}, nil, false, nil)
 	if !s.refreshProposals(true) {
 		t.Fatal("an open platform PR read with no tenant watched should wake the hub")
 	}
@@ -507,21 +507,21 @@ func TestNonReaderColdPlatformLaneNudges(t *testing.T) {
 			return false
 		}
 	}
-	if got := s.proposalsFor(alice, nil, false); got != nil {
+	if got := s.proposalsFor(alice, nil, false, nil); got != nil {
 		t.Fatalf("cold platform lane = %v, want no lane", got)
 	}
 	if !nudged() {
 		t.Fatal("a cold platform lane must nudge the refresher")
 	}
 	s.refreshProposals(false)
-	if got := s.proposalsFor(alice, nil, false); len(got) != 1 || got[0].PRNumber != 1 || !got[0].Mine {
+	if got := s.proposalsFor(alice, nil, false, nil); len(got) != 1 || got[0].PRNumber != 1 || !got[0].Mine {
 		t.Fatalf("after the nudged pass = %+v, want her PR #1", got)
 	}
 	if nudged() {
 		t.Error("a read platform lane nudged again")
 	}
 	teamA := []project.ProjectInfo{{Name: "team-a", Repo: "http://x/a.git"}}
-	if got := s.proposalsFor(alice, teamA, false); len(got) != 1 || got[0].PRNumber != 1 {
+	if got := s.proposalsFor(alice, teamA, false, nil); len(got) != 1 || got[0].PRNumber != 1 {
 		t.Errorf("with team-a unread = %+v, want her platform PR", got)
 	}
 	if !nudged() {

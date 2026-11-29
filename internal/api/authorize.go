@@ -23,6 +23,7 @@ import (
 	"github.com/epheo/dotvirt/internal/desktops"
 	"github.com/epheo/dotvirt/internal/drs"
 	"github.com/epheo/dotvirt/internal/model"
+	"github.com/epheo/dotvirt/internal/project"
 	"github.com/epheo/dotvirt/pkg/tenancy"
 )
 
@@ -902,18 +903,25 @@ func (s *Server) readsRepo(ctx context.Context, sc scope, namespace string) erro
 	if sc.proj.Name == platformProjectName {
 		return nil
 	}
-	namespaces := []string{namespace}
-	if namespace == "" {
-		if s.seesPartOf(sc.proj) {
-			return fmt.Errorf("%w: this needs every namespace of %s in your view", model.ErrForbidden, sc.proj.Name)
-		}
-		namespaces = sc.proj.Namespaces
-	}
-	act, err := s.repoListing(ctx, sc.proj, namespaces)
+	act, err := s.repoRead(ctx, sc.proj, namespace)
 	if err != nil || len(act) == 0 {
 		return err
 	}
 	return s.require(ctx, sc.id, sc.cluster, act)
+}
+
+// repoRead is what reading tenant project proj's repo in namespace asks, in
+// every namespace of it when "": ErrForbidden while the caller sees part of
+// the project.
+func (s *Server) repoRead(ctx context.Context, proj project.ProjectInfo, namespace string) (action, error) {
+	namespaces := []string{namespace}
+	if namespace == "" {
+		if s.seesPartOf(proj) {
+			return nil, fmt.Errorf("%w: this needs every namespace of %s in your view", model.ErrForbidden, proj.Name)
+		}
+		namespaces = proj.Namespaces
+	}
+	return s.repoListing(ctx, proj, namespaces)
 }
 
 // authorNamespaces is the UI's two authoring signals for nss: vms where the

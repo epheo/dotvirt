@@ -259,8 +259,8 @@ export interface ProjectCaps {
   /**
    * RepoRead is the whole repo: the project's history, a past change's
    * review and its Undo, a merge's title in any history, and pull requests
-   * other than the caller's own. It needs every namespace of the project in
-   * view, and list on every kind the repo declares in each.
+   * and merges other than the caller's own. It needs every namespace of the
+   * project in view, and list on every kind the repo declares in each.
    */
   repoRead: boolean;
   /**

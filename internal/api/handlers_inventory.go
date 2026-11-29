@@ -60,7 +60,7 @@ func (s *Server) InventoryForIdentity(ctx context.Context, id auth.Identity) (mo
 	visible := v.names
 	all := s.state.Namespaces()
 	projects := s.resolver.Resolve(all, visible)
-	partial := s.partialProjects(projects)
+	narrow := s.narrowRepos(ctx, v, projects)
 
 	// Live state + topology come from the SA-owned snapshot: the hot path reads
 	// in-memory state, never the cluster, however many subscribers a broadcast
@@ -77,10 +77,10 @@ func (s *Server) InventoryForIdentity(ctx context.Context, id auth.Identity) (mo
 		ListsVMs:  func(ns string) bool { return v.lists(ssarVM, ns) },
 		ListsVMIs: func(ns string) bool { return v.lists(ssarVMI, ns) },
 		ScopeSync: func(p project.ProjectInfo, ps model.ProjectSync) *model.ProjectSync {
-			return s.projectSyncView(ctx, v, p, ps)
+			return s.projectSyncView(ctx, v, p, ps, narrow[p.Name])
 		},
 		RepoPage: s.forge.RepoPage,
-		Whole:    func(p project.ProjectInfo) bool { return !partial[p.Name] },
+		Whole:    func(p project.ProjectInfo) bool { return !narrow[p.Name] },
 	}
 	// Drift comes from the SA-owned Application snapshot (lock-free, watch-fed).
 	// Three states the inventory must NOT conflate: Argo off (s.drift nil: no
@@ -170,14 +170,14 @@ func (s *Server) InventoryForIdentity(ctx context.Context, id auth.Identity) (mo
 	if platformAuthor {
 		propProjects = append(propProjects, s.platformProject())
 	}
-	inv.Proposals = s.proposalsFor(id, propProjects, platformErr != nil)
+	inv.Proposals = s.proposalsFor(id, propProjects, platformErr != nil, narrow)
 	// Watermarks for the out-of-band pulls, scoped to what this caller's pulls
 	// read (watermark.go): a merged network and its badge, or a recorded op,
 	// show live without another tenant's act ever moving this frame. The
 	// verdicts that shape the pulls (netGrants) shape the watermarks too.
 	grants := s.netGrants(ctx, id, userCluster, platformAuthor)
 	inv.NetworksVersion = s.networksWatermark(v, grants)
-	inv.TasksVersion = s.tasksWatermark(s.taskScope(id, projects, v, platformAuthor, grants.nodes))
+	inv.TasksVersion = s.tasksWatermark(s.taskScope(id, projects, v, platformAuthor, grants.nodes, narrow))
 	inv.ReplicationVersion = s.replicationWatermark(ctx, id, userCluster, v)
 	inv.RoutesVersion = s.routesWatermark(ctx, id, userCluster, visible)
 	inv.DesktopsVersion = s.desktopsWatermark(v, repoNamespaces(projects))
@@ -259,19 +259,18 @@ const projectErrorForPartialViewers = "this project's repo failed to apply; some
 
 // projectSyncView is a tenant project's rollup for one caller: the rows it is
 // shown (shownRows). The apply error can name what it may not, so it turns
-// generic once a row is dropped or the caller sees part of the project, who
-// gets no applied revision either.
-func (s *Server) projectSyncView(ctx context.Context, v callerView, p project.ProjectInfo, ps model.ProjectSync) *model.ProjectSync {
+// generic once a row is dropped or the caller does not read the whole repo
+// (narrow), who gets no applied revision either.
+func (s *Server) projectSyncView(ctx context.Context, v callerView, p project.ProjectInfo, ps model.ProjectSync, narrow bool) *model.ProjectSync {
 	out := ps
 	out.Unhealthy = s.shownRows(ctx, v, ps.Unhealthy)
 	out.Hold = s.EmptyHold(p)
-	partial := s.seesPartOf(p)
-	if out.SyncError != "" && (len(out.Unhealthy) < len(ps.Unhealthy) || partial) {
+	if out.SyncError != "" && (len(out.Unhealthy) < len(ps.Unhealthy) || narrow) {
 		out.SyncError = projectErrorForPartialViewers
 	}
-	// The revision moves with every merge Argo applies; a partial viewer's
+	// The revision moves with every merge Argo applies; a narrow caller's
 	// task feed shows them their own alone.
-	if partial {
+	if narrow {
 		out.Revision = ""
 	}
 	return &out

@@ -890,23 +890,38 @@ func (s *Server) seesPartOf(p project.ProjectInfo) bool {
 	return !ok || len(full.Namespaces) > len(p.Namespaces)
 }
 
-// partialProjects names those of projects the caller sees part of: what their
-// repos show narrows to the caller's own. A map lookup per project, on the
-// frame's hot path.
-func (s *Server) partialProjects(projects []project.ProjectInfo) map[string]bool {
-	if s.state == nil || s.resolver == nil {
-		return nil
-	}
+// narrowRepos names those of projects whose repo the caller does not read
+// whole: what their lanes, feed and rollup show narrows to the caller's own.
+// The platform tier keeps its own verdict (canReadPlatform). A read that
+// fails narrows.
+func (s *Server) narrowRepos(ctx context.Context, v callerView, projects []project.ProjectInfo) map[string]bool {
 	var out map[string]bool
 	for _, p := range projects {
-		if p.Name != platformProjectName && s.seesPartOf(p) {
-			if out == nil {
-				out = map[string]bool{}
-			}
-			out[p.Name] = true
+		if p.Name == platformProjectName || s.readsWhole(ctx, v, p) {
+			continue
 		}
+		if out == nil {
+			out = map[string]bool{}
+		}
+		out[p.Name] = true
 	}
 	return out
+}
+
+// readsWhole is readsRepo's verdict on all of p, asked through v: each kind
+// cluster-wide first, so a frame costs a review per kind, not one per project
+// and namespace for a caller every namespace grants.
+func (s *Server) readsWhole(ctx context.Context, v callerView, p project.ProjectInfo) bool {
+	act, err := s.repoRead(ctx, p, "")
+	if err != nil {
+		return false
+	}
+	for _, q := range act {
+		if !v.lists(ssarRef{group: q.Group, resource: q.Resource}, q.Namespace) {
+			return false
+		}
+	}
+	return true
 }
 
 // draftScope resolves the whole-draft routes (GET/DELETE/propose) that carry the

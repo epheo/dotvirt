@@ -61,9 +61,9 @@ type Inputs struct {
 	ScopeSync func(project.ProjectInfo, model.ProjectSync) *model.ProjectSync
 	// RepoPage is the browser URL of a project's repo; nil leaves it unset.
 	RepoPage func(repoURL string) string
-	// Whole reports whether the caller sees every namespace of a project; nil
-	// is yes. Only such a caller gets its Head: a partial viewer's task feed
-	// shows them their own merges alone, and Head would time every other.
+	// Whole reports whether the caller reads a project's whole repo; nil is
+	// yes. Only such a caller gets its Head: anyone else's task feed shows
+	// them their own merges alone, and Head would time every other.
 	Whole func(project.ProjectInfo) bool
 }
 

@@ -2,12 +2,15 @@ package api
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"slices"
+	"sort"
 	"strings"
 	"testing"
+	"time"
 
 	authzv1 "k8s.io/api/authorization/v1"
 	corev1 "k8s.io/api/core/v1"
@@ -17,6 +20,7 @@ import (
 	"github.com/epheo/dotvirt/internal/auth"
 	"github.com/epheo/dotvirt/internal/changeset"
 	"github.com/epheo/dotvirt/internal/eventbus"
+	"github.com/epheo/dotvirt/internal/git"
 	"github.com/epheo/dotvirt/internal/model"
 	"github.com/epheo/dotvirt/internal/project"
 	"github.com/epheo/dotvirt/internal/tasks"
@@ -150,8 +154,9 @@ func TestObjectReadsAskTheirKind(t *testing.T) {
 	}
 }
 
-// A project's rollup shows the rows the caller may list where they live, and
-// the apply error, which can name any of them, only to who reads it all.
+// A project's rollup shows the rows the caller may list where they live. The
+// apply error, which can name any of them, and the applied revision, which
+// moves with every merge, go only to who reads the whole repo.
 func TestProjectSyncViewKeepsWhatTheCallerLists(t *testing.T) {
 	fc := newFakeCluster(t)
 	fc.namespaces = append(fc.namespaces, corev1.Namespace{ObjectMeta: metav1.ObjectMeta{
@@ -168,20 +173,17 @@ func TestProjectSyncViewKeepsWhatTheCallerLists(t *testing.T) {
 		{Group: model.KindNetpol.Group, Kind: model.KindNetpol.Kind, Namespace: "team-a-dev", Name: "web"},
 		{Group: model.KindNetpol.Group, Kind: model.KindNetpol.Kind, Namespace: "team-a-prod", Name: "db"},
 	}}
-	view := func(allow func(*authzv1.ResourceAttributes) bool, p project.ProjectInfo, in model.ProjectSync) *model.ProjectSync {
+	visible := map[string]bool{"team-a-dev": true, "team-a-prod": true}
+	view := func(allow func(*authzv1.ResourceAttributes) bool, in model.ProjectSync, narrow bool) *model.ProjectSync {
 		t.Helper()
 		asked++
-		visible := map[string]bool{}
-		for _, ns := range p.Namespaces {
-			visible[ns] = true
-		}
-		return srv.projectSyncView(context.Background(), viewAsking(srv, fmt.Sprint("tok-", asked), visible, allow), p, in)
+		return srv.projectSyncView(context.Background(), viewAsking(srv, fmt.Sprint("tok-", asked), visible, allow), proj, in, narrow)
 	}
 
 	listsInDev := func(a *authzv1.ResourceAttributes) bool {
 		return a.Verb == verbList && a.Resource == model.KindNetpol.Plural && a.Namespace == "team-a-dev"
 	}
-	got := view(listsInDev, proj, ps)
+	got := view(listsInDev, ps, false)
 	if len(got.Unhealthy) != 1 || got.Unhealthy[0].Name != "web" {
 		t.Errorf("rows = %+v, want web alone", got.Unhealthy)
 	}
@@ -189,27 +191,25 @@ func TestProjectSyncViewKeepsWhatTheCallerLists(t *testing.T) {
 		t.Errorf("error = %q once a row dropped", got.SyncError)
 	}
 
-	got = view(func(*authzv1.ResourceAttributes) bool { return true }, proj, ps)
+	all := func(*authzv1.ResourceAttributes) bool { return true }
+	got = view(all, ps, false)
 	if len(got.Unhealthy) != 2 || got.SyncError != ps.SyncError {
 		t.Errorf("reader of everything got %+v", got)
 	}
 
-	// Nothing dropped, but team-a-prod is out of view: the error can still name it.
-	partial := proj
-	partial.Namespaces = []string{"team-a-dev"}
+	// Nothing dropped, but the caller does not read the whole repo: the error
+	// can still name what they may not list.
 	quiet := model.ProjectSync{SyncError: ps.SyncError}
-	if got = view(listsInDev, partial, quiet); got.SyncError != projectErrorForPartialViewers {
-		t.Errorf("partial viewer read %q", got.SyncError)
+	if got = view(all, quiet, true); got.SyncError != projectErrorForPartialViewers {
+		t.Errorf("narrow caller read %q", got.SyncError)
 	}
 
-	// The applied revision moves with every merge: a partial viewer's feed
-	// shows their own alone.
 	applied := model.ProjectSync{Sync: "Synced", Revision: "ab12cd3"}
-	if got = view(listsInDev, partial, applied); got.Revision != "" {
-		t.Errorf("partial viewer read revision %q", got.Revision)
+	if got = view(all, applied, true); got.Revision != "" {
+		t.Errorf("narrow caller read revision %q", got.Revision)
 	}
-	if got = view(listsInDev, proj, applied); got.Revision != applied.Revision {
-		t.Errorf("whole viewer read revision %q, want %q", got.Revision, applied.Revision)
+	if got = view(all, applied, false); got.Revision != applied.Revision {
+		t.Errorf("whole reader read revision %q, want %q", got.Revision, applied.Revision)
 	}
 }
 
@@ -248,46 +248,183 @@ func TestAProposalOpensForItsAuthorWhenTheRepoIsRefused(t *testing.T) {
 	}
 }
 
-// What a repo shows of its PRs and merges narrows to the caller's own while
-// they see part of the project. Seeing all of it keeps the rows, a missing
-// kind or not: only opening one weighs the kinds.
-func TestRowsNarrowForAPartialViewer(t *testing.T) {
+// kindRepoCluster is team-a over team-a-dev and team-a-prod, its repo
+// declaring DataVolumes in team-a-prod. part sees team-a-dev alone; kindless
+// sees both but lists no DataVolume; whole lists them too.
+func kindRepoCluster(t *testing.T) (*fakeCluster, *planeDraft) {
+	t.Helper()
 	fc := newFakeCluster(t)
-	second := corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: "team-a-prod", Labels: fc.namespaces[0].Labels, Annotations: fc.namespaces[0].Annotations}}
-	fc.namespaces = append(fc.namespaces, second)
-	s := fc.server(gitReads{&planeDraft{}}, Config{BaseBranch: "main"})
-	s.proposals.Put("team-a", teamALane(model.Proposal{PRNumber: 1, Branch: "alice"}, model.Proposal{PRNumber: 2, Branch: "bob"}))
-	full, ok := s.projectByName("team-a")
-	if !ok || len(full.Namespaces) != 2 || full.Repo == "" {
-		t.Fatalf("project = %+v", full)
+	fc.namespaces = append(fc.namespaces, corev1.Namespace{ObjectMeta: metav1.ObjectMeta{
+		Name: "team-a-prod", Labels: fc.namespaces[0].Labels, Annotations: fc.namespaces[0].Annotations,
+	}})
+	fc.readsVMs = func(token, ns string) bool {
+		return ns == "team-a-dev" || ns == "team-a-prod" && token != "part"
 	}
-	part := full
-	part.Namespaces = []string{"team-a-dev"}
-	alice := auth.Identity{Token: "tok", Username: "alice"}
-	numbers := func(rows []model.Proposal) (out []int) {
-		for _, r := range rows {
-			out = append(out, r.PRNumber)
+	fc.ssar = func(token string, a *authzv1.ResourceAttributes) bool {
+		return token == adminToken || token == "whole" && a.Verb == verbList && a.Resource == "datavolumes" && a.Namespace == "team-a-prod"
+	}
+	fc.serveKinds(model.KindDV)
+	return fc, &planeDraft{placed: []changeset.DeclaredKind{{GroupKind: declaresDV, Namespaces: []string{"team-a-prod"}}}}
+}
+
+// What a repo shows of its PRs and merges narrows to the caller's own unless
+// they read all of it: every namespace of the project in view, and every kind
+// it declares listed where it holds it.
+func TestRowsNarrowUnlessTheWholeRepoReads(t *testing.T) {
+	fc, d := kindRepoCluster(t)
+	s := fc.server(gitReads{d}, Config{BaseBranch: "main"})
+	s.proposals.Put("team-a", teamALane(model.Proposal{PRNumber: 1, Branch: "alice"}, model.Proposal{PRNumber: 2, Branch: "bob"}))
+	repo := forge.NormalizeRepoURL(repoTeamA)
+	theirs, others := tasks.Merge{RepoURL: repo, Branch: "alice"}, tasks.Merge{RepoURL: repo, Branch: "bob"}
+	for _, c := range []struct {
+		token string
+		whole bool
+	}{{"part", false}, {"kindless", false}, {"whole", true}, {adminToken, true}} {
+		ctx := context.Background()
+		id := auth.Identity{Token: c.token, Username: "alice"}
+		uc, err := s.clusterF.For(c.token)
+		if err != nil {
+			t.Fatal(err)
+		}
+		v, err := s.viewFor(ctx, id, uc)
+		if err != nil {
+			t.Fatal(err)
+		}
+		projects, err := s.projectsFor(ctx, id, uc)
+		if err != nil || !hasProject(projects, "team-a") {
+			t.Fatalf("%s: projects %+v, %v", c.token, projects, err)
+		}
+		narrow := s.narrowRepos(ctx, v, projects)
+		if narrow["team-a"] == c.whole {
+			t.Errorf("%s: narrow = %v, want whole %v", c.token, narrow, c.whole)
+		}
+		var rows []int
+		for _, r := range s.proposalsFor(id, projects, false, narrow) {
+			rows = append(rows, r.PRNumber)
+		}
+		if want := map[bool][]int{false: {1}, true: {1, 2}}[c.whole]; !slices.Equal(rows, want) {
+			t.Errorf("%s: rows %v, want %v", c.token, rows, want)
+		}
+		sc := s.taskScope(id, projects, v, false, false, narrow)
+		if p, ok := sc.merge(theirs); !ok || p != "team-a" {
+			t.Errorf("%s: own merge = %q, %v", c.token, p, ok)
+		}
+		if _, ok := sc.merge(others); ok != c.whole {
+			t.Errorf("%s: another's merge shows %v, want %v", c.token, ok, c.whole)
+		}
+	}
+}
+
+// A caller who sees every namespace of a project but may not list a kind its
+// repo declares is told nothing of another's change there, a revert quoting
+// it included: no open PR in the frame, no merge in the feed, and no move of
+// their tasks watermark when one lands or applies. Their own stay, titled. A
+// reader of the whole repo gets every one.
+func TestFeedAndLaneTitlesNeedTheWholeRepo(t *testing.T) {
+	fc, d := kindRepoCluster(t)
+	url := "file://" + seedPlatformRepo(t, map[string]string{"README.md": "seed\n"})
+	fc.namespaces[0].Annotations["dotvirt.io/repo"] = url
+	s := fc.server(gitReads{d}, Config{BaseBranch: "main"})
+	s.repos = git.NewRepoSet(t.Context(), "", "", nil, false, nil, time.Hour)
+	s.tasks = tasks.New(s.bus)
+	const secret = "db-prod: open 5432"
+	s.proposals.Put("team-a", teamALane(
+		model.Proposal{PRNumber: 1, Branch: "alice", Title: "web: resize", PRURL: "https://forge/team-a/pulls/1"},
+		model.Proposal{PRNumber: 2, Branch: "bob", Title: secret, PRURL: "https://forge/team-a/pulls/2"},
+		model.Proposal{PRNumber: 3, Branch: "revert/alice", Title: `Revert "` + secret + `" (#2)`, PRURL: "https://forge/team-a/pulls/3"},
+	))
+	kindless := auth.Identity{Token: "kindless", Username: "alice"}
+	whole := auth.Identity{Token: "whole", Username: "carol"}
+	leaks := []string{"db-prod", "pulls/2", "pulls/3"}
+	frame := func(id auth.Identity) (model.Inventory, string) {
+		t.Helper()
+		inv, err := s.InventoryForIdentity(context.Background(), id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		b, _ := json.Marshal(inv)
+		return inv, string(b)
+	}
+	lane := func(id auth.Identity) (out []string) {
+		inv, body := frame(id)
+		if id.Token == kindless.Token {
+			for _, leak := range leaks {
+				if strings.Contains(body, leak) {
+					t.Errorf("kindless frame carries %q", leak)
+				}
+			}
+		}
+		for _, p := range inv.Proposals {
+			out = append(out, fmt.Sprintf("#%d %s %s mine=%v", p.PRNumber, p.Title, p.PRURL, p.Mine))
+		}
+		// The repo's head moves with every merge.
+		if i := slices.IndexFunc(inv.Projects, func(p model.Project) bool { return p.Name == "team-a" }); i < 0 || (inv.Projects[i].Head == "") == (id.Token == whole.Token) {
+			t.Errorf("%s: team-a = %+v, want its head to the whole reader alone", id.Token, inv.Projects)
 		}
 		return out
 	}
-	if got := numbers(s.proposalsFor(alice, []project.ProjectInfo{part}, false)); !slices.Equal(got, []int{1}) {
-		t.Errorf("partial viewer's rows = %v, want their own", got)
+	if got, want := lane(kindless), []string{"#1 web: resize https://forge/team-a/pulls/1 mine=true"}; !slices.Equal(got, want) {
+		t.Errorf("kindless lane %q, want %q", got, want)
 	}
-	if got := numbers(s.proposalsFor(alice, []project.ProjectInfo{full}, false)); !slices.Equal(got, []int{1, 2}) {
-		t.Errorf("a viewer of the whole project got %v", got)
+	if got := lane(whole); len(got) != 3 {
+		t.Errorf("whole reader's lane %q, want every PR", got)
 	}
 
-	repo := forge.NormalizeRepoURL(full.Repo)
-	theirs, others := tasks.Merge{RepoURL: repo, Branch: "alice"}, tasks.Merge{RepoURL: repo, Branch: "bob"}
-	sc := s.taskScope(alice, []project.ProjectInfo{part}, wideView(nil), false, false)
-	if p, ok := sc.merge(theirs); !ok || p != "team-a" {
-		t.Errorf("own merge = %q, %v", p, ok)
+	feed := func(id auth.Identity) (string, []string) {
+		t.Helper()
+		rec := doAs(s, id, http.MethodGet, "/api/tasks")
+		wantStatus(t, rec, http.StatusOK)
+		var rows []string
+		for _, e := range decodeBody[[]model.TaskEntry](t, rec) {
+			rows = append(rows, fmt.Sprintf("#%d %s %s", e.PRNumber, e.Title, e.PRURL))
+		}
+		sort.Strings(rows)
+		return rec.Body.String(), rows
 	}
-	if _, ok := sc.merge(others); ok {
-		t.Error("a partial viewer sees another's merge")
+	mark := func(id auth.Identity) uint64 {
+		t.Helper()
+		inv, _ := frame(id)
+		return inv.TasksVersion
 	}
-	if _, ok := s.taskScope(alice, []project.ProjectInfo{full}, wideView(nil), false, false).merge(others); !ok {
-		t.Error("a viewer of the whole project lost a merge")
+	repo := forge.NormalizeRepoURL(url)
+	merge := func(n int, branch, title string) tasks.Merge {
+		return tasks.Merge{RepoURL: repo, Number: n, Branch: branch, Title: title, URL: fmt.Sprintf("https://forge/team-a/pulls/%d", n),
+			Commit: fmt.Sprintf("c%d", n), By: branch, At: time.Now()}
+	}
+	bobs, revert, own := merge(2, "bob", secret), merge(3, "revert/alice", `Revert "`+secret+`" (#2)`), merge(1, "alice", "web: resize")
+	body, _ := feed(kindless)
+	version := mark(kindless)
+	for _, c := range []struct {
+		what  string
+		act   func()
+		shows bool
+	}{
+		{"bob's merge", func() { s.tasks.RecordMerge(bobs) }, false},
+		{"bob's merge applied", func() { s.applied.answer(bobs, true, true) }, false},
+		{"alice's revert", func() { s.tasks.RecordMerge(revert) }, false},
+		{"alice's revert applied", func() { s.applied.answer(revert, true, true) }, false},
+		{"alice's merge", func() { s.tasks.RecordMerge(own) }, true},
+		{"alice's merge applied", func() { s.applied.answer(own, true, true) }, true},
+	} {
+		c.act()
+		nextBody, rows := feed(kindless)
+		nextVersion := mark(kindless)
+		if moved := nextBody != body; moved != c.shows || (nextVersion != version) != moved {
+			t.Errorf("%s: feed moved %v, watermark moved %v; want both %v", c.what, moved, nextVersion != version, c.shows)
+		}
+		for _, leak := range leaks {
+			if strings.Contains(nextBody, leak) {
+				t.Errorf("%s: kindless feed carries %q: %s", c.what, leak, nextBody)
+			}
+		}
+		if c.shows && !slices.Equal(rows, []string{"#1 web: resize https://forge/team-a/pulls/1"}) {
+			t.Errorf("%s: kindless feed %q, want their own merge titled", c.what, rows)
+		}
+		body, version = nextBody, nextVersion
+	}
+	_, rows := feed(whole)
+	if want := []string{"#1 web: resize https://forge/team-a/pulls/1", "#2 " + secret + " https://forge/team-a/pulls/2", "#3 " + revert.Title + " https://forge/team-a/pulls/3"}; !slices.Equal(rows, want) {
+		t.Errorf("whole reader's feed %q, want %q", rows, want)
 	}
 }
 
