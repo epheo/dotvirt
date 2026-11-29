@@ -107,7 +107,7 @@ func (c *Coordinator) render(id auth.Identity, proj project.ProjectInfo, entries
 				}
 				item.YAML = e.Manifest
 				if current, ok, err := read.LookupOnBranch(c.baseBranch, e.SourceFile); err == nil && ok {
-					item.BaseYAML = string(current)
+					item.BaseYAML = editBase(e, current)
 				}
 				break
 			}
@@ -140,6 +140,19 @@ func (c *Coordinator) render(id auth.Identity, proj project.ProjectInfo, entries
 	view.DefaultTitle = defaultTitle(view)
 	view.DefaultBody = prBody(view, "", id.Username, c.productName())
 	return view, nil
+}
+
+// editBase is the base a whole-file edit's diff shows: current while it is
+// the version staging weighed and pinned e to; once base moved, e's
+// object's own document of it, since the file may declare others by now.
+func editBase(e draft.Entry, current []byte) string {
+	if e.BaseBlob == git.BlobID(current) {
+		return string(current)
+	}
+	if doc, ok := ownDeclaration(e.SourceFile, current, kindsOf(e.Resource), e.Namespace, e.Name); ok {
+		return doc.raw
+	}
+	return ""
 }
 
 // fieldChanges lists what field edit e changes on current, declared in

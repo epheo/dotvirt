@@ -89,8 +89,8 @@ func defaultNamespace(path string) string {
 
 // declaredIndex is one branch's declared objects: which file holds each, and
 // which files hold more than their declared objects (extra documents the
-// index cannot name), so a rewrite or removal of those files is never offered
-// as if it touched only the object asked for.
+// index cannot name, or name apart), so a rewrite or removal of those files is
+// never offered as if it touched only the object asked for.
 type declaredIndex struct {
 	Files     map[model.ObjectRef]string
 	Opaque    map[string]bool
@@ -219,7 +219,7 @@ func indexDeclared(read *git.Repo, branch string) (declaredIndex, error) {
 					}
 				}
 				idx.Placement.Declared = append(idx.Placement.Declared, objs...)
-				if docs != len(objs) {
+				if docs != len(objs) || twinned(objs) {
 					idx.Opaque[path] = true
 				}
 				idx.Placement.Implied = append(idx.Placement.Implied, implied...)
@@ -239,6 +239,18 @@ func indexDeclared(read *git.Repo, branch string) (declaredIndex, error) {
 		}
 		return idx, nil
 	})
+}
+
+// twinned reports whether two of objs share an index key: the same kind,
+// namespace and name under two API groups, or one object declared twice.
+// The index cannot tell them apart, so the gate would weigh one of them only.
+func twinned(objs []GroupRef) bool {
+	for i, o := range objs {
+		if slices.ContainsFunc(objs[i+1:], func(p GroupRef) bool { return p.ObjectRef == o.ObjectRef }) {
+			return true
+		}
+	}
+	return false
 }
 
 // PlacementOnBranch is where branch declares its objects. A tenant

@@ -638,7 +638,7 @@ func TestHeldPriorityNamesTheHolderToListersOnly(t *testing.T) {
 // lockdownReader declares lockdown alone in the platform repo.
 type lockdownReader struct{ *planeDraft }
 
-func (d lockdownReader) ObjectSpec(_ project.ProjectInfo, _ string, _ []model.Kind, _, name string) (model.ObjectSpec, error) {
+func (d lockdownReader) ObjectSpec(_ project.ProjectInfo, _ string, _ []model.Kind, _, name string, _ bool) (model.ObjectSpec, error) {
 	if name != "lockdown" {
 		return model.ObjectSpec{}, fmt.Errorf("%w: %s", model.ErrNotFound, name)
 	}

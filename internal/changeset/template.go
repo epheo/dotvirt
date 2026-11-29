@@ -124,11 +124,18 @@ func (c *Coordinator) StageSaveTemplate(id auth.Identity, commitProj, sourceProj
 	if !found {
 		return model.DraftView{}, fmt.Errorf("%w: VM %s/%s is not in git", model.ErrNotFound, req.SourceNamespace, req.SourceName)
 	}
-	vmYAML, err := srcRead.FileOnBranch(c.baseBranch, vm.SourceFile)
+	file, err := srcRead.FileOnBranch(c.baseBranch, vm.SourceFile)
 	if err != nil {
 		return model.DraftView{}, err
 	}
-	tplYAML, err := vmtemplate.Derive(vmYAML, req.Name, req.Description)
+	// Derive reads the first document of what it is given: the VM's own,
+	// never another object of its file.
+	doc, ok := ownDeclaration(vm.SourceFile, file, []model.Kind{model.KindVM}, req.SourceNamespace, req.SourceName)
+	if !ok {
+		return model.DraftView{}, fmt.Errorf("%w: %s holds %s/%s in a document it shares with other text; set it apart with a separator in git to template it",
+			model.ErrConflict, vm.SourceFile, req.SourceNamespace, req.SourceName)
+	}
+	tplYAML, err := vmtemplate.Derive([]byte(doc.raw), req.Name, req.Description)
 	if err != nil {
 		return model.DraftView{}, err
 	}

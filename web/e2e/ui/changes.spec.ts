@@ -340,6 +340,41 @@ test("a caller who sees part of a project opens an object's own change, never it
 	expect(refused).toEqual([]);
 });
 
+// A file may declare objects of several namespaces: its download and its
+// manifest editor hand a reader of one of them its own document alone, and a
+// reader of the whole repo the file.
+for (const [scenario, whole] of [
+	['partialrepo', false],
+	['base', true],
+] as const) {
+	test(`a ${whole ? 'reader of the whole repo' : 'caller who sees part of a project'} downloads and edits ${whole ? "an object's file" : "an object's own document"}`, async ({
+		page,
+	}) => {
+		await setScenario(page, scenario);
+		await login(page);
+		const main = page.locator('main');
+
+		await page.goto('/vm/web-prod/web-2?tab=configure');
+		await main.getByRole('button', { name: 'Source & sync' }).click();
+		const [file] = await Promise.all([
+			page.waitForEvent('download'),
+			main.getByRole('link', { name: /Download manifest/ }).click(),
+		]);
+		const vm = Buffer.concat(await (await file.createReadStream()).toArray()).toString();
+		expect(vm).toContain('name: data');
+		expect(vm.includes('web-canary')).toBe(whole);
+
+		await page.goto('/networking?tab=firewall');
+		await main
+			.locator('li', { hasText: 'allow-https' })
+			.getByRole('button', { name: 'Edit', exact: true })
+			.click();
+		const manifest = page.getByRole('dialog').getByLabel('Manifest');
+		await expect(manifest).toHaveValue(/name: allow-https/);
+		expect((await manifest.inputValue()).includes('web-canary')).toBe(whole);
+	});
+}
+
 // A merge's title speaks for every file it changed, so an object's history
 // shows it only to who reads the whole repo; anyone else learns who changed
 // the object and when.

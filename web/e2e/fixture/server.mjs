@@ -199,13 +199,38 @@ function networkChange(resource, ns, name, hash) {
 	return null;
 }
 
+// readsWholeRepo is whether the caller reads all of the repo declaring ns.
+function readsWholeRepo(s, ns) {
+	const p = ns === 'cluster' ? null : projectOf(ns);
+	return p ? namespaceCaps(s, p, ns).project.repoRead : clusterCaps(s).platformRead;
+}
+
+// Files declaring an object beside others: each read of one of them answers
+// a reader of the whole repo with the file, anyone else with its own document.
+const OWN_DOCUMENTS = {
+	'vms/web-prod/web-2': {
+		file: 'vms/web-2.yaml',
+		own: web2DataDisk().yaml,
+		rest: 'kind: VirtualMachine\nmetadata:\n  name: web-2-canary\n  namespace: web-canary\n',
+	},
+	'objects/networkpolicy/web-prod/allow-https': {
+		file: 'policies/allow-https.yaml',
+		own: 'apiVersion: networking.k8s.io/v1\nkind: NetworkPolicy\nmetadata:\n  name: allow-https\n  namespace: web-prod\nspec:\n  podSelector: {}\n  ingress:\n  - ports:\n    - port: 443\n',
+		rest: '# web-canary keeps its own 8443 rule\n',
+	},
+};
+
+function ownDocument(s, key, ns) {
+	const d = OWN_DOCUMENTS[key];
+	if (!d) return null;
+	return { file: d.file, content: readsWholeRepo(s, ns) ? `${d.rest}---\n${d.own}` : d.own };
+}
+
 // A history narrower than its repo (an object's, a namespace's), as the server
 // answers it: whole to a reader of the whole repo, else each commit's hash,
 // author and date alone.
 function narrowHistory(s, ns, commits) {
-	const p = ns === 'cluster' ? null : projectOf(ns);
-	const reads = p ? namespaceCaps(s, p, ns).project.repoRead : clusterCaps(s).platformRead;
-	if (reads) return commits;
+	if (readsWholeRepo(s, ns)) return commits;
 	return commits.map(({ hash, shortHash, author, when, merge }) => ({
 		hash,
 		shortHash,
@@ -796,6 +821,22 @@ async function handleAPI(req, res, url) {
 				.slice(0, limit),
 		});
 	}
+	// The edit's read-back. No form holds the spec, so the manifest editor opens.
+	m = path.match(/^\/api\/objects\/([^/]+)\/([^/]+)\/([^/]+)$/);
+	if (m && req.method === 'GET') {
+		const [, resource, ns, name] = m;
+		const doc = ownDocument(s, `objects/${resource}/${ns}/${name}`, ns);
+		if (!doc) return sendText(res, 404, `not found: ${ns}/${name} not on main`);
+		return sendJSON(res, 200, {
+			resource,
+			namespace: ns,
+			name,
+			sourceFile: doc.file,
+			manifest: doc.content,
+			baseBlob: 'f00d',
+			reason: 'the form holds one port per rule',
+		});
+	}
 	m = path.match(/^\/api\/objects\/([^/]+)\/([^/]+)\/([^/]+)\/history$/);
 	if (m) {
 		const project = m[2] === 'cluster' ? 'platform' : (projectOf(m[2])?.name ?? 'platform');
@@ -1084,6 +1125,15 @@ async function handleAPI(req, res, url) {
 			// Imperative runtime verbs: restart / pause / unpause / migrate ...
 			res.writeHead(204);
 			return res.end();
+		}
+		if (sub === 'manifest') {
+			const doc = ownDocument(s, `vms/${ns}/${name}`, ns);
+			if (!doc) return sendText(res, 404, `not found: VM ${ns}/${name} is not in git`);
+			res.writeHead(200, {
+				'Content-Type': 'application/yaml',
+				'Content-Disposition': `attachment; filename="${doc.file.split('/').pop()}"`,
+			});
+			return res.end(doc.content);
 		}
 		if (sub === 'drift') {
 			if (failing('drift')) return sendText(res, 503, 'live cluster state still loading');

@@ -234,7 +234,7 @@ func TestObjectSpecWithoutFormAndVerbatimEdit(t *testing.T) {
 	id := auth.Identity{Username: "alice"}
 	proj := project.ProjectInfo{Name: "platform", Repo: bare}
 
-	got, err := c.ObjectSpec(proj, string(draft.ResourceNetwork), kindsOf(draft.ResourceNetwork), model.ClusterScopeNS, "dc-vlan")
+	got, err := c.ObjectSpec(proj, string(draft.ResourceNetwork), kindsOf(draft.ResourceNetwork), model.ClusterScopeNS, "dc-vlan", true)
 	if err != nil {
 		t.Fatalf("ObjectSpec: %v", err)
 	}
@@ -279,7 +279,7 @@ func TestObjectSpec(t *testing.T) {
 	c := newTestCoordinator(t, false)
 	proj := project.ProjectInfo{Name: "p", Repo: bare}
 
-	got, err := c.ObjectSpec(proj, string(draft.ResourceNetwork), kindsOf(draft.ResourceNetwork), "alpha", "db-net")
+	got, err := c.ObjectSpec(proj, string(draft.ResourceNetwork), kindsOf(draft.ResourceNetwork), "alpha", "db-net", true)
 	if err != nil {
 		t.Fatalf("ObjectSpec: %v", err)
 	}

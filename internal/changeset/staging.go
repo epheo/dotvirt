@@ -297,8 +297,9 @@ func soleDeclarer(idx declaredIndex, refs []model.ObjectRef) (string, error) {
 		want[ref] = true
 	}
 	for ref, p := range idx.Files {
+		// The other object goes unnamed: it may be one the caller cannot read.
 		if p == path && !want[ref] {
-			return "", fmt.Errorf("%w: %s/%s is declared in %s beside other objects; edit it in git", model.ErrConflict, ref.Namespace, ref.Name, path)
+			return "", fmt.Errorf("%w: %s declares other objects beside %s; edit it in git", model.ErrConflict, path, qualified(refs[0].Namespace, refs[0].Name))
 		}
 	}
 	if idx.Opaque[path] {

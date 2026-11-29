@@ -12,10 +12,11 @@ import (
 // Read-only git views served over the API. They live here, not in the transport
 // layer, so branch names and source-file matching stay behind the coordinator.
 
-// Manifest returns a VM's manifest file as committed on the base branch - the
-// raw bytes plus its repo path (the download filename). The git file IS the
-// VM's full definition, so this is dotvirt's VM-export path.
-func (r *Reader) Manifest(proj project.ProjectInfo, namespace, name string) (path string, content []byte, err error) {
+// Manifest returns a VM's declaration as committed on the base branch and its
+// file's repo path (the download filename): dotvirt's VM-export path. A
+// reader of the whole repo (whole) gets the file; anyone else the VM's own
+// document of it, since the file may declare objects they may not read.
+func (r *Reader) Manifest(proj project.ProjectInfo, namespace, name string, whole bool) (path string, content []byte, err error) {
 	read, err := r.read(proj)
 	if err != nil {
 		return "", nil, err
@@ -31,7 +32,14 @@ func (r *Reader) Manifest(proj project.ProjectInfo, namespace, name string) (pat
 	if err != nil {
 		return "", nil, err
 	}
-	return vm.SourceFile, content, nil
+	if whole {
+		return vm.SourceFile, content, nil
+	}
+	doc, ok := ownDeclaration(vm.SourceFile, content, []model.Kind{model.KindVM}, namespace, name)
+	if !ok {
+		return "", nil, readApart(vm.SourceFile, namespace, name)
+	}
+	return vm.SourceFile, []byte(doc.raw), nil
 }
 
 // Templates lists proj's library as committed on the base branch. An unreadable
