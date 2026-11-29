@@ -286,19 +286,58 @@ var (
 	ssarDesktopPools  = ssarRef{desktops.Group, desktops.GVRPool.Resource}
 )
 
-// claimPoolVerbs are the verbs on a claim's pool, any one of which lets verb
-// (patch: a start or stop, delete: a release) act on the claim, as DeskuBe's
-// policy weighs them. On another's claim it is assign or delete. On the
-// caller's own, use stands in for both on a start or stop, and a release asks
-// nothing of the pool.
-func claimPoolVerbs(verb string, own bool) []string {
-	switch {
-	case !own:
-		return []string{"assign", verbDelete}
-	case verb == verbDelete:
+// claimEntitlement is what DeskuBe's vdiclaim-entitlement policy asks, beside
+// verb on claim c itself (patch: a start or stop, delete: a release), of
+// whoever acts on it, own when it is the caller's: any one of the questions,
+// none when the claim verb alone does.
+//
+// Acting for anyone (its actsForAnyone) is assign, or delete on what the claim
+// is on, as no act here creates a claim: of a pool's claim both are asked of
+// the pool by name; of a claim on a desktop, delete of the desktop by name, and
+// assign of every pool of the namespace, a desktop being in no pool to assign
+// on. Anyone else may act on their own claim alone: a start or stop asks use
+// on its pool, or update on its desktop, which DeskuBe's owner role grants by
+// name; a release asks nothing more.
+func claimEntitlement(verb string, c model.DesktopClaim, own bool) []question {
+	if own && verb == verbDelete {
 		return nil
 	}
-	return []string{"use", "assign", verbDelete}
+	var mine question
+	var anyone []question
+	if c.Pool != "" {
+		mine = refQ("use", ssarDesktopPools, c.Namespace)
+		assign, del := refQ("assign", ssarDesktopPools, c.Namespace), refQ(verbDelete, ssarDesktopPools, c.Namespace)
+		mine.Name, assign.Name, del.Name = c.Pool, c.Pool, c.Pool
+		anyone = []question{assign, del}
+	} else {
+		mine = refQ(verbUpdate, ssarDesktops, c.Namespace)
+		del := refQ(verbDelete, ssarDesktops, c.Namespace)
+		mine.Name, del.Name = c.Desktop, c.Desktop
+		anyone = []question{del, refQ("assign", ssarDesktopPools, c.Namespace)}
+	}
+	if !own {
+		return anyone
+	}
+	return append([]question{mine}, anyone...)
+}
+
+// entitlementNeeds says qs, claimEntitlement's, as a refusal names them: the
+// verbs on one object together.
+func entitlementNeeds(qs []question) string {
+	var parts []string
+	for i := 0; i < len(qs); {
+		j, verbs := i, []string{}
+		for ; j < len(qs) && qs[j].Resource == qs[i].Resource && qs[j].Name == qs[i].Name; j++ {
+			verbs = append(verbs, qs[j].Verb)
+		}
+		on := qs[i].Resource + " in " + qs[i].Namespace
+		if qs[i].Name != "" {
+			on = strings.TrimSuffix(qs[i].Resource, "s") + " " + qs[i].Name
+		}
+		parts = append(parts, strings.Join(verbs, " or ")+" on "+on)
+		i = j
+	}
+	return strings.Join(parts, ", or ")
 }
 
 // desktopRestartAction is restarting the desktop name in ns: a read of it, then
@@ -310,19 +349,17 @@ func desktopRestartAction(ns, name string) action {
 	return action{get, patch}
 }
 
-// claimActions open verb on claim of pool in ns, any one allowed: verb on the
-// claim, beside each of the pool verbs on the pool by name.
-func claimActions(verb, ns, pool, claim string, own bool) []action {
-	on := refQ(verb, ssarDesktopClaims, ns)
-	on.Name = claim
-	poolVerbs := claimPoolVerbs(verb, own)
-	if len(poolVerbs) == 0 {
+// claimActions open verb on claim c, any one allowed: verb on the claim by
+// name, beside each of what claimEntitlement asks.
+func claimActions(verb string, c model.DesktopClaim, own bool) []action {
+	on := refQ(verb, ssarDesktopClaims, c.Namespace)
+	on.Name = c.Name
+	asks := claimEntitlement(verb, c, own)
+	if len(asks) == 0 {
 		return []action{{on}}
 	}
-	acts := make([]action, len(poolVerbs))
-	for i, v := range poolVerbs {
-		q := refQ(v, ssarDesktopPools, ns)
-		q.Name = pool
+	acts := make([]action, len(asks))
+	for i, q := range asks {
 		acts[i] = action{on, q}
 	}
 	return acts

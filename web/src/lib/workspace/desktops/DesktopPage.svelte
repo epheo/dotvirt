@@ -3,13 +3,11 @@
 		desktopRef,
 		desktopState,
 		joinClaims,
-		person,
 		sessionLabel,
 		stateLine,
 		unlistedLines,
 		why,
 	} from '#lib/desktops.js';
-	import { relativeAge } from '#lib/format.js';
 	import type { Scope } from '#lib/lenses.js';
 	import { hrefForScope, trailForScope } from '#lib/nav.js';
 	import { desktops } from '#lib/state/desktops.svelte.js';
@@ -18,11 +16,12 @@
 	import DesktopActions from './DesktopActions.svelte';
 	import DesktopGit from './DesktopGit.svelte';
 	import DesktopHistory from './DesktopHistory.svelte';
+	import DesktopPower from './DesktopPower.svelte';
 	import DesktopsFrame from './DesktopsFrame.svelte';
 	import UnlistedNote from './UnlistedNote.svelte';
 
 	// A desktop made one by one: who it is for, what it runs, how it stands,
-	// what git declares of it, and its acts.
+	// its power and why, what git declares of it, and its acts.
 	let { scope }: { scope: Extract<Scope, { kind: 'desktop' }> } = $props();
 
 	const data = $derived(desktops.value?.synced ? desktops.value : null);
@@ -56,13 +55,6 @@
 		const of = desktop.owner ? `Desktop of ${desktop.owner}` : 'Desktop';
 		return desktop.class ? `${of}, class ${desktop.class}` : of;
 	});
-	const claimedBy = $derived(
-		row?.claim
-			? [person(row), row.claim.lastUsed ? `last used ${relativeAge(row.claim.lastUsed)}` : '']
-					.filter(Boolean)
-					.join(', ')
-			: '',
-	);
 	const ROW =
 		'grid grid-cols-[minmax(0,2fr)_minmax(0,3fr)] gap-3 border-t border-line-soft py-2 first:border-t-0';
 </script>
@@ -157,18 +149,18 @@
 							<dt class="text-ink-muted">Session</dt>
 							<dd>{sessionLabel(desktop.session)}</dd>
 						</div>
-						<div class={ROW}>
-							<dt class="text-ink-muted">Running</dt>
-							<dd>{desktop.running ? 'Yes' : 'No'}</dd>
-						</div>
-						{#if claimedBy}
+						{#if desktop.pooled}
 							<div class={ROW}>
-								<dt class="text-ink-muted">Claimed by</dt>
-								<dd>{claimedBy}</dd>
+								<dt class="text-ink-muted">Running</dt>
+								<dd>{desktop.running ? 'Yes' : 'No'}</dd>
 							</div>
 						{/if}
 					</dl>
 				</Card>
+
+				{#if row && !desktop.pooled}
+					<DesktopPower {row} project={scope.project} />
+				{/if}
 
 				{#if desktop.conditions?.length}
 					<Card title="Conditions">

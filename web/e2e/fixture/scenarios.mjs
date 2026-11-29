@@ -2602,6 +2602,70 @@ const desktopsgitheld = {
 	},
 };
 
+// Desktops made one by one in git, each powered otherwise: carol-dev on, on
+// her running claim; erin-dev off in git, her claim running on top; frank-dev
+// on in git and stopped on his claim, which DeskuBe records; gina-dev on in
+// git, stopped by DeskuBe with no claim holding it.
+const declared = (name, owner, over = {}) =>
+	desk('web-prod', name, {
+		owner,
+		claim: owner,
+		...gitOf(`web-prod/desktops/${name}.yaml`),
+		...over,
+	});
+const ownClaim = (owner, desktop, over = {}) => ({
+	namespace: 'web-prod',
+	name: owner,
+	uid: `uid-${owner}`,
+	user: owner,
+	desktop,
+	running: true,
+	phase: 'Bound',
+	...over,
+});
+const stoppedDesk = { running: true, phase: 'Stopped', session: undefined };
+const deskubePower = {
+	...deskubeGit,
+	desktops: [
+		...deskubeGit.desktops,
+		declared('erin-dev', 'erin', { running: false, phase: 'Stopped', session: undefined }),
+		declared('frank-dev', 'frank', { ...stoppedDesk, idleStopped: iso(45) }),
+		declared('gina-dev', 'gina', { ...stoppedDesk, claim: undefined, idleStopped: iso(180) }),
+	],
+	claims: [
+		...deskubeGit.claims,
+		ownClaim('erin', 'erin-dev', {
+			message: 'VdiInstance erin-dev is powered off by its spec.running: an admin turns it on',
+		}),
+		ownClaim('frank', 'frank-dev', { running: false, lastUsed: iso(45) }),
+	],
+};
+const desktopspower = { ...desktops, name: 'desktopspower', desktops: deskubePower };
+// A project viewer: it may change no desktop in git, nor start or stop
+// another's.
+const desktopspowerviewer = {
+	...desktopspower,
+	name: 'desktopspowerviewer',
+	capabilities: { default: { desktop: { create: false, update: false, delete: false } } },
+	desktopCapabilities: Object.fromEntries(
+		['carol-dev', 'erin-dev', 'frank-dev', 'gina-dev'].map((d) => [
+			`web-prod/${d}`,
+			{ power: false, restart: false },
+		]),
+	),
+};
+// frank deleted his claim on frank-dev and made another under its name.
+const desktopspowerreclaimed = {
+	...desktopspower,
+	name: 'desktopspowerreclaimed',
+	desktops: {
+		...deskubePower,
+		claims: deskubePower.claims.map((c) =>
+			c.name === 'frank' ? { ...c, uid: 'uid-frank-anew' } : c,
+		),
+	},
+};
+
 // --- publishing ---
 // The install publishes under apps.example.com. team-web may be turned on and
 // its web-edge namespace, on a VM Network of its own, is not reached; this
@@ -2753,6 +2817,9 @@ export const scenarios = {
 	desktopsgit,
 	desktopsgitviewer,
 	desktopsgitheld,
+	desktopspower,
+	desktopspowerviewer,
+	desktopspowerreclaimed,
 	classquota,
 	replicatedquota,
 	publishing,

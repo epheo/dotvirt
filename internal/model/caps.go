@@ -13,9 +13,10 @@ type Capabilities struct {
 	Desktops  *DesktopCaps   `json:"desktops,omitempty"`
 }
 
-// DesktopCaps are the acts on one desktop, and on a pool's desktop those on
-// Claim, the claim holding it. Each needs the desktops listed in Namespace,
-// and those on the claim the claims too: the routes act on nothing else.
+// DesktopCaps are the acts on one desktop, and those on Claim, the claim
+// holding it: a claim of its pool, or on a desktop made one by one its owner's.
+// Each needs the desktops listed in Namespace, and those on the claim the
+// claims too: the routes act on nothing else.
 type DesktopCaps struct {
 	Namespace string `json:"namespace"`
 	Desktop   string `json:"desktop"`
@@ -25,10 +26,12 @@ type DesktopCaps struct {
 	// Restart is get and patch on the desktop, by its name.
 	Restart bool `json:"restart"`
 	// Power starts and stops the desktop on Claim (patch on it), Release
-	// deletes Claim (delete on it), each beside what DeskuBe's policy asks of
-	// the pool: assign or delete on another's claim; on the caller's own, use
-	// also opens a start or stop, and a release asks nothing of the pool.
-	// Both false without a Claim.
+	// deletes a pool's Claim (delete on it), each beside what DeskuBe's claim
+	// entitlement policy asks: on another's claim, assign, or delete on its
+	// pool or its desktop; on the caller's own, use on its pool or update on
+	// its desktop also opens a start or stop, and a release asks nothing
+	// more. Both false without a Claim, and Release on a desktop made one by
+	// one: deleting its owner's claim changes neither its power nor its home.
 	Power   bool `json:"power"`
 	Release bool `json:"release"`
 }

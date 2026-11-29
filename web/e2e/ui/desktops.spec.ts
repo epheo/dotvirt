@@ -434,14 +434,17 @@ test('a release is held to the claim seen when its menu opened', async ({ page }
 	await expect(poolRows(page)).toHaveCount(3);
 });
 
-test('a desktop made one by one is acted on from its page, by restart alone', async ({ page }) => {
+test("a desktop made one by one is acted on from its page, on its owner's claim, never released", async ({
+	page,
+}) => {
 	await setScenario(page, 'desktops');
 	await login(page);
 	await page.goto('/desktops/team-web/web-prod/desktop/carol-dev');
 	await expect(page.locator('main').getByRole('heading', { level: 1 })).toHaveText('carol-dev');
 	await page.locator('main').getByRole('button', { name: 'Actions for carol-dev' }).click();
 	await expect(page.getByRole('button', { name: 'Restart...' })).toBeEnabled();
-	await expect(page.getByRole('button', { name: /^(Stop|Start|Release\.\.\.)$/ })).toHaveCount(0);
+	await expect(page.getByRole('button', { name: 'Stop', exact: true })).toBeEnabled();
+	await expect(page.getByRole('button', { name: 'Release...' })).toHaveCount(0);
 	await page.keyboard.press('Escape');
 	await page.goto('/desktops/team-web/web-prod');
 	const byOne = page.locator('main').getByRole('table', { name: 'Desktops made one by one' });
@@ -573,16 +576,18 @@ test('a desktop made one by one restarts from its page', async ({ page }) => {
 	await login(page);
 	await page.goto('/desktops/team-web/web-prod/desktop/carol-dev');
 	const main = page.locator('main');
-	await expect(main.getByRole('region', { name: 'Desktop', exact: true })).toContainText(
-		/Claimed by\s*carol/,
+	await expect(main.getByRole('region', { name: 'Power', exact: true })).toContainText(
+		/Owner's claim\s*Running, claim carol/,
 	);
-	// carol's claim on it is no claim of a pool: the rights are asked without it.
+	// carol's claim holds it: the rights are asked of it too.
 	const asked = page.waitForRequest((r) => {
 		const u = new URL(r.url());
 		return u.pathname === '/api/capabilities' && u.searchParams.has('desktops');
 	});
 	await main.getByRole('button', { name: 'Actions for carol-dev' }).click();
-	expect(new URL((await asked).url()).search).toBe('?desktops=web-prod&desktop=carol-dev');
+	expect(new URL((await asked).url()).search).toBe(
+		'?desktops=web-prod&desktop=carol-dev&claim=carol',
+	);
 	await page.getByRole('button', { name: 'Restart...' }).click();
 	const dialog = page.getByRole('dialog');
 	await expect(dialog).toContainText("carol's session, if one is open, ends.");

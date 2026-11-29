@@ -35,6 +35,51 @@ export function joinClaims(desktops: readonly Desktop[], claims: readonly Deskto
 // Who has the desktop: its claim's person, else its declared owner.
 export const person = (r: DesktopRow): string => r.claim?.user || r.desktop.owner || '';
 
+// The claim an act on the desktop addresses: one of its pool, or on a desktop
+// made one by one its owner's, the one claim DeskuBe binds there. A desktop
+// its pool let go of has none.
+export function actingClaim(r: DesktopRow): DesktopClaim | undefined {
+	const { desktop: d, claim: c } = r;
+	if (!c || d.pool) return c;
+	return !d.pooled && !c.pool && !!d.owner && c.user === d.owner ? c : undefined;
+}
+
+// How a desktop made one by one stands in power, as DeskuBe weighs it: what
+// git declares, then its owner's claim on top, then, with no claim holding
+// it, DeskuBe's own stop. next is what turns a stopped one on: git, the
+// claim, its owner claiming it, or with no owner git turning it off and on.
+// claims: whether the caller lists the claims there; where it does not, no
+// claim read says nothing.
+export interface Power {
+	on: boolean;
+	why: string;
+	next?: 'git' | 'claim' | 'owner' | 'cycle';
+}
+
+export function powerOf(d: Desktop, claim: DesktopClaim | undefined, claims: boolean): Power {
+	const declared = (on: boolean) =>
+		d.sourceFile ? `${on ? 'On' : 'Off'} in git` : `Declared ${on ? 'on' : 'off'}`;
+	if (!d.running) {
+		const also = claim && !claim.running ? `, and stopped on ${claim.user}'s claim` : '';
+		return { on: false, why: `${declared(false)}${also}.`, next: 'git' };
+	}
+	if (claim)
+		return claim.running
+			? { on: true, why: `${declared(true)}, and on ${claim.user}'s claim.` }
+			: {
+					on: false,
+					why: `${declared(true)}, and stopped on ${claim.user}'s claim.`,
+					next: 'claim',
+				};
+	if (!d.idleStopped) return { on: true, why: `${declared(true)}.` };
+	const held = claims ? ' with no claim holding it' : '';
+	return {
+		on: false,
+		why: `${declared(true)}, and DeskuBe stopped it${held}.`,
+		next: d.owner ? 'owner' : 'cycle',
+	};
+}
+
 // Every desktop the caller may see: the pools' and the others.
 export const allDesktops = (d: Desktops): Desktop[] =>
 	[...d.pools.flatMap((p) => p.desktops), ...d.desktops].sort(

@@ -109,6 +109,11 @@ type Desktop struct {
 	// Restarting: a restart was asked for that DeskuBe has not rolled out
 	// yet, its status.restart not the request's value.
 	Restarting bool `json:"restarting,omitempty"`
+	// IdleStopped is when DeskuBe stopped a desktop made one by one on top of
+	// what git declares: by its idle stop, or by its owner's claim stopping
+	// it. With no claim holding it, it stays stopped until its owner's claim
+	// starts it, or git turns it off.
+	IdleStopped string `json:"idleStopped,omitempty"`
 	// Pool is the pool controlling it, empty for one made one by one, and
 	// for a pool's desktop its pool let go of.
 	Pool string `json:"pool,omitempty"`

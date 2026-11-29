@@ -386,7 +386,8 @@ rules:
 # or a desktop's owner; the admin grant beside it carries the rest it asks (rolebindings,
 # the desktop's admin Secret). A pairing request is made in its holder's own name only.
 # Delete on pools lets its holders start, stop and release anyone's desktop of them; the
-# desktop writes, restart or delete any desktop there. Never `*` nor seat, which alone
+# desktop writes, restart or delete any desktop there, and start or stop one made one by
+# one on its owner's claim (delete on it). Never `*` nor seat, which alone
 # writes what makes a desktop a pool's, nor a read of vdipairings: a pending one carries
 # its PIN. The platform repo binds it per namespace to the subjects of that namespace's
 # admin grant, its project's Argo sync account among them (<ns>-desktops). The operator

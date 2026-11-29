@@ -400,6 +400,20 @@ func (s *Snapshot) Declarable(readable map[Kind]bool) []model.ObjectRef {
 // it does not hold is no claim of the desktop's: a stranger's is refused.
 func holds(c model.DesktopClaim) bool { return c.Desktop != "" && c.Phase == "Bound" }
 
+// Holds reports whether claim c holds desktop d as DeskuBe binds a claim: one
+// of its pool, or on a desktop made one by one its owner's, the one claim
+// DeskuBe binds there. A pool's desktop also names the claim it is held for
+// by UID, which an act checks against the claim it names.
+func Holds(d model.Desktop, c model.DesktopClaim) bool {
+	switch {
+	case !holds(c) || c.Namespace != d.Namespace || c.Desktop != d.Name:
+		return false
+	case d.Pool != "":
+		return c.Pool == d.Pool
+	}
+	return !d.Pooled && c.Pool == "" && d.Owner != "" && c.User == d.Owner
+}
+
 // Fresh reports whether each of kinds is watched, synced and healthy: what an
 // act reads of them is the cluster's latest.
 func (s *Snapshot) Fresh(kinds ...schema.GroupVersionResource) bool {
@@ -572,6 +586,7 @@ type instanceDoc struct {
 		Address      string                   `json:"address"`
 		SessionState string                   `json:"sessionState"`
 		Restart      string                   `json:"restart"`
+		IdleStopped  string                   `json:"idleStopped"`
 		Conditions   []model.DesktopCondition `json:"conditions"`
 	} `json:"status"`
 }
@@ -580,21 +595,22 @@ func decodeInstance(u *unstructured.Unstructured) (model.Desktop, bool) {
 	doc := decode[instanceDoc](u)
 	asked := u.GetAnnotations()[RestartAnnotation]
 	return model.Desktop{
-		Namespace:  u.GetNamespace(),
-		Name:       u.GetName(),
-		UID:        string(u.GetUID()),
-		Class:      doc.Spec.ClassName,
-		Image:      doc.Spec.Image,
-		Owner:      doc.Spec.Owner,
-		Running:    doc.Spec.Running == nil || *doc.Spec.Running,
-		Phase:      doc.Status.Phase,
-		Address:    doc.Status.Address,
-		Session:    doc.Status.SessionState,
-		Restarting: asked != "" && asked != doc.Status.Restart && len(asked) <= maxRestartBytes,
-		Pool:       madeBy(u),
-		Pooled:     PoolHeld(u),
-		ClaimUID:   u.GetLabels()[claimUIDLabel],
-		Conditions: doc.Status.Conditions,
+		Namespace:   u.GetNamespace(),
+		Name:        u.GetName(),
+		UID:         string(u.GetUID()),
+		Class:       doc.Spec.ClassName,
+		Image:       doc.Spec.Image,
+		Owner:       doc.Spec.Owner,
+		Running:     doc.Spec.Running == nil || *doc.Spec.Running,
+		Phase:       doc.Status.Phase,
+		Address:     doc.Status.Address,
+		Session:     doc.Status.SessionState,
+		Restarting:  asked != "" && asked != doc.Status.Restart && len(asked) <= maxRestartBytes,
+		IdleStopped: doc.Status.IdleStopped,
+		Pool:        madeBy(u),
+		Pooled:      PoolHeld(u),
+		ClaimUID:    u.GetLabels()[claimUIDLabel],
+		Conditions:  doc.Status.Conditions,
 	}, true
 }
 

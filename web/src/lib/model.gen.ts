@@ -52,9 +52,10 @@ export interface Capabilities {
   desktops?: DesktopCaps;
 }
 /**
- * DesktopCaps are the acts on one desktop, and on a pool's desktop those on
- * Claim, the claim holding it. Each needs the desktops listed in Namespace,
- * and those on the claim the claims too: the routes act on nothing else.
+ * DesktopCaps are the acts on one desktop, and those on Claim, the claim
+ * holding it: a claim of its pool, or on a desktop made one by one its owner's.
+ * Each needs the desktops listed in Namespace, and those on the claim the
+ * claims too: the routes act on nothing else.
  */
 export interface DesktopCaps {
   namespace: string;
@@ -70,10 +71,12 @@ export interface DesktopCaps {
   restart: boolean;
   /**
    * Power starts and stops the desktop on Claim (patch on it), Release
-   * deletes Claim (delete on it), each beside what DeskuBe's policy asks of
-   * the pool: assign or delete on another's claim; on the caller's own, use
-   * also opens a start or stop, and a release asks nothing of the pool.
-   * Both false without a Claim.
+   * deletes a pool's Claim (delete on it), each beside what DeskuBe's claim
+   * entitlement policy asks: on another's claim, assign, or delete on its
+   * pool or its desktop; on the caller's own, use on its pool or update on
+   * its desktop also opens a start or stop, and a release asks nothing
+   * more. Both false without a Claim, and Release on a desktop made one by
+   * one: deleting its owner's claim changes neither its power nor its home.
    */
   power: boolean;
   release: boolean;
@@ -572,6 +575,13 @@ export interface Desktop {
    */
   restarting?: boolean;
   /**
+   * IdleStopped is when DeskuBe stopped a desktop made one by one on top of
+   * what git declares: by its idle stop, or by its owner's claim stopping
+   * it. With no claim holding it, it stays stopped until its owner's claim
+   * starts it, or git turns it off.
+   */
+  idleStopped?: string;
+  /**
    * Pool is the pool controlling it, empty for one made one by one, and
    * for a pool's desktop its pool let go of.
    */
@@ -829,6 +839,13 @@ export interface UpdateManifestRequest {
    * stale one is refused. Optional.
    */
   baseBlob?: string;
+}
+/**
+ * DesktopRunningRequest stages a declared desktop's spec.running:
+ * POST /api/objects/desktop/{namespace}/{name}/running.
+ */
+export interface DesktopRunningRequest {
+  running?: boolean;
 }
 /**
  * DraftItem is one pending change rendered for the UI.

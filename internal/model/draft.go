@@ -187,6 +187,12 @@ type UpdateManifestRequest struct {
 	BaseBlob string `json:"baseBlob,omitempty"`
 }
 
+// DesktopRunningRequest stages a declared desktop's spec.running:
+// POST /api/objects/desktop/{namespace}/{name}/running.
+type DesktopRunningRequest struct {
+	Running *bool `json:"running"`
+}
+
 // DraftItem is one pending change rendered for the UI.
 type DraftItem struct {
 	Kind      string   `json:"kind"`               // edit | create | delete
