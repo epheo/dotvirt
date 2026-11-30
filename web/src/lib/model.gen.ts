@@ -272,6 +272,11 @@ export interface NamespaceCaps {
    * or who could author one here but for it, as staging one tells them.
    */
   desktopsOff?: boolean;
+  /**
+   * DesktopsUnknown: whether desktops are on here could not be read, so
+   * both stay false. Told to a caller who could author one here but for it.
+   */
+  desktopsUnknown?: boolean;
   project: ProjectCaps;
 }
 /**

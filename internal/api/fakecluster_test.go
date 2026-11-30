@@ -534,6 +534,7 @@ type planeDraft struct {
 
 	declared    map[model.ObjectRef]string // what DeclaredFiles answers
 	desktopsOff []string                   // namespaces DesktopsOn reads off
+	desktopsErr error                      // what DesktopsOn fails with
 	kinds       []schema.GroupKind         // what DeclaredKinds answers, each unplaced
 	placed      []changeset.DeclaredKind   // and these, where they say
 	staged      bool                       // a call staged something: Get shows a draft
@@ -754,9 +755,10 @@ func (d *planeDraft) DesktopsNeeds(project.ProjectInfo, project.ProjectInfo, str
 	return false, nil, nil
 }
 
-// DesktopsOn reads desktops on wherever desktopsOff does not name.
+// DesktopsOn reads desktops on wherever desktopsOff does not name, and
+// fails with desktopsErr when set.
 func (d *planeDraft) DesktopsOn(_ project.ProjectInfo, ns string) (bool, error) {
-	return !slices.Contains(d.desktopsOff, ns), nil
+	return !slices.Contains(d.desktopsOff, ns), d.desktopsErr
 }
 func (d *planeDraft) ReleaseNeeds(project.ProjectInfo, project.ProjectInfo) ([]changeset.Access, []string, error) {
 	return nil, d.releaseResidue, nil

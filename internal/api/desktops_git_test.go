@@ -2,6 +2,7 @@ package api
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
 	"slices"
 	"strconv"
@@ -538,6 +539,31 @@ func TestDesktopCapsFollowTheTenantKindRule(t *testing.T) {
 				t.Errorf("class caps %+v, want %v", cl.DesktopClass, c.classes)
 			}
 		})
+	}
+}
+
+// Where the platform repo cannot say whether desktops are on, no pool or
+// desktop is offered, and whoever could author one is told it could not be
+// read, never that they may not; the cause stays in the log.
+func TestDesktopCapsSayThePlatformRepoCouldNotBeRead(t *testing.T) {
+	kinds := tenancy.Policy{Allowed: []tenancy.GroupKind{{Group: desktops.Group, Kind: "VdiPool"}, {Group: desktops.Group, Kind: "VdiInstance"}}}
+	fc := newFakeCluster(t)
+	fc.readsVMs = func(token, ns string) bool { return ns == "team-a-dev" }
+	fc.ssar = func(token string, a *authzv1.ResourceAttributes) bool {
+		return token == tenantToken && a.Group == desktops.Group && a.Namespace == "team-a-dev"
+	}
+	fc.serveKinds(model.KindVdiPool, model.KindVdiInstance)
+	d := &planeDraft{desktopsErr: errors.New("platform repo unreachable at forge.internal")}
+	s := fc.server(d, Config{TenantKinds: kinds, PlatformRepo: "https://forge/platform.git"})
+	for token, told := range map[string]bool{tenantToken: true, "nobody": false} {
+		rec := do(s, token, http.MethodGet, "/api/capabilities?namespace=team-a-dev", "")
+		ns := decodeBody[model.Capabilities](t, rec).Namespace
+		if ns.DesktopPool.Create || ns.Desktop.Create || ns.DesktopsOff || ns.DesktopsUnknown != told {
+			t.Errorf("%s: caps %+v, want nothing offered, unknown told=%v", token, ns, told)
+		}
+		if strings.Contains(rec.Body.String(), "forge.internal") {
+			t.Errorf("%s: the cause reached the caller: %s", token, rec.Body.String())
+		}
 	}
 }
 

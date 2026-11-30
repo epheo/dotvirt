@@ -176,6 +176,10 @@ export const DESKTOPS_HELD =
 export const DESKTOPS_OFF_FIX = "a platform admin turns them on from the project's Configure tab.";
 export const desktopsOffWhy = (namespace: string) =>
 	`Desktops are off in ${namespace}: ${DESKTOPS_OFF_FIX}`;
+// The platform repo could not say whether they are on: nothing is offered,
+// and nothing is said to be refused.
+export const desktopsUnknownWhy = (namespace: string) =>
+	`Whether desktops are on in ${namespace} could not be read. Try again in a moment.`;
 // What holds a new pool or desktop back from namespace, for its form's
 // submit, gate being the create's there. Where desktops are off the form's
 // notice carries the fix, so the submit asks only for another place.
@@ -200,6 +204,7 @@ export function desktopGitGate(
 	if (g.ok || ref.namespace === CLUSTER_NS) return g;
 	const c = caps.ns(ref.namespace);
 	if (c?.desktopsHeld) return { ok: false, why: DESKTOPS_HELD };
+	if (c?.desktopsUnknown) return { ok: false, why: desktopsUnknownWhy(ref.namespace) };
 	return c?.desktopsOff ? { ok: false, why: desktopsOffWhy(ref.namespace) } : g;
 }
 
