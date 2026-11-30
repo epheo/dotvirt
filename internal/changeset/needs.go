@@ -3,6 +3,7 @@ package changeset
 import (
 	"encoding/json"
 	"fmt"
+	"strings"
 
 	"github.com/epheo/dotvirt/internal/model"
 	"github.com/epheo/dotvirt/internal/netgen"
@@ -128,7 +129,8 @@ func (c *Coordinator) ResyncNeeds(proj project.ProjectInfo, kind model.Kind, nam
 	return nil, fmt.Errorf("%w: %s %s/%s is not in git", model.ErrNotFound, noun, namespace, name)
 }
 
-// resyncFile is the whole file declaring the object of kind namespace/name.
+// resyncFile is the whole file declaring the object of kind namespace/name,
+// whatever else it declares: the sync applies that one object alone.
 func (c *Coordinator) resyncFile(proj project.ProjectInfo, kind model.Kind, namespace, name string) (string, []byte, error) {
 	if kind == model.KindVM {
 		return c.Manifest(proj, namespace, name, true)
@@ -137,9 +139,17 @@ func (c *Coordinator) resyncFile(proj project.ProjectInfo, kind model.Kind, name
 	if err != nil {
 		return "", nil, err
 	}
-	path, err := c.locate(read, []model.Kind{kind}, namespace, name)
+	idx, err := indexDeclared(read, c.baseBranch)
 	if err != nil {
 		return "", nil, err
+	}
+	ref := refOf(kind, namespace, name)
+	if files := idx.Repeated[ref]; len(files) > 0 {
+		return "", nil, fmt.Errorf("%w: %s/%s is declared in %s; keep one declaration in git", model.ErrConflict, namespace, name, strings.Join(files, " and "))
+	}
+	path, ok := idx.Files[ref]
+	if !ok {
+		return "", nil, fmt.Errorf("%w: %s/%s not on %s", model.ErrNotFound, namespace, name, c.baseBranch)
 	}
 	content, err := read.FileOnBranch(c.baseBranch, path)
 	return path, content, err

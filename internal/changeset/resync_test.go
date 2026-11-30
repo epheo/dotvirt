@@ -3,11 +3,14 @@ package changeset
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 
 	"github.com/epheo/dotvirt/internal/auth"
 	"github.com/epheo/dotvirt/internal/model"
+	"github.com/epheo/dotvirt/internal/netgen"
 	"github.com/epheo/dotvirt/internal/project"
+	"github.com/epheo/dotvirt/pkg/tenancy"
 )
 
 type fakeResyncer struct {
@@ -113,6 +116,37 @@ func TestResyncWeighsWhatTheSyncApplies(t *testing.T) {
 	}
 	if _, err := c.Resync(context.Background(), id, proj, model.KindVM, "alpha", "ghost"); !errors.Is(err, model.ErrNotFound) {
 		t.Errorf("a VM git does not declare: %v", err)
+	}
+}
+
+// A desktop is synced alone whatever its file declares beside it: Argo
+// applies that one resource. Only a desktop several files declare is
+// refused, as which one Argo applies cannot be told.
+func TestResyncSyncsADesktopItsFileSharesAlone(t *testing.T) {
+	const policy = "apiVersion: networking.k8s.io/v1\nkind: NetworkPolicy\nmetadata:\n  name: deny\n  namespace: team-a\nspec:\n  podSelector: {}\n"
+	twice := strings.ReplaceAll(soloManifest("", soloSpec), "name: solo", "name: twice")
+	bare := seedBareFiles(t, map[string][]byte{
+		"team-a/shared.yaml":  []byte(soloManifest("", soloSpec) + "---\n" + policy),
+		"team-a/twice-a.yaml": []byte(twice),
+		"team-a/twice-b.yaml": []byte(twice),
+	})
+	path, grant, err := netgen.DesktopsManifest(netgen.RoleBindingSpec{Namespace: "team-a", Project: "team-a", Kept: []netgen.Subject{user("alice")}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := newTestCoordinator(t, false).WithPlatformRepo(seedBareFiles(t, map[string][]byte{path: grant})).
+		WithTenantKinds(tenancy.Policy{Allowed: []tenancy.GroupKind{{Group: "vdi.desku.be", Kind: "VdiInstance"}}})
+	rs := &fakeResyncer{}
+	c.resyncer = rs
+	proj := project.ProjectInfo{Name: "team-a", Repo: bare}
+	id := auth.Identity{Username: "alice"}
+	if _, err := c.Resync(context.Background(), id, proj, model.KindVdiInstance, "team-a", "solo"); err != nil || !rs.called {
+		t.Errorf("solo, beside a policy in its file: %v, synced %v", err, rs.called)
+	}
+	rs.called = false
+	if _, err := c.Resync(context.Background(), id, proj, model.KindVdiInstance, "team-a", "twice"); !errors.Is(err, model.ErrConflict) ||
+		!strings.Contains(err.Error(), "team-a/twice-a.yaml and team-a/twice-b.yaml") || rs.called {
+		t.Errorf("a desktop two files declare: %v, synced %v", err, rs.called)
 	}
 }
 
