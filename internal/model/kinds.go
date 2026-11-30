@@ -122,9 +122,9 @@ type Resource struct {
 	// their own.
 	NetworkFamily bool
 	// Adopted marks a resource outside the network family that adoption
-	// captures and the object routes read back as its manifest alone: its
-	// create form makes a new one only, no form reads one back, and no route
-	// deletes one.
+	// captures and the object routes read back, edit and delete: its create
+	// form makes a new one only, and its edit form changes what it renders
+	// in place, keeping the rest (changeset.StageObjectForm).
 	Adopted bool
 }
 

@@ -36,6 +36,8 @@ import (
 type desktopsSource struct {
 	failClaims bool
 	held       bool
+	// poolHeld is the seats each pool lab counts held.
+	poolHeld int64
 
 	mu        sync.Mutex
 	instances *watch.FakeWatcher
@@ -78,7 +80,11 @@ func (f *desktopsSource) DynamicListWatch(gvr schema.GroupVersionResource) *cach
 	for _, ns := range []string{"team-a-dev", "team-b-dev"} {
 		switch gvr {
 		case desktops.GVRPool:
-			items = append(items, deskObject("VdiPool", ns, "lab", map[string]any{"className": "workstation", "seats": int64(2)}, nil))
+			var status map[string]any
+			if f.poolHeld > 0 {
+				status = map[string]any{"held": f.poolHeld}
+			}
+			items = append(items, deskObject("VdiPool", ns, "lab", map[string]any{"className": "workstation", "seats": int64(2)}, status))
 		case desktops.GVRInstance:
 			items = append(items, *deskInstance(ns, "solo", "Ready"))
 		case desktops.GVRClaim:

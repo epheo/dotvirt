@@ -274,9 +274,22 @@ func defaultTitle(view model.DraftView) string {
 		if t := valueTitle(view.Items[0]); t != "" {
 			return t
 		}
+		if c, ok := wholeEdit(view.Items[0]); ok {
+			return c.Field + " " + c.To
+		}
 		return verb + " " + list + ": " + changeSummary(view.Items[0].Changes)
 	}
 	return verb + " " + list
+}
+
+// wholeEdit is it's one change when it is its manifest rewritten whole, the
+// row naming its object: "Edit desktop default/brave".
+func wholeEdit(it model.DraftItem) (model.Change, bool) {
+	if len(it.Changes) != 1 {
+		return model.Change{}, false
+	}
+	c := it.Changes[0]
+	return c, c.Action == "change" && c.From == "" && c.To != "" && c.Field == draft.Resource(it.Resource).EditLabel()
 }
 
 // valueTitle says what a one-VM edit sets, the way a reviewer reads it:

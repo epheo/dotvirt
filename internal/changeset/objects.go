@@ -6,6 +6,7 @@ import (
 	"fmt"
 
 	"github.com/epheo/dotvirt/internal/auth"
+	"github.com/epheo/dotvirt/internal/deskgen"
 	"github.com/epheo/dotvirt/internal/draft"
 	"github.com/epheo/dotvirt/internal/git"
 	"github.com/epheo/dotvirt/internal/manifest"
@@ -136,6 +137,9 @@ func (r *Reader) DeclaredKinds(proj project.ProjectInfo) ([]DeclaredKind, error)
 // ObjectSpec reads a declared object of resource back as the form spec its
 // create route accepts, so the same form can edit it. A manifest the form
 // cannot represent (hand-written settings) is refused, never approximated.
+// A desktop kind's form edits its own document in place, keeping what it
+// does not render (StageObjectForm), so only a value it cannot hold, or a
+// document no separator sets apart, refuses it.
 // A resource no form renders reads back as its manifest alone.
 // kinds are those of resource the reader may list where the object lives:
 // one of any other kind reads as undeclared. A reader of the whole repo
@@ -157,20 +161,31 @@ func (r *Reader) ObjectSpec(proj project.ProjectInfo, resource string, kinds []m
 		return model.ObjectSpec{}, err
 	}
 	out := model.ObjectSpec{Resource: resource, Namespace: namespace, Name: name, SourceFile: path}
+	own, apart := ownDeclaration(path, content, kinds, namespace, name)
 	if !whole {
-		doc, ok := ownDeclaration(path, content, kinds, namespace, name)
-		if !ok {
+		if !apart {
 			return model.ObjectSpec{}, readApart(path, namespace, name)
 		}
-		content = []byte(doc.raw)
+		content = []byte(own.raw)
 	}
 	out.Manifest, out.BaseBlob = string(content), git.BlobID(content)
-	if row, _ := model.LookupResource(resource); !row.NetworkFamily {
+	row, _ := model.LookupResource(resource)
+	var spec any
+	switch {
+	case row.Adopted && !apart:
+		out.Reason = "its document shares its file with other text"
 		return out, nil
-	}
-	spec, err := netgen.Decode(content)
-	if err != nil {
-		out.Reason = err.Error()
+	case row.Adopted:
+		if spec, err = deskgen.Read(ownKind(own, kinds), []byte(own.raw), model.ObjectNamespace(namespace), name); err != nil {
+			out.Reason = "a field holds what the form cannot show: " + err.Error()
+			return out, nil
+		}
+	case row.NetworkFamily:
+		if spec, err = netgen.Decode(content); err != nil {
+			out.Reason = err.Error()
+			return out, nil
+		}
+	default:
 		return out, nil
 	}
 	if out.Spec, err = json.Marshal(spec); err != nil {
@@ -179,15 +194,47 @@ func (r *Reader) ObjectSpec(proj project.ProjectInfo, resource string, kinds []m
 	return out, nil
 }
 
+// ownKind is the one of kinds doc declares its object as.
+func ownKind(doc document, kinds []model.Kind) model.Kind {
+	for _, k := range kinds {
+		if k.Kind == doc.ref.Kind {
+			return k
+		}
+	}
+	return model.Kind{}
+}
+
+// editBase is the base-branch file declaring (namespace, name) as one of
+// kinds, and the object's own document of it (apart=false when the file
+// sets none apart). loaded, when set, is the version an editor read, of the
+// file or of that document: one that is no longer base's is refused, since
+// the edit was made on it.
+func (c *Coordinator) editBase(read *git.Repo, kinds []model.Kind, namespace, name, loaded string) (path string, current []byte, own document, apart bool, err error) {
+	if path, err = c.locate(read, kinds, namespace, name); err != nil {
+		return "", nil, document{}, false, err
+	}
+	if current, err = read.FileOnBranch(c.baseBranch, path); err != nil {
+		return "", nil, document{}, false, err
+	}
+	own, apart = ownDeclaration(path, current, kinds, namespace, name)
+	seen := current
+	if apart && loaded == git.BlobID([]byte(own.raw)) {
+		seen = []byte(own.raw)
+	}
+	if err := loadedCurrent(loaded, seen, namespace+"/"+name, c.baseBranch); err != nil {
+		return "", nil, document{}, false, err
+	}
+	return path, current, own, apart, nil
+}
+
 // StageUpdateManifest replaces a declared object's file with req.YAML
 // verbatim - the edit for a manifest no form expresses, on the same
 // whole-file rule as every other edit. The gate holds the new content to
 // exactly the object it replaces: a renamed or extra object is a different
 // change. req.BaseBlob, when set, is the version the editor loaded
-// (ObjectSpec), of the file or of the object's own document in it: one that
-// is no longer base's is refused, since the edit was made on it. A caller who
-// does not read the whole repo replaces the object's own document alone, in
-// place: the text beside it, which they never read, stays as it is.
+// (ObjectSpec), as editBase weighs it. A caller who does not read the whole
+// repo replaces the object's own document alone, in place: the text beside
+// it, which they never read, stays as it is.
 func (c *Coordinator) StageUpdateManifest(id auth.Identity, proj project.ProjectInfo, resource, namespace, name string, req model.UpdateManifestRequest) (model.DraftView, error) {
 	yaml := req.YAML
 	read, err := c.read(proj)
@@ -195,25 +242,13 @@ func (c *Coordinator) StageUpdateManifest(id auth.Identity, proj project.Project
 		return model.DraftView{}, err
 	}
 	kinds := kindsOf(draft.Resource(resource))
-	path, err := c.locate(read, kinds, namespace, name)
+	path, current, own, apart, err := c.editBase(read, kinds, namespace, name, req.BaseBlob)
 	if err != nil {
-		return model.DraftView{}, err
-	}
-	current, err := read.FileOnBranch(c.baseBranch, path)
-	if err != nil {
-		return model.DraftView{}, err
-	}
-	loaded := current
-	if doc, ok := ownDeclaration(path, current, kinds, namespace, name); ok && req.BaseBlob == git.BlobID([]byte(doc.raw)) {
-		loaded = []byte(doc.raw)
-	}
-	if err := loadedCurrent(req.BaseBlob, loaded, namespace+"/"+name, c.baseBranch); err != nil {
 		return model.DraftView{}, err
 	}
 	file, was := yaml, current
 	if !c.readsRepo(id, proj) {
-		own, ok := ownDeclaration(path, current, kinds, namespace, name)
-		if !ok {
+		if !apart {
 			return model.DraftView{}, readApart(path, namespace, name)
 		}
 		in, _ := withOwnDocument(path, current, kinds, namespace, name, yaml)
@@ -222,6 +257,54 @@ func (c *Coordinator) StageUpdateManifest(id auth.Identity, proj project.Project
 	if manifest.SameDocument(was, []byte(yaml)) {
 		return model.DraftView{}, fmt.Errorf("%w: %s/%s already matches git", model.ErrInvalid, namespace, name)
 	}
+	return c.stageEditOf(id, proj, resource, namespace, name, path, current, file)
+}
+
+// StageObjectForm stages a declared pool's, desktop's or class's edit form,
+// raw being the spec it sends, laid over the object's own document as base
+// holds it (deskgen.Overlay): what the form renders is set or removed in
+// place, and the rest of the document, and the text beside it, stay as they
+// are. Its name and its place are set once. loaded is the version the form
+// was read at, as editBase weighs it; the edit then stages as a manifest
+// edit does, through the same gate.
+func (c *Coordinator) StageObjectForm(id auth.Identity, proj project.ProjectInfo, resource, namespace, name string, raw json.RawMessage, loaded string) (model.DraftView, error) {
+	kinds := kindsOf(draft.Resource(resource))
+	if !adoptedOnly(draft.Resource(resource)) || len(kinds) != 1 {
+		return model.DraftView{}, fmt.Errorf("%w: %s has no edit form of its own", model.ErrInvalid, model.ResourceNoun(resource))
+	}
+	f, err := deskgen.FormOf(kinds[0], raw)
+	if err != nil {
+		return model.DraftView{}, fmt.Errorf("%w: invalid %s spec: %v", model.ErrInvalid, model.ResourceNoun(resource), err)
+	}
+	if f.Name != name || f.Namespace != model.ObjectNamespace(namespace) {
+		return model.DraftView{}, fmt.Errorf("%w: the form names %s, not %s: a name and a namespace are set once, and another is a new %s",
+			model.ErrInvalid, qualified(model.DraftNamespace(f.Namespace), f.Name), qualified(namespace, name), model.ResourceNoun(resource))
+	}
+	read, err := c.read(proj)
+	if err != nil {
+		return model.DraftView{}, err
+	}
+	path, current, own, apart, err := c.editBase(read, kinds, namespace, name, loaded)
+	if err != nil {
+		return model.DraftView{}, err
+	}
+	if !apart {
+		return model.DraftView{}, readApart(path, namespace, name)
+	}
+	doc, err := deskgen.Overlay([]byte(own.raw), f)
+	if err != nil {
+		return model.DraftView{}, err
+	}
+	if manifest.SameDocument([]byte(own.raw), doc) {
+		return model.DraftView{}, fmt.Errorf("%w: %s/%s already matches git", model.ErrInvalid, namespace, name)
+	}
+	file, _ := withOwnDocument(path, current, kinds, namespace, name, string(doc))
+	return c.stageEditOf(id, proj, resource, namespace, name, path, current, string(file))
+}
+
+// stageEditOf stages file as the whole-file edit of resource's object
+// namespace/name, declared at path, which base holds as current.
+func (c *Coordinator) stageEditOf(id auth.Identity, proj project.ProjectInfo, resource, namespace, name, path string, current []byte, file string) (model.DraftView, error) {
 	return c.stage(id, proj, draft.Entry{
 		Kind:       draft.KindEdit,
 		Resource:   draft.Resource(resource),

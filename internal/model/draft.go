@@ -178,10 +178,15 @@ type ObjectSpec struct {
 	BaseBlob string `json:"baseBlob,omitempty"`
 }
 
-// UpdateManifestRequest replaces a declared object's manifest verbatim - the
-// edit for what no form expresses: PUT /api/objects/{resource}/{namespace}/{name}.
+// UpdateManifestRequest edits a declared object: PUT
+// /api/objects/{resource}/{namespace}/{name}. YAML replaces its manifest
+// verbatim, the edit for what no form expresses. Spec, of a desktop kind
+// alone, is its edit form: the JSON its create route takes, laid over its
+// document as git holds it, so what the form does not render stays. One of
+// the two is set.
 type UpdateManifestRequest struct {
-	YAML string `json:"yaml"`
+	YAML string          `json:"yaml,omitempty"`
+	Spec json.RawMessage `json:"spec,omitempty" tstype:"unknown"`
 	// BaseBlob is the version the edit was made on (ObjectSpec.BaseBlob); a
 	// stale one is refused. Optional.
 	BaseBlob string `json:"baseBlob,omitempty"`
@@ -191,6 +196,12 @@ type UpdateManifestRequest struct {
 // POST /api/objects/desktop/{namespace}/{name}/running.
 type DesktopRunningRequest struct {
 	Running *bool `json:"running"`
+}
+
+// PoolClosedRequest stages a declared pool's spec.closed:
+// POST /api/objects/desktoppool/{namespace}/{name}/closed.
+type PoolClosedRequest struct {
+	Closed *bool `json:"closed"`
 }
 
 // DraftItem is one pending change rendered for the UI.

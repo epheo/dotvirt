@@ -1,8 +1,9 @@
 // Package deskgen renders DeskuBe's pools, desktops made one by one and
-// classes from the create forms' specs, the way netgen renders networks.
-// Only names are checked here, as they become file paths: what DeskuBe would
-// refuse of a spec is the staging gate's to say (changeset's desktop guard),
-// so a spec renders as sent and is weighed there, like any other write.
+// classes from the create forms' specs, the way netgen renders networks, and
+// lays an edit form's spec over the object as git declares it. Only names are
+// checked here, as they become file paths: what DeskuBe would refuse of a
+// spec is the staging gate's to say (changeset's desktop guard), so a spec
+// renders as sent and is weighed there, like any other write.
 package deskgen
 
 import (
@@ -12,11 +13,21 @@ import (
 	"github.com/epheo/dotvirt/internal/validate"
 )
 
-// PoolManifest renders a new pool in its namespace's directory.
-func PoolManifest(s model.DesktopPoolCreate) (path string, content []byte, err error) {
-	if err := placed(s.Namespace, s.Name); err != nil {
-		return "", nil, err
-	}
+// Form is what one object's form sets of its spec. Set holds each key it
+// renders a value for and Owns every key it renders at all, so a key of Owns
+// that Set lacks is unset. An unset key reads as Defaults says, as DeskuBe
+// reads it.
+type Form struct {
+	Kind      model.Kind
+	Namespace string // empty for a class
+	Name      string
+	Set       map[string]any
+	Owns      []string
+	Defaults  map[string]any
+}
+
+// PoolForm is a pool's form, its closed flag included.
+func PoolForm(s model.DesktopPoolCreate) Form {
 	spec := map[string]any{"className": s.Class, "seats": s.Seats}
 	if s.Warm != 0 {
 		spec["warm"] = s.Warm
@@ -37,15 +48,20 @@ func PoolManifest(s model.DesktopPoolCreate) (path string, content []byte, err e
 		}
 		spec["subjects"] = subjects
 	}
-	return manifest(model.KindVdiPool, s.Namespace, s.Name, spec)
+	if s.Closed {
+		spec["closed"] = true
+	}
+	return Form{
+		Kind: model.KindVdiPool, Namespace: s.Namespace, Name: s.Name, Set: spec,
+		Owns:     []string{"className", "seats", "warm", "assignment", "idleTimeout", "releaseAfter", "subjects", "closed"},
+		Defaults: map[string]any{"warm": 0, "assignment": model.DesktopPersonal, "closed": false},
+	}
 }
 
-// DesktopManifest renders a new desktop made one by one. Its power is always
-// written: git, not DeskuBe's default, says whether it runs.
-func DesktopManifest(s model.DesktopCreate) (path string, content []byte, err error) {
-	if err := placed(s.Namespace, s.Name); err != nil {
-		return "", nil, err
-	}
+// DesktopForm is a desktop's form. Its power is always written: git, not
+// DeskuBe's default, says whether it runs. It renders no image field, so an
+// edit leaves the image as git holds it.
+func DesktopForm(s model.DesktopCreate) Form {
 	spec := map[string]any{"running": s.Running}
 	if s.Class != "" {
 		spec["className"] = s.Class
@@ -56,14 +72,15 @@ func DesktopManifest(s model.DesktopCreate) (path string, content []byte, err er
 	if s.Owner != "" {
 		spec["owner"] = s.Owner
 	}
-	return manifest(model.KindVdiInstance, s.Namespace, s.Name, spec)
+	return Form{
+		Kind: model.KindVdiInstance, Namespace: s.Namespace, Name: s.Name, Set: spec,
+		Owns:     []string{"className", "owner", "running"},
+		Defaults: map[string]any{"running": true},
+	}
 }
 
-// ClassManifest renders a new class, cluster-wide.
-func ClassManifest(s model.DesktopClassCreate) (path string, content []byte, err error) {
-	if err := validate.RequireDNS1123("name", s.Name); err != nil {
-		return "", nil, err
-	}
+// ClassForm is a class's form.
+func ClassForm(s model.DesktopClassCreate) Form {
 	spec := map[string]any{"image": s.Image}
 	if s.IdleTimeout != "" {
 		spec["idleTimeout"] = s.IdleTimeout
@@ -71,7 +88,35 @@ func ClassManifest(s model.DesktopClassCreate) (path string, content []byte, err
 	if s.NestedSandboxes {
 		spec["nestedSandboxes"] = true
 	}
-	return manifest(model.KindVdiClass, "", s.Name, spec)
+	return Form{
+		Kind: model.KindVdiClass, Name: s.Name, Set: spec,
+		Owns:     []string{"image", "idleTimeout", "nestedSandboxes"},
+		Defaults: map[string]any{"nestedSandboxes": false},
+	}
+}
+
+// PoolManifest renders a new pool in its namespace's directory.
+func PoolManifest(s model.DesktopPoolCreate) (path string, content []byte, err error) {
+	if err := placed(s.Namespace, s.Name); err != nil {
+		return "", nil, err
+	}
+	return render(PoolForm(s))
+}
+
+// DesktopManifest renders a new desktop made one by one.
+func DesktopManifest(s model.DesktopCreate) (path string, content []byte, err error) {
+	if err := placed(s.Namespace, s.Name); err != nil {
+		return "", nil, err
+	}
+	return render(DesktopForm(s))
+}
+
+// ClassManifest renders a new class, cluster-wide.
+func ClassManifest(s model.DesktopClassCreate) (path string, content []byte, err error) {
+	if err := validate.RequireDNS1123("name", s.Name); err != nil {
+		return "", nil, err
+	}
+	return render(ClassForm(s))
 }
 
 func placed(namespace, name string) error {
@@ -81,19 +126,19 @@ func placed(namespace, name string) error {
 	return validate.RequireDNS1123("name", name)
 }
 
-func manifest(k model.Kind, namespace, name string, spec map[string]any) (string, []byte, error) {
-	meta := map[string]any{"name": name}
-	if namespace != "" {
-		meta["namespace"] = namespace
+func render(f Form) (string, []byte, error) {
+	meta := map[string]any{"name": f.Name}
+	if f.Namespace != "" {
+		meta["namespace"] = f.Namespace
 	}
 	out, err := yaml.Marshal(map[string]any{
-		"apiVersion": k.APIVersion(),
-		"kind":       k.Kind,
+		"apiVersion": f.Kind.APIVersion(),
+		"kind":       f.Kind.Kind,
 		"metadata":   meta,
-		"spec":       spec,
+		"spec":       f.Set,
 	})
 	if err != nil {
 		return "", nil, err
 	}
-	return k.RepoPath(namespace, name), out, nil
+	return f.Kind.RepoPath(f.Namespace, f.Name), out, nil
 }

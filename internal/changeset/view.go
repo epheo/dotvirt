@@ -101,13 +101,14 @@ func (c *Coordinator) render(id auth.Identity, proj project.ProjectInfo, entries
 			if e.Manifest != "" {
 				// A whole-file replacement: the manifest IS the change. A restore
 				// names its version and lists the fields it moves, best effort;
-				// a template edit has no field model. A desktop's power is named
-				// beside its edit, or alone when nothing else moves.
+				// a template edit has no field model. A desktop's power, or a
+				// pool's closing, is named beside its edit, or alone when nothing
+				// else moves.
 				var current []byte
 				if b, ok, err := read.LookupOnBranch(c.baseBranch, e.SourceFile); err == nil && ok {
 					current = b
 				}
-				power, alone, powered := desktopPower(e, current)
+				power, alone, powered := flagChange(e, current)
 				switch {
 				case e.FromVersion != "":
 					item.Changes = restoreChanges(read, c.baseBranch, e)

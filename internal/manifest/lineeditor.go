@@ -204,12 +204,16 @@ func (e *lineEditor) deleteChild(mapping *yaml.Node, key string) {
 			return
 		}
 		keyIndent := indentOf(e.lines[start])
+		// A block sequence may sit at its key's own indent.
+		val := mapping.Content[i+1]
+		seq := val.Kind == yaml.SequenceNode && val.Style&yaml.FlowStyle == 0
 		last := start
 		for j := start + 1; j < len(e.lines); j++ {
 			if e.skippable(j) {
 				continue
 			}
-			if indentOf(e.lines[j]) <= keyIndent {
+			item := strings.TrimSpace(e.lines[j])
+			if indentOf(e.lines[j]) < keyIndent || indentOf(e.lines[j]) == keyIndent && (!seq || item != "-" && !strings.HasPrefix(item, "- ")) {
 				break
 			}
 			last = j
