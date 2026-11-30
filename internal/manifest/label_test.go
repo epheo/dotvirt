@@ -2,6 +2,7 @@ package manifest
 
 import (
 	"errors"
+	"strings"
 	"testing"
 
 	"github.com/epheo/dotvirt/internal/model"
@@ -40,15 +41,44 @@ func TestSetLabelTouchesOneLine(t *testing.T) {
 	}
 }
 
-// What the editor cannot set on one line is refused, never left as it was.
+// Read as Argo reads it, the result is the file with that one label set:
+// any other change, a sibling label or another document, is caught.
+func TestLabeledAloneReadsTheWholeFile(t *testing.T) {
+	in := "apiVersion: v1\nkind: Namespace\nmetadata:\n  name: web\n  labels:\n    team: web\n---\nkind: ConfigMap\nmetadata:\n  name: c\n"
+	for _, c := range []struct {
+		name, out string
+		ok        bool
+	}{
+		{"the label alone", strings.Replace(in, "    team: web\n", "    team: web\n    vdi.desku.be/desktops: enabled\n", 1), true},
+		{"a sibling dropped", strings.Replace(in, "    team: web\n", "    vdi.desku.be/desktops: enabled\n", 1), false},
+		{"another document changed", strings.Replace(in, "    team: web\n", "    team: web\n    vdi.desku.be/desktops: enabled\n", 1) + "data:\n  a: b\n", false},
+		{"another value", strings.Replace(in, "    team: web\n", "    team: web\n    vdi.desku.be/desktops: \"on\"\n", 1), false},
+		{"not set", in, false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			if n, ok := labeledAlone([]byte(in), []byte(c.out), "vdi.desku.be/desktops", "enabled", webOnly); (ok && n == 1) != c.ok {
+				t.Fatalf("labeled %d, ok %v; want ok %v", n, ok, c.ok)
+			}
+		})
+	}
+}
+
+// What the editor cannot set on one line is refused, never left as it was;
+// so is labels or metadata written through an alias, an anchor or a merge
+// key, whose edit would change what the text beside it says.
 func TestSetLabelRefusesWhatItCannotSet(t *testing.T) {
 	head := "apiVersion: v1\nkind: Namespace\nmetadata:\n  name: web\n"
 	for name, in := range map[string]string{
 		"flow labels":       head + "  labels: {a: b}\n",
 		"flow metadata":     "apiVersion: v1\nkind: Namespace\nmetadata: {name: web}\n",
 		"an anchored value": head + "  labels:\n    vdi.desku.be/desktops: &v off\n",
-		"no such document":  "apiVersion: v1\nkind: Namespace\nmetadata:\n  name: db\n",
-		"not YAML":          head + "  labels: [\n",
+		"labels an alias": head + "  annotations: &l {pod-security.kubernetes.io/enforce: restricted, dotvirt.io/project: team-a}\n" +
+			"  labels: *l\n",
+		"labels anchored":  head + "  labels: &l\n    dotvirt.io/project: team-a\n  annotations: *l\n",
+		"labels merging":   head + "  annotations: &a\n    team: web\n  labels:\n    <<: *a\n    dotvirt.io/project: team-a\n",
+		"metadata merging": "apiVersion: v1\nkind: Namespace\nmetadata:\n  <<: {team: web}\n  name: web\n",
+		"no such document": "apiVersion: v1\nkind: Namespace\nmetadata:\n  name: db\n",
+		"not YAML":         head + "  labels: [\n",
 	} {
 		t.Run(name, func(t *testing.T) {
 			if got, err := SetLabel([]byte(in), "vdi.desku.be/desktops", "enabled", webOnly); !errors.Is(err, model.ErrConflict) {

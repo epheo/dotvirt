@@ -166,15 +166,20 @@ func matchingDoc(content []byte, match Match) (map[string]any, error) {
 		if err := sigsyaml.Unmarshal([]byte(chunk), &doc); err != nil {
 			return nil, err
 		}
-		meta, _ := doc["metadata"].(map[string]any)
-		api, _ := doc["apiVersion"].(string)
-		kind, _ := doc["kind"].(string)
-		name, _ := meta["name"].(string)
-		if doc != nil && match(api, kind, name) {
+		if named(doc, match) {
 			return doc, nil
 		}
 	}
 	return nil, nil
+}
+
+// named reports whether match names doc, a document as data.
+func named(doc map[string]any, match Match) bool {
+	meta, _ := doc["metadata"].(map[string]any)
+	api, _ := doc["apiVersion"].(string)
+	kind, _ := doc["kind"].(string)
+	name, _ := meta["name"].(string)
+	return doc != nil && match(api, kind, name)
 }
 
 var documentSeparator = regexp.MustCompile(`(?m)^---[ \t]*$`)
