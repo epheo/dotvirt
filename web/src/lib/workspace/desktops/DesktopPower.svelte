@@ -2,7 +2,13 @@
 	import { GitBranch } from '@lucide/svelte';
 	import { api } from '#lib/api.js';
 	import { toastStageResult } from '#lib/actions.js';
-	import { actingClaim, desktopRef, powerOf, type DesktopRow } from '#lib/desktops.js';
+	import {
+		actingClaim,
+		desktopRef,
+		idleStopLine,
+		powerOf,
+		type DesktopRow,
+	} from '#lib/desktops.js';
 	import { relativeAge } from '#lib/format.js';
 	import { DESKTOPS_HELD, desktopGitGate } from '#lib/gates.js';
 	import { action } from '#lib/resource.svelte.js';
@@ -81,9 +87,8 @@
 			case 'claim':
 				return `Start it from Actions, on ${claim?.user}'s claim: it runs now.`;
 			case 'owner':
-				return `It starts when ${d.owner} starts it on their claim.`;
 			case 'cycle':
-				return 'With no owner to claim it, it starts again once git turns it off, then on.';
+				return idleStopLine(d.owner);
 		}
 		return '';
 	});

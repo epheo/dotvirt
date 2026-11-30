@@ -2894,7 +2894,8 @@ const desktopsstalledviewer = {
 // Desktops made one by one in git, each powered otherwise: carol-dev on, on
 // her running claim; erin-dev off in git, her claim running on top; frank-dev
 // on in git and stopped on his claim, which DeskuBe records; gina-dev on in
-// git, stopped by DeskuBe with no claim holding it.
+// git, stopped by DeskuBe with no claim holding it; hal-dev the same, with no
+// owner yet.
 const declared = (name, owner, over = {}) =>
 	desk('web-prod', name, {
 		owner,
@@ -2920,6 +2921,7 @@ const deskubePower = {
 		declared('erin-dev', 'erin', { running: false, phase: 'Stopped', session: undefined }),
 		declared('frank-dev', 'frank', { ...stoppedDesk, idleStopped: iso(45) }),
 		declared('gina-dev', 'gina', { ...stoppedDesk, claim: undefined, idleStopped: iso(180) }),
+		declared('hal-dev', undefined, { ...stoppedDesk, idleStopped: iso(60) }),
 	],
 	claims: [
 		...deskubeGit.claims,

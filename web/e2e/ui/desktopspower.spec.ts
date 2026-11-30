@@ -39,7 +39,7 @@ test('each desktop says how git, its owner claim and DeskuBe power it, and what 
 		[
 			'gina-dev',
 			[/In git\s*On/, /Owner's claim\s*None/, /Stopped by DeskuBe\s*3h \d+m ago/],
-			'On in git, and DeskuBe stopped it with no claim holding it. It starts when gina starts it on their claim.',
+			'On in git, and DeskuBe stopped it with no claim holding it. Stopped while idle: gina starts it from the portal.',
 			'Turn off in git',
 		],
 	] as const) {
@@ -120,16 +120,31 @@ test("the owner's claim starts and stops it now, from Actions, and is never rele
 	expect(bodies).toEqual([sent, sent]);
 });
 
-test('with no claim holding it, Actions turns it in git; one not in git says whose claim starts it', async ({
+test('with no claim holding it, Actions turns it in git and says only its owner starts it; one not in git says whose claim does', async ({
 	page,
 }) => {
 	await setScenario(page, 'desktopspower');
 	await login(page);
 	await open(page, 'gina-dev');
 	await actions(page, 'gina-dev').click();
+	// Git already says on, and only gina's claim starts it: no Start, and why.
 	await expect(page.getByRole('button', { name: 'Start', exact: true })).toHaveCount(0);
+	await expect(page.getByRole('button', { name: 'Start in git' })).toHaveCount(0);
 	await expect(page.getByRole('button', { name: 'Stop in git' })).toBeEnabled();
 	await expect(page.getByText('Applies when its pull request merges.')).toBeVisible();
+	const idle = 'Stopped while idle: gina starts it from the portal.';
+	await expect(page.getByText(idle)).toHaveCount(2);
+	await page.keyboard.press('Escape');
+	await expect(power(page).getByText(idle)).toBeVisible();
+
+	// With no owner yet, it starts once one opens it.
+	await open(page, 'hal-dev');
+	const none = 'Stopped while idle; it starts once its owner opens it.';
+	await expect(power(page)).toContainText(none);
+	await actions(page, 'hal-dev').click();
+	await expect(page.getByRole('button', { name: 'Start', exact: true })).toHaveCount(0);
+	await expect(page.getByRole('button', { name: 'Stop in git' })).toBeEnabled();
+	await expect(page.getByText(none)).toHaveCount(2);
 	await page.keyboard.press('Escape');
 
 	await setScenario(page, 'desktopsgit');

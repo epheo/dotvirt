@@ -5,6 +5,7 @@
 	import {
 		actingClaim,
 		desktopRef,
+		idleStopLine,
 		openLabel,
 		person,
 		restartHeld,
@@ -31,7 +32,8 @@
 	// released; one made one by one never is: deleting its owner's claim frees
 	// no seat, keeps its home, and DeskuBe keeps the claim's last stop on it.
 	// One made one by one that no claim of its owner holds, before its first
-	// use, is started and stopped in git instead, through a pull request.
+	// use, is started and stopped in git instead, through a pull request; one
+	// DeskuBe stopped while idle says that only its owner's claim starts it.
 	// Open, on each door serving it, comes first.
 	// The menu, and the dialog it opens, act on the desktop and the claim shown
 	// when the menu opened, each named by its UID, and the desktop by the
@@ -64,7 +66,9 @@
 		const claim = actingClaim(row);
 		const git = !claim && !d.pool && !d.pooled && !!d.sourceFile;
 		const links = d.links?.length ?? 0;
-		const height = (d.pool ? 110 : d.pooled ? 36 : git ? 84 : 64) + (links ? links * 28 + 9 : 0);
+		const idle = git && !!d.idleStopped ? 32 : 0;
+		const height =
+			(d.pool ? 110 : d.pooled ? 36 : git ? 84 : 64) + idle + (links ? links * 28 + 9 : 0);
 		const below = r.bottom + 4 + height <= window.innerHeight;
 		target = {
 			namespace: d.namespace,
@@ -230,6 +234,11 @@
 				<p class="px-3 pb-1 text-[11px] leading-4 text-ink-faint">
 					Applies when its pull request merges.
 				</p>
+				{#if t.desktop.idleStopped}
+					<p class="px-3 pb-1 text-[11px] leading-4 text-ink-muted">
+						{idleStopLine(t.desktop.owner)}
+					</p>
+				{/if}
 			{:else if t.pool || !t.desktop.pooled}
 				<MenuItem
 					disabled={!!power}
