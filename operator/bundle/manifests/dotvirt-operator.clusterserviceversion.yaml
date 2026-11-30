@@ -26,8 +26,8 @@ metadata:
       ]
     capabilities: Seamless Upgrades
     categories: Developer Tools, Modernization & Migration
-    containerImage: quay.io/epheo/dotvirt-operator@sha256:188258b8e3db84f890292392c0ccbe876c0a6f9a34b73f5d23912fedd182d8c1
-    createdAt: "2026-11-27T20:40:00Z"
+    containerImage: quay.io/epheo/dotvirt-operator@sha256:812acd61633b5bc3cf0dfcc9fd51264a9d3ef882539b327b1559a10a248b3530
+    createdAt: "2026-11-30T13:09:28Z"
     description: Installs dotvirt, a GitOps web console for KubeVirt with a point-and-click workflow familiar to virtualization admins, plus its platform/tenant tier.
     features.operators.openshift.io/disconnected: "true"
     features.operators.openshift.io/fips-compliant: "false"
@@ -65,7 +65,7 @@ metadata:
     operatorframework.io/arch.amd64: supported
     operatorframework.io/arch.arm64: supported
     operatorframework.io/os.linux: supported
-  name: dotvirt-operator.v0.2.6
+  name: dotvirt-operator.v0.2.7-rc.3
 spec:
   apiservicedefinitions: {}
   customresourcedefinitions:
@@ -584,10 +584,10 @@ spec:
                       - --health-probe-bind-address=:8081
                     env:
                       - name: RELATED_IMAGE_DOTVIRT
-                        value: quay.io/epheo/dotvirt@sha256:fea7bc5daacbf860c7e21eff888c7e91ff5d5186db4d39a9a1cef34cfc32ec90
+                        value: quay.io/epheo/dotvirt@sha256:59422c932f256b443362071701d9cb684e567652c5b2efb7b2bb203097de2d6c
                       - name: RELATED_IMAGE_FORGEJO
                         value: codeberg.org/forgejo/forgejo:17-rootless@sha256:39362ab93a94c0c9b8b330d2a877ddbb3f02fa8c0cba1b8d686d437b39f36a04
-                    image: quay.io/epheo/dotvirt-operator@sha256:188258b8e3db84f890292392c0ccbe876c0a6f9a34b73f5d23912fedd182d8c1
+                    image: quay.io/epheo/dotvirt-operator@sha256:812acd61633b5bc3cf0dfcc9fd51264a9d3ef882539b327b1559a10a248b3530
                     livenessProbe:
                       httpGet:
                         path: /healthz
@@ -672,12 +672,12 @@ spec:
   provider:
     name: epheo
   relatedImages:
-    - image: quay.io/epheo/dotvirt@sha256:fea7bc5daacbf860c7e21eff888c7e91ff5d5186db4d39a9a1cef34cfc32ec90
+    - image: quay.io/epheo/dotvirt@sha256:59422c932f256b443362071701d9cb684e567652c5b2efb7b2bb203097de2d6c
       name: dotvirt
-    - image: quay.io/epheo/dotvirt-operator@sha256:188258b8e3db84f890292392c0ccbe876c0a6f9a34b73f5d23912fedd182d8c1
-      name: dotvirt-operator-188258b8e3db84f890292392c0ccbe876c0a6f9a34b73f5d23912fedd182d8c1-annotation
+    - image: quay.io/epheo/dotvirt-operator@sha256:812acd61633b5bc3cf0dfcc9fd51264a9d3ef882539b327b1559a10a248b3530
+      name: dotvirt-operator-812acd61633b5bc3cf0dfcc9fd51264a9d3ef882539b327b1559a10a248b3530-annotation
     - image: codeberg.org/forgejo/forgejo:17-rootless@sha256:39362ab93a94c0c9b8b330d2a877ddbb3f02fa8c0cba1b8d686d437b39f36a04
       name: forgejo
-    - image: quay.io/epheo/dotvirt-operator@sha256:188258b8e3db84f890292392c0ccbe876c0a6f9a34b73f5d23912fedd182d8c1
+    - image: quay.io/epheo/dotvirt-operator@sha256:812acd61633b5bc3cf0dfcc9fd51264a9d3ef882539b327b1559a10a248b3530
       name: manager
-  version: 0.2.6
+  version: 0.2.7-rc.3

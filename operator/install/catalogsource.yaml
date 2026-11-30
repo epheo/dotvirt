@@ -10,6 +10,6 @@ metadata:
   namespace: openshift-marketplace
 spec:
   sourceType: grpc
-  image: quay.io/epheo/dotvirt-operator-catalog@sha256:7edb6e09a8ac419be01d04593dd63d39faaf979315b4f26714dfe93a3f0ea681
+  image: quay.io/epheo/dotvirt-operator-catalog@sha256:67c1269d7cfb0d4fbcf6b81c6c56cc1b561522f5cdbd2f1519ce9b144a7c8113
   displayName: dotvirt
   publisher: epheo
