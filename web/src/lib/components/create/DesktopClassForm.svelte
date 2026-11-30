@@ -5,7 +5,7 @@
 	import { clusterObjectGate } from '#lib/gates.js';
 	import { action } from '#lib/resource.svelte.js';
 	import { desktops } from '#lib/state/desktops.svelte.js';
-	import { ui } from '#lib/state/ui.svelte.js';
+	import { ui, type DesktopInitial } from '#lib/state/ui.svelte.js';
 	import { NAME_HINT, validName } from '#lib/validate.js';
 	import Consequence from '../Consequence.svelte';
 	import SheetBody from './SheetBody.svelte';
@@ -14,14 +14,25 @@
 	import { FIELD, HELP, LABEL, stagePath, useSheet } from './sheet.svelte.js';
 
 	// A new class, cluster-wide, in the platform's repo: the image its desktops
-	// run, and how long one sits idle before it stops.
-	let { chooser, onclose }: { chooser: Snippet; onclose: () => void } = $props();
+	// run, and how long one sits idle before it stops. Read back from git
+	// (initial) it edits that class, its name set once.
+	let {
+		chooser,
+		initial,
+		onclose,
+	}: {
+		chooser?: Snippet;
+		initial?: Extract<DesktopInitial, { make: 'class' }>;
+		onclose: () => void;
+	} = $props();
 
 	const sheet = useSheet();
-	let name = $state('');
-	let image = $state('');
-	let idleTimeout = $state('');
-	let nestedSandboxes = $state(false);
+	// svelte-ignore state_referenced_locally
+	const was = initial?.spec;
+	let name = $state(was?.name ?? '');
+	let image = $state(was?.image ?? '');
+	let idleTimeout = $state(was?.idleTimeout ?? '');
+	let nestedSandboxes = $state(!!was?.nestedSandboxes);
 
 	const request = $derived.by((): DesktopClassCreate => {
 		const req: DesktopClassCreate = { name, image: image.trim() };
@@ -31,8 +42,8 @@
 	});
 	const refusals = $derived(classRefusals(request));
 	const idle = $derived(refusals.find((r) => r.path === 'spec.idleTimeout')?.why ?? '');
-	const taken = $derived(!!desktops.value?.classes.some((c) => c.name === name));
-	const gate = $derived(clusterObjectGate('desktopclass', 'create'));
+	const taken = $derived(!was && !!desktops.value?.classes.some((c) => c.name === name));
+	const gate = $derived(clusterObjectGate('desktopclass', was ? 'update' : 'create'));
 	const missing = $derived.by(() => {
 		const m: string[] = [];
 		if (!name) m.push('Name the class');
@@ -47,7 +58,11 @@
 	async function stage() {
 		if (missing.length || op.busy) return;
 		const req = request;
-		if (await op.run(() => api.createDesktopClass(req))) {
+		const blob = initial?.baseBlob;
+		const sent = was
+			? () => api.updateObjectForm('desktopclass', 'cluster', req.name, req, blob)
+			: () => api.createDesktopClass(req);
+		if (await op.run(sent)) {
 			ui.toastStaged();
 			onclose();
 		}
@@ -57,7 +72,7 @@
 
 <SheetBody error={op.error}>
 	{#snippet form()}
-		{@render chooser()}
+		{@render chooser?.()}
 		<div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
 			<div class="flex min-w-0 flex-col gap-1.5">
 				<label class={LABEL} for="dc-name">Name</label>
@@ -68,9 +83,12 @@
 					placeholder="office"
 					autocomplete="off"
 					spellcheck="false"
-					data-autofocus
+					readonly={!!was}
+					data-autofocus={was ? undefined : true}
 				/>
-				{#if name && (!validName(name) || taken)}
+				{#if was}
+					<span class={HELP}>Set once: the desktops and pools of it name it.</span>
+				{:else if name && (!validName(name) || taken)}
 					<span class="{HELP} text-warn-ink!">{taken ? 'Taken.' : NAME_HINT}</span>
 				{/if}
 			</div>
@@ -117,18 +135,35 @@
 
 	{#snippet aside()}
 		<StagesPanel
-			path={stagePath('desktopClass', request)}
+			path={initial?.sourceFile ?? stagePath('desktopClass', request)}
 			project="platform"
-			preview={missing.length ? null : { kind: 'desktopClass', body: request }}
+			edit={!!initial}
+			merges={initial ? 'Changed when the pull request merges.' : undefined}
+			preview={missing.length || initial ? null : { kind: 'desktopClass', body: request }}
 			backing="VdiClass"
 		>
 			{#snippet consequences()}
-				<Consequence tone="info">Every project's pools and desktops may be made of it.</Consequence>
+				{#if initial}
+					<Consequence tone="info">
+						It reaches every desktop of it; one whose pod it changes restarts, in a session once the
+						session ends.
+					</Consequence>
+				{:else}
+					<Consequence tone="info">
+						Every project's pools and desktops may be made of it.
+					</Consequence>
+				{/if}
 			{/snippet}
 		</StagesPanel>
 	{/snippet}
 
 	{#snippet footer()}
-		<SheetFooter label="Stage class" {missing} busy={op.busy} onsubmit={stage} oncancel={onclose} />
+		<SheetFooter
+			label={initial ? 'Stage changes' : 'Stage class'}
+			{missing}
+			busy={op.busy}
+			onsubmit={stage}
+			oncancel={onclose}
+		/>
 	{/snippet}
 </SheetBody>

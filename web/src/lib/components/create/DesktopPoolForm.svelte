@@ -16,7 +16,7 @@
 	import { action } from '#lib/resource.svelte.js';
 	import { desktops } from '#lib/state/desktops.svelte.js';
 	import { inventory } from '#lib/state/inventory.svelte.js';
-	import { ui } from '#lib/state/ui.svelte.js';
+	import { ui, type DesktopInitial } from '#lib/state/ui.svelte.js';
 	import Consequence from '../Consequence.svelte';
 	import DesktopClassField from './DesktopClassField.svelte';
 	import DesktopsGuardNotice from './DesktopsGuardNotice.svelte';
@@ -31,33 +31,47 @@
 
 	// A new pool: its class and seats, how many it keeps warm, how long a
 	// person keeps a desktop, and who may claim one, picked. What DeskuBe
-	// would refuse is said by the field before anything is sent.
+	// would refuse is said by the field before anything is sent. Read back
+	// from git (initial) it edits that pool: its name and place are set once,
+	// and it may be closed.
 	let {
 		namespace = $bindable(),
 		chooser,
+		initial,
 		onclose,
-	}: { namespace: string; chooser: Snippet; onclose: () => void } = $props();
+	}: {
+		namespace: string;
+		chooser?: Snippet;
+		initial?: Extract<DesktopInitial, { make: 'pool' }>;
+		onclose: () => void;
+	} = $props();
 
 	const sheet = useSheet();
+	// svelte-ignore state_referenced_locally
+	const was = initial?.spec;
+	if (was) namespace = was.namespace;
 	// svelte-ignore state_referenced_locally
 	const opener = inventory.projectOf(namespace);
 	const places = $derived(inventory.namespaces);
 	$effect(() => {
 		const list = places;
 		untrack(() => {
-			if (!list.includes(namespace)) namespace = list[0] ?? '';
+			if (!was && !list.includes(namespace)) namespace = list[0] ?? '';
 		});
 	});
 	const project = $derived(inventory.projectOf(namespace));
 
-	let name = $state('');
-	let cls = $state('');
-	let seats = $state<number | null>(1);
-	let warm = $state<number | null>(0);
-	let assignment = $state<DesktopAssignment>('Personal');
-	let releaseAfter = $state('');
-	let idleTimeout = $state('');
-	let claimers = $state<DesktopSubject[]>([]);
+	let name = $state(was?.name ?? '');
+	let cls = $state(was?.class ?? '');
+	let seats = $state<number | null>(was ? was.seats : 1);
+	let warm = $state<number | null>(was?.warm ?? 0);
+	let assignment = $state<DesktopAssignment>(
+		(was?.assignment as DesktopAssignment | undefined) || 'Personal',
+	);
+	let releaseAfter = $state(was?.releaseAfter ?? '');
+	let idleTimeout = $state(was?.idleTimeout ?? '');
+	let claimers = $state<DesktopSubject[]>(was?.subjects ?? []);
+	let closed = $state(!!was?.closed);
 	const offer = classOffer();
 
 	const request = $derived.by((): DesktopPoolCreate => {
@@ -72,25 +86,29 @@
 		if (releaseAfter.trim()) req.releaseAfter = releaseAfter.trim();
 		if (idleTimeout.trim()) req.idleTimeout = idleTimeout.trim();
 		if (claimers.length) req.subjects = claimers.map((s) => ({ kind: s.kind, name: s.name }));
+		if (closed) req.closed = true;
 		return req;
 	});
 	const refusals = $derived(poolRefusals(request));
 	const refused = (path: string) => refusals.find((r) => r.path === path)?.why ?? '';
 	// A name that runs, or that git declares and the cluster does not run yet.
 	const taken = $derived(
-		!!desktops.value &&
+		!was &&
+			!!desktops.value &&
 			[
 				...desktops.value.pools,
 				...desktops.value.inGit.filter((r) => r.resource === 'vdipools'),
 			].some((p) => p.namespace === namespace && p.name === name),
 	);
-	const gate = $derived(desktopGitGate({ resource: 'desktoppool', namespace }, 'create'));
+	const gate = $derived(
+		desktopGitGate({ resource: 'desktoppool', namespace }, was ? 'update' : 'create'),
+	);
 	const guard = $derived(
 		guardReason(clusterGate.adminObjects().ok ? adminObjects.value?.desktopsGuard : ''),
 	);
 	const subjects = $derived(request.subjects?.length ?? 0);
 	const missing = $derived.by(() => {
-		const held = desktopPlaceHeld(namespace, gate);
+		const held = was ? (gate.ok ? '' : gate.why) : desktopPlaceHeld(namespace, gate);
 		const fields: string[] = [];
 		if (!name) fields.push('Name the pool');
 		else if (taken) fields.push(`${name} is taken in ${namespace}`);
@@ -100,7 +118,7 @@
 			guard,
 			place: held === CHECKING ? '' : held,
 			cls: offer.reason,
-			who: subjects ? '' : PICK_CLAIMERS,
+			who: subjects || was ? '' : PICK_CLAIMERS,
 			fields,
 		});
 	});
@@ -109,7 +127,11 @@
 	async function stage() {
 		if (missing.length || op.busy) return;
 		const req = request;
-		if (await op.run(() => api.createDesktopPool(req))) {
+		const blob = initial?.baseBlob;
+		const sent = was
+			? () => api.updateObjectForm('desktoppool', req.namespace, req.name, req, blob)
+			: () => api.createDesktopPool(req);
+		if (await op.run(sent)) {
 			ui.toastStaged();
 			onclose();
 		}
@@ -119,7 +141,7 @@
 
 <SheetBody error={op.error}>
 	{#snippet form()}
-		{@render chooser()}
+		{@render chooser?.()}
 		<div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
 			<div class="flex min-w-0 flex-col gap-1.5">
 				<label class={LABEL} for="dp-name">Name</label>
@@ -130,9 +152,12 @@
 					placeholder="design"
 					autocomplete="off"
 					spellcheck="false"
-					data-autofocus
+					readonly={!!was}
+					data-autofocus={was ? undefined : true}
 				/>
-				{#if name && (refused('metadata.name') || taken)}
+				{#if was}
+					<span class={HELP}>Set once: its desktops' names start with it.</span>
+				{:else if name && (refused('metadata.name') || taken)}
 					<span class="{HELP} text-warn-ink!">
 						{taken ? `Taken in ${namespace}.` : POOL_NAME_HINT}
 					</span>
@@ -140,13 +165,18 @@
 			</div>
 			<div class="flex min-w-0 flex-col gap-1.5">
 				<label class={LABEL} for="dp-where">Project and namespace</label>
-				<PlacePicker
-					id="dp-where"
-					bind:value={namespace}
-					namespaces={places}
-					first={opener}
-					held={desktopsOffPlace}
-				/>
+				{#if was}
+					<input id="dp-where" class="{FIELD} font-mono" value={namespace} readonly />
+					<span class={HELP}>Set once: a pool elsewhere is a new pool.</span>
+				{:else}
+					<PlacePicker
+						id="dp-where"
+						bind:value={namespace}
+						namespaces={places}
+						first={opener}
+						held={desktopsOffPlace}
+					/>
+				{/if}
 			</div>
 		</div>
 		<DesktopsGuardNotice />
@@ -260,13 +290,28 @@
 				{namespace || 'the namespace'}.
 			</span>
 		</div>
+
+		{#if was}
+			<div class="flex min-w-0 flex-col gap-1">
+				<label class="flex items-center gap-2 text-[13px] text-ink">
+					<input type="checkbox" bind:checked={closed} class="size-4" />
+					Closed
+				</label>
+				<span class={HELP}>
+					No claim gets a new seat, and none is kept warm; whoever holds one keeps it. A pool is
+					closed before it is deleted.
+				</span>
+			</div>
+		{/if}
 	{/snippet}
 
 	{#snippet aside()}
 		<StagesPanel
-			path={stagePath('desktopPool', request)}
+			path={initial?.sourceFile ?? stagePath('desktopPool', request)}
 			{project}
-			preview={missing.length ? null : { kind: 'desktopPool', body: request }}
+			edit={!!initial}
+			merges={initial ? 'Changed when the pull request merges.' : undefined}
+			preview={missing.length || initial ? null : { kind: 'desktopPool', body: request }}
 			backing="VdiPool"
 		>
 			{#snippet consequences()}
@@ -284,6 +329,12 @@
 	{/snippet}
 
 	{#snippet footer()}
-		<SheetFooter label="Stage pool" {missing} busy={op.busy} onsubmit={stage} oncancel={onclose} />
+		<SheetFooter
+			label={initial ? 'Stage changes' : 'Stage pool'}
+			{missing}
+			busy={op.busy}
+			onsubmit={stage}
+			oncancel={onclose}
+		/>
 	{/snippet}
 </SheetBody>

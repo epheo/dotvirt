@@ -19,6 +19,7 @@ import {
 	inGitNoun,
 	inGitStep,
 	joinClaims,
+	openLabel,
 	person,
 	poolState,
 	powerOf,
@@ -392,5 +393,18 @@ describe('power of a desktop made one by one', () => {
 		expect(powerOf(carol({ sourceFile: undefined, running: false }), undefined, true).why).toBe(
 			'Declared off.',
 		);
+	});
+});
+
+// One Open per door serving a desktop: one reads Open, several their hosts.
+describe('openLabel', () => {
+	it('names the door by its host where several serve it', () => {
+		const one = ['https://desktops.example/desktops/web-prod/carol-dev'];
+		expect(openLabel(one[0], one)).toBe('Open');
+		const two = [...one, 'https://lab.example:8443/desktops/web-prod/carol-dev'];
+		expect(two.map((u) => openLabel(u, two))).toEqual([
+			'Open on desktops.example',
+			'Open on lab.example:8443',
+		]);
 	});
 });

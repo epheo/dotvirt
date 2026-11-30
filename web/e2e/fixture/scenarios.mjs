@@ -2597,6 +2597,37 @@ const deskubeGit = {
 	],
 };
 const desktopsgit = { ...desktops, name: 'desktopsgit', desktops: deskubeGit };
+// What git declares, managed: eng holds two seats; lab, in git, holds none;
+// dana-dev, made one by one and off in git, has no claim yet. A door serves
+// carol-dev, two serve dana-dev.
+const desktopsmanage = {
+	...desktopsgit,
+	name: 'desktopsmanage',
+	desktops: {
+		...deskubeGit,
+		pools: deskubeGit.pools.map((p) =>
+			p.name === 'lab' ? { ...p, ...gitOf('web-prod/desktop-pools/lab.yaml') } : p,
+		),
+		desktops: [
+			...deskubeGit.desktops.map((d) =>
+				d.name === 'carol-dev'
+					? { ...d, links: ['https://desktops.example/desktops/web-prod/carol-dev'] }
+					: d,
+			),
+			desk('web-prod', 'dana-dev', {
+				owner: 'dana',
+				running: false,
+				phase: 'Stopped',
+				session: undefined,
+				links: [
+					'https://desktops.example/desktops/web-prod/dana-dev',
+					'https://lab.example/desktops/web-prod/dana-dev',
+				],
+				...gitOf('web-prod/desktops/dana-dev.yaml'),
+			}),
+		],
+	},
+};
 // A project viewer: it reads them all and may adopt none, nor is told a
 // class's file.
 const desktopsgitviewer = {
@@ -3073,6 +3104,7 @@ export const scenarios = {
 	desktopsungranted,
 	desktopsunseen,
 	desktopsgit,
+	desktopsmanage,
 	desktopsgitviewer,
 	desktopsgitheld,
 	desktopsunbound,

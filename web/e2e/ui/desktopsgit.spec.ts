@@ -18,7 +18,7 @@ test('a pool in git shows its file, its drift and its history', async ({ page })
 	const history = page.locator('main').getByRole('region', { name: 'History' });
 	await expect(history.getByText(/Attach two VMs to eng/)).toBeVisible();
 
-	// No form renders a pool: its manifest opens as itself, with no excuse.
+	// Beside its form, its manifest opens as itself, with no excuse.
 	await card.getByRole('button', { name: 'Edit manifest' }).click();
 	const dialog = page.getByRole('dialog');
 	await expect(dialog.getByText(/^The manifest below is/)).toBeVisible();

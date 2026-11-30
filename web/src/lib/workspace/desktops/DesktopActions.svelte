@@ -1,10 +1,20 @@
 <script lang="ts">
-	import { ChevronDown } from '@lucide/svelte';
+	import { ChevronDown, ExternalLink } from '@lucide/svelte';
 	import { api, type Desktop, type DesktopClaim } from '#lib/api.js';
-	import { actingClaim, person, restartHeld, type DesktopRow } from '#lib/desktops.js';
-	import { desktopGate } from '#lib/gates.js';
+	import { toastStageResult } from '#lib/actions.js';
+	import {
+		actingClaim,
+		desktopRef,
+		openLabel,
+		person,
+		restartHeld,
+		type DesktopRow,
+	} from '#lib/desktops.js';
+	import { desktopGate, desktopGitGate } from '#lib/gates.js';
 	import { action } from '#lib/resource.svelte.js';
 	import { desktops } from '#lib/state/desktops.svelte.js';
+	import { drafts } from '#lib/state/drafts.svelte.js';
+	import { inventory } from '#lib/state/inventory.svelte.js';
 	import { session } from '#lib/state/session.svelte.js';
 	import { ui } from '#lib/state/ui.svelte.js';
 	import Button from '#lib/components/Button.svelte';
@@ -20,6 +30,9 @@
 	// on a desktop made one by one its owner's. A pool's desktop is also
 	// released; one made one by one never is: deleting its owner's claim frees
 	// no seat, keeps its home, and DeskuBe keeps the claim's last stop on it.
+	// One made one by one that no claim of its owner holds, before its first
+	// use, is started and stopped in git instead, through a pull request.
+	// Open, on each door serving it, comes first.
 	// The menu, and the dialog it opens, act on the desktop and the claim shown
 	// when the menu opened, each named by its UID, and the desktop by the
 	// person it was for: one deleted since, another made under its name, or a
@@ -49,7 +62,9 @@
 		const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
 		const d = row.desktop;
 		const claim = actingClaim(row);
-		const height = d.pool ? 110 : d.pooled ? 36 : 64;
+		const git = !claim && !d.pool && !d.pooled && !!d.sourceFile;
+		const links = d.links?.length ?? 0;
+		const height = (d.pool ? 110 : d.pooled ? 36 : git ? 84 : 64) + (links ? links * 28 + 9 : 0);
 		const below = r.bottom + 4 + height <= window.innerHeight;
 		target = {
 			namespace: d.namespace,
@@ -88,6 +103,33 @@
 		if (stale.has('vdiinstances')) return lost('desktops');
 		return restartHeld(target.desktop) || desktopGate.restart(target).why;
 	});
+	// No claim of its owner holds it: git turns it on or off, as its Power
+	// card does, a change staged and not proposed reading as git will.
+	const inGit = $derived(
+		!!target &&
+			!target.claim &&
+			!target.pool &&
+			!target.desktop.pooled &&
+			!!target.desktop.sourceFile,
+	);
+	const gitPower = $derived.by(() => {
+		if (!target || !inGit) return '';
+		if (stale.has('vdiinstances')) return lost('desktops');
+		return desktopGitGate(desktopRef(target.desktop), 'update').why;
+	});
+	const stagedPower = $derived.by(() => {
+		const t = target;
+		if (!t || !inGit) return undefined;
+		return drafts.drafts
+			.find((x) => x.project === inventory.projectOf(t.namespace))
+			?.draft.items.find(
+				(i) => i.resource === 'desktop' && i.namespace === t.namespace && i.name === t.name,
+			)
+			?.changes.find((c) => c.field === 'Power');
+	});
+	const declaredOn = $derived(
+		stagedPower ? stagedPower.to === 'On' : target?.desktop.running !== false,
+	);
 	// Without a claim, the item reads as the desktop stands.
 	const stopping = $derived(
 		target?.claim
@@ -108,6 +150,18 @@
 		);
 		if (done)
 			ui.showToast(`${start ? 'Start' : 'Stop'} requested for ${t.name}.`, { kind: 'success' });
+	}
+
+	async function turnInGit(t: Target, on: boolean) {
+		const ref = desktopRef(t.desktop);
+		await run.run(async () => {
+			const view = await api.desktopRunning(t.namespace, t.name, on);
+			toastStageResult(
+				view,
+				ref,
+				`Power ${on ? 'On' : 'Off'} staged for ${t.name}. It applies when the PR merges.`,
+			);
+		});
 	}
 
 	async function released(t: Target) {
@@ -151,7 +205,32 @@
 	{@const t = target}
 	<ContextMenu x={menu.x} y={menu.y} height={menu.height} onclose={() => (menu = null)}>
 		<div class="w-48 rounded border border-line bg-panel py-1 text-xs shadow-lg">
-			{#if t.pool || !t.desktop.pooled}
+			{#each t.desktop.links ?? [] as url (url)}
+				<a
+					href={url}
+					target="_blank"
+					rel="noopener noreferrer"
+					onclick={() => (menu = null)}
+					class="flex w-full items-center gap-2 px-3 py-1.5 text-left text-ink-soft hover:bg-inset"
+				>
+					{openLabel(url, t.desktop.links ?? [])}
+					<ExternalLink size={12} />
+				</a>
+			{/each}
+			{#if t.desktop.links?.length}<div class="my-1 border-t border-line-soft"></div>{/if}
+			{#if inGit}
+				{@const on = !declaredOn}
+				<MenuItem
+					disabled={!!gitPower}
+					title={gitPower || undefined}
+					onclick={() => pick(() => turnInGit(t, on))}
+				>
+					{on ? 'Start in git' : 'Stop in git'}
+				</MenuItem>
+				<p class="px-3 pb-1 text-[11px] leading-4 text-ink-faint">
+					Applies when its pull request merges.
+				</p>
+			{:else if t.pool || !t.desktop.pooled}
 				<MenuItem
 					disabled={!!power}
 					title={power || undefined}

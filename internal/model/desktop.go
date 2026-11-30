@@ -159,6 +159,10 @@ type Desktop struct {
 	// reads one.
 	ClaimUID   string             `json:"-"`
 	Conditions []DesktopCondition `json:"conditions,omitempty"`
+	// Links are where a browser opens it, one per door serving its namespace
+	// (<publicURL>/desktops/<namespace>/<name>), as DeskuBe's status.links
+	// holds them: http and https URLs alone.
+	Links []string `json:"links,omitempty"`
 	// SourceFile, Sync, Health and SyncError read as a pool's, on a desktop
 	// made one by one only.
 	SourceFile string     `json:"sourceFile,omitempty"`

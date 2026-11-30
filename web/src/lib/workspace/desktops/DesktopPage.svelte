@@ -1,10 +1,12 @@
 <script lang="ts">
+	import { ExternalLink } from '@lucide/svelte';
 	import {
 		desktopRef,
 		desktopState,
 		failingCondition,
 		IN_GIT,
 		joinClaims,
+		openLabel,
 		sessionLabel,
 		stateLine,
 		unlistedLines,
@@ -13,6 +15,7 @@
 	import type { Scope } from '#lib/lenses.js';
 	import { hrefForScope, trailForScope } from '#lib/nav.js';
 	import { desktops } from '#lib/state/desktops.svelte.js';
+	import Button from '#lib/components/Button.svelte';
 	import Card from '#lib/components/Card.svelte';
 	import ClassMissing from './ClassMissing.svelte';
 	import DesktopActions from './DesktopActions.svelte';
@@ -25,8 +28,9 @@
 	import UnlistedNote from './UnlistedNote.svelte';
 
 	// A desktop made one by one: who it is for, what it runs, how it stands,
-	// its power and why, what git declares of it, and its acts. One git
-	// declares that does not run says what it waits on.
+	// its power and why, what git declares of it, and its acts, Open on each
+	// door serving it first. One git declares that does not run says what it
+	// waits on.
 	let { scope }: { scope: Extract<Scope, { kind: 'desktop' }> } = $props();
 
 	const data = $derived(desktops.value?.synced ? desktops.value : null);
@@ -72,6 +76,12 @@
 </script>
 
 {#snippet acts()}
+	{#each desktop?.links ?? [] as url (url)}
+		<Button variant="outline" size="sm" href={url} target="_blank" rel="noopener noreferrer">
+			{openLabel(url, desktop?.links ?? [])}
+			<ExternalLink size={12} />
+		</Button>
+	{/each}
 	{#if row}<DesktopActions {row} />{/if}
 {/snippet}
 

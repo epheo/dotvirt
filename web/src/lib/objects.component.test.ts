@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { openEdit } from './objects';
+import { openEdit, openManifest } from './objects';
 import { ui } from './state/ui.svelte';
 
 // Edit reads the object back from git before its dialog opens: that read
@@ -24,7 +24,7 @@ describe('openEdit', () => {
 		expect(ui.modal).toMatchObject({ kind: 'editManifest', name: 'web', yaml: spec.manifest });
 	});
 
-	it('opens a kind no form renders as its manifest, with no reason given', async () => {
+	it('opens a read with no spec as its manifest, with no reason given', async () => {
 		const pool = { resource: 'desktoppool', namespace: 'team-a', name: 'lab' };
 		vi.stubGlobal(
 			'fetch',
@@ -34,6 +34,35 @@ describe('openEdit', () => {
 		);
 		await openEdit(pool);
 		expect(ui.modal).toMatchObject({ kind: 'editManifest', name: 'lab', reason: '' });
+	});
+
+	it("opens a pool's form on the version read, and its manifest on asking", async () => {
+		const pool = { resource: 'desktoppool', namespace: 'team-a', name: 'lab' };
+		const spec = { namespace: 'team-a', name: 'lab', class: 'office', seats: 2 };
+		const read = {
+			...pool,
+			sourceFile: 'team-a/desktop-pools/lab.yaml',
+			manifest: 'kind: VdiPool\n',
+			baseBlob: 'b2',
+			spec,
+		};
+		vi.stubGlobal(
+			'fetch',
+			vi.fn(async () => json(read)),
+		);
+		await openEdit(pool);
+		expect(ui.modal).toEqual({
+			kind: 'newDesktop',
+			initial: { make: 'pool', spec, sourceFile: read.sourceFile, baseBlob: 'b2' },
+		});
+		ui.modal = null;
+		await openManifest(pool);
+		expect(ui.modal).toMatchObject({
+			kind: 'editManifest',
+			name: 'lab',
+			baseBlob: 'b2',
+			reason: '',
+		});
 	});
 
 	it('hands the editor the version it read, so a stale edit is refused', async () => {

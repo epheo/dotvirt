@@ -14,6 +14,7 @@ import (
 	"cmp"
 	"context"
 	"log"
+	"net/url"
 	"slices"
 	"strings"
 	"sync"
@@ -670,6 +671,7 @@ type instanceDoc struct {
 		Restart      string                   `json:"restart"`
 		IdleStopped  string                   `json:"idleStopped"`
 		Conditions   []model.DesktopCondition `json:"conditions"`
+		Links        []string                 `json:"links"`
 	} `json:"status"`
 }
 
@@ -693,7 +695,21 @@ func decodeInstance(u *unstructured.Unstructured) (model.Desktop, bool) {
 		Pooled:      PoolHeld(u),
 		ClaimUID:    u.GetLabels()[claimUIDLabel],
 		Conditions:  doc.Status.Conditions,
+		Links:       webLinks(doc.Status.Links),
 	}, true
+}
+
+// webLinks is those of links that are absolute http or https URLs: the
+// console renders each as an href, and one of another scheme (javascript:)
+// would run in the console's origin.
+func webLinks(links []string) []string {
+	var out []string
+	for _, l := range links {
+		if u, err := url.Parse(l); err == nil && (u.Scheme == "https" || u.Scheme == "http") && u.Host != "" {
+			out = append(out, l)
+		}
+	}
+	return out
 }
 
 // PoolLabels are what a pool reads its own desktops, and who holds each, by.

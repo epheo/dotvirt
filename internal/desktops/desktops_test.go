@@ -807,3 +807,20 @@ func TestHoldsIsHowDeskuBeBinds(t *testing.T) {
 		}
 	}
 }
+
+// A desktop's links are where a browser opens it, as DeskuBe writes them;
+// one no browser opens as a web page is dropped, never rendered as a link.
+func TestInstanceLinksAreWebURLsAlone(t *testing.T) {
+	s, _ := newSnapshot(t)
+	mustAdd(t, s.instances, desktop("team-a", "brave", map[string]any{"links": []any{
+		"https://deskube.apps.example/desktops/team-a/brave",
+		"javascript:alert(1)",
+		"http://door.lan/desktops/team-a/brave",
+		"/desktops/team-a/brave",
+	}}))
+	got := s.Overview(everything("team-a"), nil).Desktops
+	want := []string{"https://deskube.apps.example/desktops/team-a/brave", "http://door.lan/desktops/team-a/brave"}
+	if len(got) != 1 || !slices.Equal(got[0].Links, want) {
+		t.Fatalf("desktops = %+v, want links %v", got, want)
+	}
+}

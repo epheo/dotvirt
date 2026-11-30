@@ -1,6 +1,9 @@
 import { goto } from '$app/navigation';
 import type {
 	AdminNetworkPolicyCreate,
+	DesktopClassCreate,
+	DesktopCreate,
+	DesktopPoolCreate,
 	EgressFirewallCreate,
 	EgressIPCreate,
 	ExternalRouteCreate,
@@ -22,6 +25,14 @@ export type EdgeInitial =
 
 // What a new desktop form makes.
 export type DesktopMake = 'pool' | 'desktop' | 'class';
+
+// A pool, desktop or class read back from git for its edit form: its spec,
+// its file, and the version it was read at, which a stale edit is refused by.
+export type DesktopInitial = { sourceFile: string; baseBlob?: string } & (
+	| { make: 'pool'; spec: DesktopPoolCreate }
+	| { make: 'desktop'; spec: DesktopCreate }
+	| { make: 'class'; spec: DesktopClassCreate }
+);
 
 // The new boot image form opened on a download: the source, empty when the
 // caller picks it, else what imported disks downloaded (redacted: shown
@@ -69,14 +80,15 @@ export type AppModal =
 	| { kind: 'publishNamespace'; project: string }
 	| { kind: 'desktopsOn'; project: string; namespace: string }
 	// A new pool, desktop made one by one or class; namespace is where a pool
-	// or a desktop lands.
-	| { kind: 'newDesktop'; make?: DesktopMake; namespace?: string }
+	// or a desktop lands. initial turns it into that object's edit form.
+	| { kind: 'newDesktop'; make?: DesktopMake; namespace?: string; initial?: DesktopInitial }
 	| { kind: 'egressFw'; namespaces: string[]; namespace?: string; initial?: EgressFirewallCreate }
 	| { kind: 'projectRule'; namespaces: string[]; namespace?: string; initial?: NetworkPolicyCreate }
 	| { kind: 'clusterEdge'; initial?: EdgeInitial }
 	| { kind: 'adminFw'; initial?: AdminNetworkPolicyCreate }
 	// Stage the removal of a git-declared object (network, firewall rule, cluster
-	// edge object) - the VM delete's confirm, for the rest of the inventory.
+	// edge object, pool, desktop, class) - the VM delete's confirm, for the
+	// rest of the inventory.
 	| { kind: 'deleteObject'; resource: string; namespace: string; name: string; sourceFile: string }
 	| {
 			kind: 'upload';

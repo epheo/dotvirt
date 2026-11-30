@@ -147,16 +147,28 @@ A class's file goes to who may create classes; its apply error too, the other cl
 Adopting one asks create or update on its kind, and a repo that may declare it; until then a caller who could is told what holds it back.
 A new pool, or a desktop made one by one, is staged as a file of its own from its project's Desktops page, by whoever may create its kind there; a new class goes to the platform repo, by who may create classes.
 Each form says what DeskuBe would refuse before it sends, and refuses a name git declares or the cluster runs: its page changes that one.
+Its page's Edit opens the same form, read from git's version, for whoever may change it there; Edit manifest stays beside it.
+The edit changes what the form shows in place, in the object's own document: what the form does not show stays as it is, a subject's other fields included.
+Its name, its place, and a desktop's owner once set, show as set once, and are kept.
+An edit made on a version git has since moved past is refused, as the manifest editor's is.
 A pool's subjects and a desktop's owner are picked, first from whom the platform repo grants in the project's namespaces, each namespace's shown to who may list its role bindings there.
 A typed name searches the cluster's users and groups under the caller's own token, where the cluster serves them (OpenShift's `user.openshift.io`) and the caller may list them; elsewhere the name is typed, and dotvirt cannot check it.
 A name the search does not find is still used on a click, marked not found: someone not signed in yet, or a group not made yet; only its syntax is checked.
 Where the caller reads no class, a class author adds DeskuBe's own sample class, `desktop`, in one click, with the nested sandboxes its image's Chromium needs; the others are told who can.
 The form makes a desktop of a class, which carries what its image needs; one of an image alone is written in its manifest.
 Where DeskuBe says an image needs a field its class, or its manifest without one, does not set, the desktop's page opens that manifest to whoever may change it, else says who can.
-No route deletes one, and no one adopts a pool's desktop.
+A pool, a desktop made one by one and a class are deleted as a VM is: the removal of their file staged as a pull request, by whoever may delete their kind there, desktops on or not; Argo CD prunes them once it merges.
+The confirm, typed by name, says what DeskuBe then does, from what the caller may list:
+- a desktop goes with its home, its owner's files, unless its storage keeps them;
+- a pool goes once no seat is held, DeskuBe refusing while desktops are held, and each held desktop's home goes when its claim is given back; it says how many seats are held now, and while some are, offers its drain, `spec.closed` staged as an edit;
+- a class goes once no desktop names it, a pool's included, staying Terminating until then, and a pool of it with no desktop then makes none; it lists the desktops and the pools naming it, and says when others may.
+
+No one deletes or adopts a pool's desktop from dotvirt: giving it back is its claim's act.
 Staging one refuses, by field, what DeskuBe would refuse at sync: an owner git holds changed or removed, a pool's name, labels or owner reference, a restart request, and DeskuBe's rules on the spec, a class's included; restoring a version drops a restart it carried.
 A desktop's owner, and a pool's subjects, that git or the cluster does not hold yet ask their writer for what DeskuBe asks of whoever grants them: the project's account, which applies them, holds it all.
 A desktop made one by one is turned on or off in git as a VM is: its spec.running alone, staged by whoever may change it there, through the same refusals.
+Until a claim of its owner holds it, its Actions start and stop it in git, applying when the pull request merges; once one does, they act on that claim.
+Whoever reads a desktop opens it from its page, and from its Actions, on each door serving its namespace: DeskuBe's status.links, its http and https URLs alone.
 Its page shows what git declares, its owner's claim on top, and DeskuBe's stop with no claim holding it, with the step that turns it on.
 
 ## What the platform sync account may bind

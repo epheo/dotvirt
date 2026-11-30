@@ -120,16 +120,26 @@ test("the owner's claim starts and stops it now, from Actions, and is never rele
 	expect(bodies).toEqual([sent, sent]);
 });
 
-test('with no claim holding it, Actions says whose claim starts it', async ({ page }) => {
+test('with no claim holding it, Actions turns it in git; one not in git says whose claim starts it', async ({
+	page,
+}) => {
 	await setScenario(page, 'desktopspower');
 	await login(page);
 	await open(page, 'gina-dev');
 	await actions(page, 'gina-dev').click();
+	await expect(page.getByRole('button', { name: 'Start', exact: true })).toHaveCount(0);
+	await expect(page.getByRole('button', { name: 'Stop in git' })).toBeEnabled();
+	await expect(page.getByText('Applies when its pull request merges.')).toBeVisible();
+	await page.keyboard.press('Escape');
+
+	await setScenario(page, 'desktopsgit');
+	await page.goto('/desktops/team-db/db-prod/desktop/ops-desk');
+	await actions(page, 'ops-desk').click();
 	const start = page.getByRole('button', { name: 'Start', exact: true });
 	await expect(start).toBeDisabled();
 	await expect(start).toHaveAttribute(
 		'title',
-		"No claim of gina's holds this desktop: their claim starts and stops it.",
+		"No claim of dave's holds this desktop: their claim starts and stops it.",
 	);
 });
 
