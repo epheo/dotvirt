@@ -197,6 +197,9 @@ func (s *Server) adminObjects(ctx context.Context, id auth.Identity, c *cluster.
 			Purpose: o.Purpose, Kind: ref.Kind, Name: ref.Name, Namespace: ref.Namespace,
 			State: string(state), Detail: detail, Object: o.Object.Object,
 		})
+		if ref.Name == adminobjects.GuardArgoName {
+			out.DesktopsGuard = worseState(out.DesktopsGuard, state)
+		}
 	}
 	// What the install no longer asks for but is still there: listed to remove,
 	// never applied.
@@ -213,4 +216,14 @@ func (s *Server) adminObjects(ctx context.Context, id auth.Identity, c *cluster.
 		}
 	}
 	return out, nil
+}
+
+// worseState is the worse of was, "" for none yet, and s: NotInstalled, then
+// Outdated, then Installed.
+func worseState(was string, s adminobjects.State) string {
+	rank := map[string]int{"": 3, string(adminobjects.Installed): 2, string(adminobjects.Outdated): 1, string(adminobjects.NotInstalled): 0}
+	if rank[string(s)] < rank[was] {
+		return string(s)
+	}
+	return was
 }

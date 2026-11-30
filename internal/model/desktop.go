@@ -231,3 +231,13 @@ type DesktopClassCreate struct {
 	Image       string `json:"image"`
 	IdleTimeout string `json:"idleTimeout,omitempty"`
 }
+
+const (
+	// FirstDesktopClassName, its image and idle timeout are the class a form
+	// offers in one click where none exists: DeskuBe's own, as its README's
+	// Classes section and config/samples/vdi_v1alpha1_vdiclass.yaml declare
+	// it. dotvirt names no image of its own.
+	FirstDesktopClassName  = "desktop"
+	FirstDesktopClassImage = "ghcr.io/epheo/deskube-desktop:main"
+	FirstDesktopClassIdle  = "1h"
+)

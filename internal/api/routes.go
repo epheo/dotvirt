@@ -155,6 +155,10 @@ func (s *Server) routes(mux *http.ServeMux) {
 			s.notRunning(desktops.GVRInstance, "desktop")))
 		mux.HandleFunc("POST /api/desktopclasses", s.platformCreate(model.KindVdiClass, draft.ResourceDesktopClass,
 			s.notRunning(desktops.GVRClass, "desktop class")))
+		// Who a pool's or a desktop's form offers: the project's grants in
+		// git, and the cluster's users and groups, searched on typing.
+		mux.HandleFunc("GET /api/people", s.handlePeople)
+		mux.HandleFunc("GET /api/people/search", s.handlePeopleSearch)
 	}
 	if s.replication != nil {
 		mux.HandleFunc("GET /api/storage/replication", s.handleReplication)
