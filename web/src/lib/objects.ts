@@ -1,11 +1,15 @@
 // Edit and delete for the git-declared network-family objects (networks,
-// firewall rules, cluster edge objects). One entry point for every surface that
+// firewall rules, cluster edge objects) and DeskuBe's pools, desktops made
+// one by one and classes. One entry point for every surface that
 // lists them: the object read back from git feeds the same modal that created
 // it, and a delete stages the file's removal like a VM delete.
 import {
 	api,
 	Unauthorized,
 	type AdminNetworkPolicyCreate,
+	type DesktopClassCreate,
+	type DesktopCreate,
+	type DesktopPoolCreate,
 	type EgressFirewallCreate,
 	type EgressIPCreate,
 	type ExternalRouteCreate,
@@ -147,7 +151,7 @@ export const canAuthorRef = (ref: ObjectRef) => objectGate(ref, 'update').ok;
  * is narrower) opens as the manifest itself, as does one no form renders (no
  * spec and no reason).
  */
-export async function openEdit(ref: ObjectRef) {
+export async function openEdit(ref: ObjectRef, manifest = false) {
 	// The read outlasts a click: a dialog opened or closed meanwhile is the
 	// user's newer intent, and this one must not replace it.
 	const shown = ui.modal;
@@ -156,7 +160,7 @@ export async function openEdit(ref: ObjectRef) {
 		read = await api.objectSpec(ref.resource, ref.namespace, ref.name);
 	});
 	if (!ok || !read || ui.modal !== shown) return;
-	const modal = read.spec !== undefined ? modalFor(ref.resource, read.spec) : null;
+	const modal = read.spec !== undefined && !manifest ? modalFor(ref.resource, read) : null;
 	ui.modal = modal ?? {
 		kind: 'editManifest',
 		...ref,
@@ -165,9 +169,14 @@ export async function openEdit(ref: ObjectRef) {
 		baseBlob: read.baseBlob,
 		reason:
 			read.reason ??
-			(read.spec !== undefined ? 'the form holds one selector and one port per rule' : ''),
+			(read.spec !== undefined && !manifest
+				? 'the form holds one selector and one port per rule'
+				: ''),
 	};
 }
+
+// The manifest editor, beside a form that edits the same object.
+export const openManifest = (ref: ObjectRef) => openEdit(ref, true);
 
 export function openDelete(ref: ObjectRef, sourceFile: string) {
 	ui.modal = { kind: 'deleteObject', ...ref, sourceFile };
@@ -177,9 +186,26 @@ export function openDelete(ref: ObjectRef, sourceFile: string) {
 // (git allows it) must not be flattened into the form and re-rendered narrower.
 const one = (m?: Record<string, string>) => Object.keys(m ?? {}).length <= 1;
 
-function modalFor(resource: string, spec: unknown): typeof ui.modal {
+function modalFor(resource: string, read: ObjectSpec): typeof ui.modal {
 	const namespaces = inventory.namespaces;
+	const spec = read.spec;
+	const desktop = { sourceFile: read.sourceFile, baseBlob: read.baseBlob };
 	switch (resource) {
+		case 'desktoppool':
+			return {
+				kind: 'newDesktop',
+				initial: { ...desktop, make: 'pool', spec: spec as DesktopPoolCreate },
+			};
+		case 'desktop':
+			return {
+				kind: 'newDesktop',
+				initial: { ...desktop, make: 'desktop', spec: spec as DesktopCreate },
+			};
+		case 'desktopclass':
+			return {
+				kind: 'newDesktop',
+				initial: { ...desktop, make: 'class', spec: spec as DesktopClassCreate },
+			};
 		case 'network':
 			return { kind: 'newNetwork', initial: spec as NetworkCreate };
 		case 'uplink':

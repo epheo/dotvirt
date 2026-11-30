@@ -2597,6 +2597,37 @@ const deskubeGit = {
 	],
 };
 const desktopsgit = { ...desktops, name: 'desktopsgit', desktops: deskubeGit };
+// What git declares, managed: eng holds two seats; lab, in git, holds none;
+// dana-dev, made one by one and off in git, has no claim yet. A door serves
+// carol-dev, two serve dana-dev.
+const desktopsmanage = {
+	...desktopsgit,
+	name: 'desktopsmanage',
+	desktops: {
+		...deskubeGit,
+		pools: deskubeGit.pools.map((p) =>
+			p.name === 'lab' ? { ...p, ...gitOf('web-prod/desktop-pools/lab.yaml') } : p,
+		),
+		desktops: [
+			...deskubeGit.desktops.map((d) =>
+				d.name === 'carol-dev'
+					? { ...d, links: ['https://desktops.example/desktops/web-prod/carol-dev'] }
+					: d,
+			),
+			desk('web-prod', 'dana-dev', {
+				owner: 'dana',
+				running: false,
+				phase: 'Stopped',
+				session: undefined,
+				links: [
+					'https://desktops.example/desktops/web-prod/dana-dev',
+					'https://lab.example/desktops/web-prod/dana-dev',
+				],
+				...gitOf('web-prod/desktops/dana-dev.yaml'),
+			}),
+		],
+	},
+};
 // A project viewer: it reads them all and may adopt none, nor is told a
 // class's file.
 const desktopsgitviewer = {
@@ -2863,7 +2894,8 @@ const desktopsstalledviewer = {
 // Desktops made one by one in git, each powered otherwise: carol-dev on, on
 // her running claim; erin-dev off in git, her claim running on top; frank-dev
 // on in git and stopped on his claim, which DeskuBe records; gina-dev on in
-// git, stopped by DeskuBe with no claim holding it.
+// git, stopped by DeskuBe with no claim holding it; hal-dev the same, with no
+// owner yet.
 const declared = (name, owner, over = {}) =>
 	desk('web-prod', name, {
 		owner,
@@ -2889,6 +2921,7 @@ const deskubePower = {
 		declared('erin-dev', 'erin', { running: false, phase: 'Stopped', session: undefined }),
 		declared('frank-dev', 'frank', { ...stoppedDesk, idleStopped: iso(45) }),
 		declared('gina-dev', 'gina', { ...stoppedDesk, claim: undefined, idleStopped: iso(180) }),
+		declared('hal-dev', undefined, { ...stoppedDesk, idleStopped: iso(60) }),
 	],
 	claims: [
 		...deskubeGit.claims,
@@ -3073,6 +3106,7 @@ export const scenarios = {
 	desktopsungranted,
 	desktopsunseen,
 	desktopsgit,
+	desktopsmanage,
 	desktopsgitviewer,
 	desktopsgitheld,
 	desktopsunbound,

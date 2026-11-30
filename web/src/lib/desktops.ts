@@ -257,6 +257,19 @@ export function restartHeld(d: Pick<Desktop, 'phase' | 'class' | 'conditions'>):
 	return `Only a starting or ready desktop restarts: ${now}.`;
 }
 
+// Why a desktop git has on is off, DeskuBe's idle stop holding it with no
+// claim, and who starts it: only its owner's claim does, which the door makes
+// when they start it there.
+export const idleStopLine = (owner?: string): string =>
+	owner
+		? `Stopped while idle: ${owner} starts it from the portal.`
+		: 'Stopped while idle; it starts once its owner opens it.';
+
+// One Open per door serving a desktop, usually one; several are told apart
+// by their host.
+export const openLabel = (url: string, links: readonly string[]): string =>
+	links.length > 1 ? `Open on ${new URL(url).host}` : 'Open';
+
 export const sessionLabel = (s?: string): string =>
 	s === 'busy' ? 'In session' : s === 'free' ? 'No session' : '-';
 

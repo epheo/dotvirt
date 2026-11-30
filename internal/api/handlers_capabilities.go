@@ -80,8 +80,8 @@ func objectFields(dst *model.ObjectCaps, k model.Kind, ns string, unserved map[m
 	}
 }
 
-// manifestFields are dst's create and update of kind k in ns, for a kind the
-// object routes adopt and edit as its manifest and never delete.
+// manifestFields are dst's create and update of kind k in ns: the writes a
+// tenant repo holds back until it may declare k.
 func manifestFields(dst *model.ObjectCaps, k model.Kind, ns string) []capField {
 	return []capField{
 		{&dst.Create, kindAction(verbCreate, k, ns)},
@@ -135,7 +135,7 @@ func (s *Server) clusterCaps(ctx context.Context, id auth.Identity, c *cluster.C
 		fields = append(fields, objectFields(&out.BaselineAdminNetworkPolicy, model.KindBANP, "", un)...)
 		fields = append(fields, capField{&out.SharedLibrary, ask(verbCreate, ssarVMTemplate, "")})
 		if !un[model.KindVdiClass] {
-			fields = append(fields, manifestFields(&out.DesktopClass, model.KindVdiClass, "")...)
+			fields = append(fields, objectFields(&out.DesktopClass, model.KindVdiClass, "", un)...)
 		}
 	}
 	if s.gateways != nil && s.gateways.Started() {
@@ -245,7 +245,8 @@ func (s *Server) namespaceCaps(ctx context.Context, sc scope, ns string) model.N
 	fields = append(fields, objectFields(&out.EgressFirewall, model.KindEgressFW, ns, un)...)
 	// A tenant repo declares the desktop kinds only once Argo CD applies them
 	// as the project's own account, and only where desktops are on: until
-	// then what the caller could author is weighed apart, and only said.
+	// then what the caller could author is weighed apart, and only said. A
+	// removal is held back by neither, as the gate weighs it.
 	rule := s.tenantKindRule()
 	off, offKnown := s.desktopsOff(ns, un)
 	var listsGrants bool
@@ -264,6 +265,7 @@ func (s *Server) namespaceCaps(ctx context.Context, sc scope, ns string) model.N
 			dst = &held[i]
 		}
 		fields = append(fields, manifestFields(dst, d.kind, ns)...)
+		fields = append(fields, capField{&d.dst.Delete, kindAction(verbDelete, d.kind, ns)})
 	}
 	if off && offKnown {
 		fields = append(fields, capField{&listsGrants, kindAction(verbList, model.KindRB, ns)})

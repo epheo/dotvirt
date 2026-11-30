@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { CHECKING } from '#lib/state/caps.svelte.js';
-	import { DESKTOPS_HELD, desktopGitGate } from '#lib/gates.js';
-	import { openAdopt, openEdit, type ObjectRef } from '#lib/objects.js';
+	import { DESKTOPS_HELD, desktopGitGate, objectGate } from '#lib/gates.js';
+	import { openAdopt, openDelete, openEdit, openManifest, type ObjectRef } from '#lib/objects.js';
 	import Button from '#lib/components/Button.svelte';
 	import Card from '#lib/components/Card.svelte';
 	import StatusPill from '#lib/components/StatusPill.svelte';
@@ -9,8 +9,9 @@
 
 	// What git declares of one pool, desktop made one by one or class, beside
 	// what runs: its file and how Argo CD applies it, or its adoption, each
-	// state with its next step. told is false where the pull tells this
-	// caller no file (a class, to who may not change classes); pooled marks a
+	// state with its next step, and the changes staged to it: its form, its
+	// manifest, its deletion. told is false where the pull tells this caller
+	// no file (a class, to who may not change classes); pooled marks a
 	// desktop a pool made, which no repo declares.
 	let {
 		ref,
@@ -30,6 +31,7 @@
 	const adoptable = $derived(!git.sourceFile && told && !pooled);
 	const adopt = $derived(adoptable ? desktopGitGate(ref) : null);
 	const edit = $derived(git.sourceFile ? desktopGitGate(ref, 'update') : null);
+	const del = $derived(git.sourceFile && !pooled ? objectGate(ref, 'delete') : null);
 	const health = $derived(git.health === 'Missing' || git.health === 'Degraded' ? git.health : '');
 	const ROW =
 		'grid grid-cols-[minmax(0,2fr)_minmax(0,3fr)] gap-3 border-t border-line-soft py-2 first:border-t-0';
@@ -38,9 +40,16 @@
 <Card title="Git">
 	{#snippet actions()}
 		{#if edit?.ok}
-			<Button variant="link" size="sm" onclick={() => openEdit(ref)}>Edit manifest</Button>
+			<Button variant="outline" size="sm" onclick={() => openEdit(ref)}>Edit</Button>
+			<Button variant="link" size="sm" onclick={() => openManifest(ref)}>Edit manifest</Button>
 		{:else if adopt?.ok}
 			<Button variant="outline" size="sm" onclick={() => openAdopt(ref)}>Adopt into git</Button>
+		{/if}
+		{#if del?.ok && git.sourceFile}
+			{@const file = git.sourceFile}
+			<Button variant="danger-secondary" size="sm" onclick={() => openDelete(ref, file)}>
+				Delete...
+			</Button>
 		{/if}
 	{/snippet}
 	<dl class="text-[13px]">

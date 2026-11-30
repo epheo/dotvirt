@@ -29,12 +29,14 @@
 	import StorageMigrateModal from './StorageMigrateModal.svelte';
 	import TraceModal from '#lib/networking/TraceModal.svelte';
 	import UndoModal from '#lib/workspace/UndoModal.svelte';
+	import DeleteDesktopModal from '#lib/workspace/desktops/DeleteDesktopModal.svelte';
 	import { reviewCache } from '#lib/state/reviewCache.svelte.js';
 
 	// One host for every shell-level modal: ui.modal is a discriminated union, so
 	// exactly one can be open and opening any is a single assignment.
 	const m = $derived(ui.modal);
 	const close = () => (ui.modal = null);
+	const DESKTOP_KINDS = new Set(['desktoppool', 'desktop', 'desktopclass']);
 
 	// The per-VM staged-changes modal (opened from a Staged badge).
 	const discardOp = action({ toast: ui.toastError }); // a failure leaves the modal open to retry
@@ -92,6 +94,14 @@
 	<PublishNamespaceModal project={m.project} onclose={close} />
 {:else if m?.kind === 'desktopsOn'}
 	<DesktopsOnModal project={m.project} namespace={m.namespace} onclose={close} />
+{:else if m?.kind === 'deleteObject' && DESKTOP_KINDS.has(m.resource)}
+	<DeleteDesktopModal
+		resource={m.resource}
+		namespace={m.namespace}
+		name={m.name}
+		sourceFile={m.sourceFile}
+		onclose={close}
+	/>
 {:else if m?.kind === 'deleteObject'}
 	<DeleteObjectModal
 		resource={m.resource}

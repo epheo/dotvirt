@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -40,10 +41,6 @@ func (s *Server) objectScope(w http.ResponseWriter, r *http.Request, verbs ...st
 	res, known := model.LookupResource(resource)
 	if !known || !res.NetworkFamily && !res.Adopted {
 		fail(w, invalid(fmt.Errorf("object routes do not take %s", model.ResourceNoun(resource))))
-		return sc, "", "", "", false
-	}
-	if slices.Contains(verbs, verbDelete) && !res.NetworkFamily {
-		fail(w, invalid(fmt.Errorf("object routes do not delete %s", model.ResourceNoun(resource))))
 		return sc, "", "", "", false
 	}
 	if slices.Contains(verbs, verbCreate) || slices.Contains(verbs, verbUpdate) {
@@ -122,7 +119,8 @@ func (s *Server) handleObjectSpec(w http.ResponseWriter, r *http.Request) {
 }
 
 // handleObjectUpdateManifest stages a declared object's manifest replaced
-// verbatim: the edit for what its form has no field for.
+// verbatim, the edit for what its form has no field for, or a desktop
+// kind's edit form laid over it.
 func (s *Server) handleObjectUpdateManifest(w http.ResponseWriter, r *http.Request) {
 	sc, resource, ns, name, ok := s.objectScope(w, r, verbUpdate)
 	if !ok {
@@ -132,7 +130,15 @@ func (s *Server) handleObjectUpdateManifest(w http.ResponseWriter, r *http.Reque
 	if !ok {
 		return
 	}
-	if req.YAML == "" {
+	switch {
+	case req.YAML != "" && len(req.Spec) > 0:
+		fail(w, invalid(errors.New("send yaml or spec, not both")))
+		return
+	case len(req.Spec) > 0:
+		view, err := s.draft.StageObjectForm(sc.id, sc.proj, resource, ns, name, req.Spec, req.BaseBlob)
+		respond(w, view, err)
+		return
+	case req.YAML == "":
 		fail(w, invalid(errors.New("yaml is required")))
 		return
 	}
@@ -147,13 +153,120 @@ func (s *Server) handleObjectUpdateManifest(w http.ResponseWriter, r *http.Reque
 }
 
 // handleObjectDelete stages the removal of a declared object's manifest - the
-// same draft-only path as a VM delete; Argo prunes the object on merge.
+// same draft-only path as a VM delete; Argo prunes the object on merge. A
+// pool's desktop is refused as adopting it is: giving it back is its claim's
+// act.
 func (s *Server) handleObjectDelete(w http.ResponseWriter, r *http.Request) {
 	sc, resource, ns, name, ok := s.objectScope(w, r, verbDelete)
 	if !ok {
 		return
 	}
+	if draft.Resource(resource) == draft.ResourceDesktop && s.pooledDesktop(r.Context(), sc, ns, name) {
+		fail(w, invalid(fmt.Errorf("%s/%s is a pool's desktop: DeskuBe makes it, and giving it back deletes it", ns, name)))
+		return
+	}
 	view, err := s.draft.StageDelete(sc.id, sc.proj, resource, ns, name)
+	respond(w, view, err)
+}
+
+// handleObjectRemoval tells whoever may delete a declared pool, desktop made
+// one by one or class what deleting it takes (model.DesktopRemoval): git's
+// facts where the caller may list the kind, a class's file to its authors
+// alone as the desktops pull tells it, the pool's held seats where it may
+// list pools there, and of the desktops and pools naming a class those it
+// may list. It reads git's index and the snapshot, never the cluster.
+func (s *Server) handleObjectRemoval(w http.ResponseWriter, r *http.Request) {
+	switch draft.Resource(r.PathValue("resource")) {
+	case draft.ResourceDesktop, draft.ResourceDesktopPool, draft.ResourceDesktopClass:
+	default:
+		fail(w, invalid(errors.New("only a pool, a desktop made one by one or a desktop class tells what deleting it takes")))
+		return
+	}
+	sc, resource, ns, name, ok := s.objectScope(w, r, verbDelete)
+	if !ok {
+		return
+	}
+	ctx := r.Context()
+	if draft.Resource(resource) == draft.ResourceDesktop && s.pooledDesktop(ctx, sc, ns, name) {
+		fail(w, invalid(fmt.Errorf("%s/%s is a pool's desktop: DeskuBe makes it, and giving it back deletes it", ns, name)))
+		return
+	}
+	var out model.DesktopRemoval
+	res, _ := model.LookupResource(resource)
+	k := res.Kinds[0]
+	scope := model.ObjectNamespace(ns)
+	told := s.capable(ctx, sc.id, sc.cluster, kindAction(verbList, k, scope))
+	if told && draft.Resource(resource) == draft.ResourceDesktopClass {
+		told = s.capable(ctx, sc.id, sc.cluster, kindAction(verbCreate, k, ""))
+	}
+	if told {
+		spec, err := s.reader.ObjectSpec(sc.proj, resource, []model.Kind{k}, ns, name, s.readsWholeRepo(ctx, sc))
+		if err != nil {
+			fail(w, err)
+			return
+		}
+		var held struct {
+			Owner  string `json:"owner"`
+			Closed bool   `json:"closed"`
+		}
+		_ = json.Unmarshal(spec.Spec, &held)
+		out.SourceFile, out.Owner, out.Closed = spec.SourceFile, held.Owner, held.Closed
+	}
+	if s.desktops == nil {
+		respond(w, out, nil)
+		return
+	}
+	v, err := s.viewFor(ctx, sc.id, sc.cluster)
+	if err != nil {
+		fail(w, err)
+		return
+	}
+	switch draft.Resource(resource) {
+	case draft.ResourceDesktopPool:
+		if v.lists(ssarDesktopPools, ns) {
+			p, runs := s.desktops.Pool(ns, name)
+			out.Counted, out.Held = runs, p.Counts.Held
+		}
+	case draft.ResourceDesktopClass:
+		desks, pools, known := s.desktops.NamingClass(name)
+		out.Known = known
+		for _, d := range desks {
+			if v.lists(ssarDesktops, d.Namespace) {
+				out.Desktops = append(out.Desktops, model.DesktopUse{Namespace: d.Namespace, Name: d.Name, Pool: d.Pool})
+			}
+		}
+		for _, p := range pools {
+			if v.lists(ssarDesktopPools, p.Namespace) {
+				out.Pools = append(out.Pools, model.DesktopUse{Namespace: p.Namespace, Name: p.Name})
+			}
+		}
+		out.Unlisted = !v.lists(ssarDesktops, "") || !v.lists(ssarDesktopPools, "")
+	}
+	respond(w, out, nil)
+}
+
+// handleObjectClosed stages a declared pool's spec.closed, closing or
+// reopening it in git: an edit of it, opened as its manifest editor is.
+// Closed, it gives no seat to a claim holding none, the first step of
+// draining it before it is deleted.
+func (s *Server) handleObjectClosed(w http.ResponseWriter, r *http.Request) {
+	if draft.Resource(r.PathValue("resource")) != draft.ResourceDesktopPool {
+		fail(w, invalid(errors.New("only a pool is closed or reopened in git")))
+		return
+	}
+	sc, _, ns, name, ok := s.objectScope(w, r, verbUpdate)
+	if !ok {
+		return
+	}
+	req, ok := decode[model.PoolClosedRequest](w, r)
+	if !ok {
+		return
+	}
+	if req.Closed == nil {
+		fail(w, invalid(errors.New("closed is required")))
+		return
+	}
+	view, err := s.draft.StagePoolClosed(sc.id, sc.proj, ns, name, *req.Closed)
 	respond(w, view, err)
 }
 

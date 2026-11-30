@@ -611,10 +611,32 @@ export const api = {
 			yaml,
 			baseBlob,
 		}),
+	// A pool's, desktop's or class's edit form, laid over the version git
+	// holds (baseBlob, as the form read it): what the form does not render
+	// stays as it is.
+	updateObjectForm: (
+		resource: string,
+		namespace: string,
+		name: string,
+		spec: gen.DesktopPoolCreate | gen.DesktopCreate | gen.DesktopClassCreate,
+		baseBlob?: string,
+	) =>
+		put<DraftView>(`/api/objects/${enc(resource)}/${enc(namespace)}/${enc(name)}`, {
+			spec,
+			baseBlob,
+		}),
+	// What deleting a pool, a desktop made one by one or a class takes, for
+	// its confirm.
+	objectRemoval: (resource: string, namespace: string, name: string) =>
+		get<gen.DesktopRemoval>(`/api/objects/${enc(resource)}/${enc(namespace)}/${enc(name)}/removal`),
 	// Turns a desktop made one by one on or off in git: its spec.running,
 	// staged as a VM's power is.
 	desktopRunning: (namespace: string, name: string, running: boolean) =>
 		post<DraftView>(`/api/objects/desktop/${enc(namespace)}/${enc(name)}/running`, { running }),
+	// Closes a pool in git, or reopens it: its spec.closed, the drain before
+	// it is deleted.
+	poolClosed: (namespace: string, name: string, closed: boolean) =>
+		post<DraftView>(`/api/objects/desktoppool/${enc(namespace)}/${enc(name)}/closed`, { closed }),
 	// Syncs a pool or a desktop made one by one alone from git, as a VM's
 	// resync does: what applies it once Argo CD gave up on its revision.
 	resyncObject: (resource: string, namespace: string, name: string) =>

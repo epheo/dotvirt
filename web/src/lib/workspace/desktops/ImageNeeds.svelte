@@ -2,7 +2,7 @@
 	import type { Desktop, DesktopClass } from '#lib/api.js';
 	import { classRef, desktopRef } from '#lib/desktops.js';
 	import { desktopGitGate } from '#lib/gates.js';
-	import { openEdit } from '#lib/objects.js';
+	import { openManifest } from '#lib/objects.js';
 	import Button from '#lib/components/Button.svelte';
 
 	// A desktop whose image needs a field nothing it is made of sets: what
@@ -37,7 +37,7 @@
 			<Button
 				variant="outline"
 				size="sm"
-				onclick={() => openEdit(classRef({ name: desktop.class! }))}
+				onclick={() => openManifest(classRef({ name: desktop.class! }))}
 			>
 				Edit class {desktop.class}
 			</Button>
@@ -52,7 +52,7 @@
 		{:else if desktop.class}
 			<span>A platform admin sets it on class {desktop.class}.</span>
 		{:else if editOwn}
-			<Button variant="outline" size="sm" onclick={() => openEdit(desktopRef(desktop))}>
+			<Button variant="outline" size="sm" onclick={() => openManifest(desktopRef(desktop))}>
 				Edit its manifest
 			</Button>
 		{:else}

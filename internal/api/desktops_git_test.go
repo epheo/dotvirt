@@ -380,9 +380,9 @@ func TestDesktopsVersionMovesOnAMergeAndOnDrift(t *testing.T) {
 }
 
 // The object routes read a pool, a desktop and a class back as their
-// manifest, their history and each change in it, under the readKinds and
-// history rules, and adopt each; none deletes one, and a pool's desktop is
-// never adopted.
+// manifest and form, their history and each change in it, under the
+// readKinds and history rules, and adopt each; a pool's desktop is never
+// adopted.
 func TestDesktopObjectRoutes(t *testing.T) {
 	repo, c, _ := seedCommits(t, map[string]string{"team-a-dev/side.yaml": "x: 1\n"},
 		map[string]string{
@@ -468,14 +468,17 @@ func TestDesktopObjectRoutes(t *testing.T) {
 
 	// The manifest alone: no form reads any of them.
 	for _, r := range []struct {
-		token, path, file, manifest string
+		token, path, file, manifest, spec string
 	}{
-		{poolsOnly, pool("lab"), "team-a-dev/desktop-pools/lab.yaml", poolManifest("lab", 4)},
-		{tenantToken, desk("solo"), "team-a-dev/desktops/solo.yaml", instanceManifest("solo")},
-		{adminToken, class("workstation"), "desktop-classes/workstation.yaml", classManifest("workstation", 2)},
+		{poolsOnly, pool("lab"), "team-a-dev/desktop-pools/lab.yaml", poolManifest("lab", 4),
+			`{"namespace":"team-a-dev","name":"lab","class":"workstation","seats":4}`},
+		{tenantToken, desk("solo"), "team-a-dev/desktops/solo.yaml", instanceManifest("solo"),
+			`{"namespace":"team-a-dev","name":"solo","owner":"alice","class":"workstation","running":true}`},
+		{adminToken, class("workstation"), "desktop-classes/workstation.yaml", classManifest("workstation", 2),
+			`{"name":"workstation","image":"quay.io/deskube/desktop:2"}`},
 	} {
-		if got := spec(r.token, r.path); got.Manifest != r.manifest || got.SourceFile != r.file || len(got.Spec) != 0 || got.Reason != "" || got.BaseBlob == "" {
-			t.Errorf("%s as %s = %+v, want its manifest and file alone", r.path, r.token, got)
+		if got := spec(r.token, r.path); got.Manifest != r.manifest || got.SourceFile != r.file || string(got.Spec) != r.spec || got.Reason != "" || got.BaseBlob == "" {
+			t.Errorf("%s as %s = %+v, want its manifest, file and form", r.path, r.token, got)
 		}
 	}
 
@@ -508,14 +511,6 @@ func TestDesktopObjectRoutes(t *testing.T) {
 		ghost := do(s, tenantToken, http.MethodGet, pool("ghost")+sub, "")
 		if solo.Code != ghost.Code || solo.Body.String() != strings.ReplaceAll(ghost.Body.String(), "ghost", "solo") {
 			t.Errorf("%q: a desktop asked as a pool = %d %q, an undeclared name = %d %q", sub, solo.Code, solo.Body.String(), ghost.Code, ghost.Body.String())
-		}
-	}
-
-	// None is deleted here.
-	for _, path := range []string{pool("lab"), desk("solo"), class("workstation")} {
-		rec := do(s, adminToken, http.MethodDelete, path, "")
-		if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "object routes do not delete") {
-			t.Errorf("DELETE %s = %d %q", path, rec.Code, rec.Body.String())
 		}
 	}
 
@@ -592,7 +587,8 @@ func classManifest(name string, version int) string {
 
 // Adopting or editing a pool or a desktop is offered where the caller may
 // author it and a tenant repo may declare it; where only the second is
-// missing, the caller is told it waits. A class is the platform repo's.
+// missing, the caller is told it waits. Deleting one is offered wherever
+// the caller may delete it. A class is the platform repo's.
 func TestDesktopCapsFollowTheTenantKindRule(t *testing.T) {
 	kinds := tenancy.Policy{Allowed: []tenancy.GroupKind{{Group: desktops.Group, Kind: "VdiPool"}, {Group: desktops.Group, Kind: "VdiInstance"}}}
 	for _, c := range []struct {
@@ -600,15 +596,17 @@ func TestDesktopCapsFollowTheTenantKindRule(t *testing.T) {
 		policy   tenancy.Policy
 		token    string
 		offered  bool
+		deletes  bool
 		held     bool
 		classes  bool
 		platform string
 	}{
-		{"declarable", kinds, tenantToken, true, false, false, "https://forge/platform.git"},
-		{"impersonation off", tenancy.Policy{}, tenantToken, false, true, false, "https://forge/platform.git"},
-		{"no right", kinds, "nobody", false, false, false, "https://forge/platform.git"},
-		{"platform admin", kinds, adminToken, true, false, true, "https://forge/platform.git"},
-		{"no platform repo", kinds, adminToken, true, false, false, ""},
+		{"declarable", kinds, tenantToken, true, true, false, false, "https://forge/platform.git"},
+		// A removal waits on neither: the gate weighs one past both.
+		{"impersonation off", tenancy.Policy{}, tenantToken, false, true, true, false, "https://forge/platform.git"},
+		{"no right", kinds, "nobody", false, false, false, false, "https://forge/platform.git"},
+		{"platform admin", kinds, adminToken, true, true, false, true, "https://forge/platform.git"},
+		{"no platform repo", kinds, adminToken, true, true, false, false, ""},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			fc := newFakeCluster(t)
@@ -623,15 +621,15 @@ func TestDesktopCapsFollowTheTenantKindRule(t *testing.T) {
 				t.Fatal("no namespace answer")
 			}
 			for _, o := range []model.ObjectCaps{ns.DesktopPool, ns.Desktop} {
-				if o.Create != c.offered || o.Update != c.offered || o.Delete {
-					t.Errorf("caps %+v, want create and update %v, never delete", o, c.offered)
+				if o.Create != c.offered || o.Update != c.offered || o.Delete != c.deletes {
+					t.Errorf("caps %+v, want create and update %v, delete %v", o, c.offered, c.deletes)
 				}
 			}
 			if ns.DesktopsHeld != c.held {
 				t.Errorf("held = %v, want %v", ns.DesktopsHeld, c.held)
 			}
 			cl := decodeBody[model.Capabilities](t, do(s, c.token, http.MethodGet, "/api/capabilities", "")).Cluster
-			if cl.DesktopClass.Create != c.classes || cl.DesktopClass.Update != c.classes || cl.DesktopClass.Delete {
+			if cl.DesktopClass.Create != c.classes || cl.DesktopClass.Update != c.classes || cl.DesktopClass.Delete != c.classes {
 				t.Errorf("class caps %+v, want %v", cl.DesktopClass, c.classes)
 			}
 		})

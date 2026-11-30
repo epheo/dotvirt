@@ -14,6 +14,7 @@ import (
 	"cmp"
 	"context"
 	"log"
+	"net/url"
 	"slices"
 	"strings"
 	"sync"
@@ -484,6 +485,43 @@ func (s *Snapshot) Runs(gvr schema.GroupVersionResource, namespace, name string)
 	return false
 }
 
+// Pool is the pool namespace/name as a fresh snapshot holds it; ok=false
+// when it does not run, or the pools may be behind.
+func (s *Snapshot) Pool(namespace, name string) (model.DesktopPool, bool) {
+	if !s.Fresh(GVRPool) {
+		return model.DesktopPool{}, false
+	}
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	p, ok := s.pools.Rows[namespace+"/"+name]
+	return p, ok
+}
+
+// NamingClass is every desktop and every pool naming class, sorted, as a
+// fresh snapshot holds them; known=false while either may be behind.
+func (s *Snapshot) NamingClass(class string) (desks []model.Desktop, pools []model.DesktopPool, known bool) {
+	if !s.Fresh(GVRInstance, GVRPool) {
+		return nil, nil, false
+	}
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	for _, d := range s.instances.Rows {
+		if d.Class == class {
+			desks = append(desks, d)
+		}
+	}
+	for _, p := range s.pools.Rows {
+		if p.Class == class {
+			pools = append(pools, p)
+		}
+	}
+	slices.SortFunc(desks, byDesktop)
+	slices.SortFunc(pools, func(a, b model.DesktopPool) int {
+		return cmp.Or(strings.Compare(a.Namespace, b.Namespace), strings.Compare(a.Name, b.Name))
+	})
+	return desks, pools, true
+}
+
 // NotRunning is those of refs, pools and desktops by kind, the snapshot
 // holds no row of, as Overview reads its rows: the last known while a watch
 // is down.
@@ -633,6 +671,7 @@ type instanceDoc struct {
 		Restart      string                   `json:"restart"`
 		IdleStopped  string                   `json:"idleStopped"`
 		Conditions   []model.DesktopCondition `json:"conditions"`
+		Links        []string                 `json:"links"`
 	} `json:"status"`
 }
 
@@ -656,7 +695,23 @@ func decodeInstance(u *unstructured.Unstructured) (model.Desktop, bool) {
 		Pooled:      PoolHeld(u),
 		ClaimUID:    u.GetLabels()[claimUIDLabel],
 		Conditions:  doc.Status.Conditions,
+		Links:       webLinks(doc.Status.Links),
 	}, true
+}
+
+// webLinks is those of links that are absolute http or https URLs, sorted,
+// each once: the console renders each as an href, where one of another
+// scheme (javascript:) would run in the console's origin, and keys its views
+// by URL.
+func webLinks(links []string) []string {
+	var out []string
+	for _, l := range links {
+		if u, err := url.Parse(l); err == nil && (u.Scheme == "https" || u.Scheme == "http") && u.Host != "" {
+			out = append(out, l)
+		}
+	}
+	slices.Sort(out)
+	return slices.Compact(out)
 }
 
 // PoolLabels are what a pool reads its own desktops, and who holds each, by.

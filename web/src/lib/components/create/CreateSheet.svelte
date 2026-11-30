@@ -280,6 +280,7 @@
 				<DesktopForm
 					bind:namespace
 					make={own?.kind === 'newDesktop' ? own.make : undefined}
+					initial={own?.kind === 'newDesktop' ? own.initial : undefined}
 					{onclose}
 				/>
 			{:else}

@@ -650,6 +650,12 @@ export interface Desktop {
   claim?: string;
   conditions?: DesktopCondition[];
   /**
+   * Links are where a browser opens it, one per door serving its namespace
+   * (<publicURL>/desktops/<namespace>/<name>), as DeskuBe's status.links
+   * holds them: http and https URLs alone, sorted, each once.
+   */
+  links?: string[];
+  /**
    * SourceFile, Sync, Health and SyncError read as a pool's, on a desktop
    * made one by one only.
    */
@@ -699,8 +705,49 @@ export interface DesktopCondition {
   message?: string;
 }
 /**
+ * DesktopRemoval is GET /api/objects/{resource}/{namespace}/{name}/removal
+ * of a pool, a desktop made one by one or a class: what deleting it takes
+ * once its pull request merges, for its confirm, to whoever may delete it.
+ * Each fact goes to a caller who may list what it reads, git's as the object
+ * routes read it.
+ */
+export interface DesktopRemoval {
+  sourceFile?: string;
+  /**
+   * Owner is the desktop's, whose files its home holds.
+   */
+  owner?: string;
+  /**
+   * Counted: the pool runs and its count is the latest, Held being how
+   * many of its seats a claim holds now. Closed is git's spec.closed.
+   */
+  counted?: boolean;
+  held?: number /* int32 */;
+  closed?: boolean;
+  /**
+   * Desktops naming the class hold it Terminating until they go, a pool's
+   * among them; Pools naming it do not, and wait for it once it is gone.
+   * Known: both are the latest. Unlisted: the caller may not list
+   * desktops or pools everywhere, so others may name it too.
+   */
+  known?: boolean;
+  desktops?: DesktopUse[];
+  pools?: DesktopUse[];
+  unlisted?: boolean;
+}
+/**
+ * DesktopUse is a desktop or a pool naming a class; Pool is the pool that
+ * made a desktop.
+ */
+export interface DesktopUse {
+  namespace: string;
+  name: string;
+  pool?: string;
+}
+/**
  * DesktopPoolCreate is POST /api/desktoppools: a pool new to its project's
- * repo. The staging gate refuses what DeskuBe would of it, as sent.
+ * repo, and, read back from git, its edit form. The staging gate refuses
+ * what DeskuBe would of it, as sent.
  */
 export interface DesktopPoolCreate {
   namespace: string;
@@ -716,10 +763,15 @@ export interface DesktopPoolCreate {
   releaseAfter?: string;
   idleTimeout?: string;
   subjects?: DesktopSubject[];
+  /**
+   * Closed gives no seat to a claim holding none: how a pool is drained.
+   */
+  closed?: boolean;
 }
 /**
  * DesktopCreate is POST /api/desktops: a desktop made one by one, of a class,
- * an image, or both. Owner, once set, is the desktop's for good.
+ * an image, or both, and, read back from git, its edit form. Owner, once
+ * set, is the desktop's for good.
  */
 export interface DesktopCreate {
   namespace: string;
@@ -731,7 +783,7 @@ export interface DesktopCreate {
 }
 /**
  * DesktopClassCreate is POST /api/desktopclasses: a class new to the
- * platform repo.
+ * platform repo, and, read back from git, its edit form.
  */
 export interface DesktopClassCreate {
   name: string;
@@ -944,11 +996,16 @@ export interface ObjectSpec {
   baseBlob?: string;
 }
 /**
- * UpdateManifestRequest replaces a declared object's manifest verbatim - the
- * edit for what no form expresses: PUT /api/objects/{resource}/{namespace}/{name}.
+ * UpdateManifestRequest edits a declared object: PUT
+ * /api/objects/{resource}/{namespace}/{name}. YAML replaces its manifest
+ * verbatim, the edit for what no form expresses. Spec, of a desktop kind
+ * alone, is its edit form: the JSON its create route takes, laid over its
+ * document as git holds it, so what the form does not render stays. One of
+ * the two is set.
  */
 export interface UpdateManifestRequest {
-  yaml: string;
+  yaml?: string;
+  spec?: unknown;
   /**
    * BaseBlob is the version the edit was made on (ObjectSpec.BaseBlob); a
    * stale one is refused. Optional.
@@ -961,6 +1018,13 @@ export interface UpdateManifestRequest {
  */
 export interface DesktopRunningRequest {
   running?: boolean;
+}
+/**
+ * PoolClosedRequest stages a declared pool's spec.closed:
+ * POST /api/objects/desktoppool/{namespace}/{name}/closed.
+ */
+export interface PoolClosedRequest {
+  closed?: boolean;
 }
 /**
  * DraftItem is one pending change rendered for the UI.

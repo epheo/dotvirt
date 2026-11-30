@@ -159,6 +159,10 @@ type Desktop struct {
 	// reads one.
 	ClaimUID   string             `json:"-"`
 	Conditions []DesktopCondition `json:"conditions,omitempty"`
+	// Links are where a browser opens it, one per door serving its namespace
+	// (<publicURL>/desktops/<namespace>/<name>), as DeskuBe's status.links
+	// holds them: http and https URLs alone, sorted, each once.
+	Links []string `json:"links,omitempty"`
 	// SourceFile, Sync, Health and SyncError read as a pool's, on a desktop
 	// made one by one only.
 	SourceFile string     `json:"sourceFile,omitempty"`
@@ -197,8 +201,41 @@ type DesktopCondition struct {
 	Message string `json:"message,omitempty"`
 }
 
+// DesktopRemoval is GET /api/objects/{resource}/{namespace}/{name}/removal
+// of a pool, a desktop made one by one or a class: what deleting it takes
+// once its pull request merges, for its confirm, to whoever may delete it.
+// Each fact goes to a caller who may list what it reads, git's as the object
+// routes read it.
+type DesktopRemoval struct {
+	SourceFile string `json:"sourceFile,omitempty"`
+	// Owner is the desktop's, whose files its home holds.
+	Owner string `json:"owner,omitempty"`
+	// Counted: the pool runs and its count is the latest, Held being how
+	// many of its seats a claim holds now. Closed is git's spec.closed.
+	Counted bool  `json:"counted,omitempty"`
+	Held    int32 `json:"held,omitempty"`
+	Closed  bool  `json:"closed,omitempty"`
+	// Desktops naming the class hold it Terminating until they go, a pool's
+	// among them; Pools naming it do not, and wait for it once it is gone.
+	// Known: both are the latest. Unlisted: the caller may not list
+	// desktops or pools everywhere, so others may name it too.
+	Known    bool         `json:"known,omitempty"`
+	Desktops []DesktopUse `json:"desktops,omitempty"`
+	Pools    []DesktopUse `json:"pools,omitempty"`
+	Unlisted bool         `json:"unlisted,omitempty"`
+}
+
+// DesktopUse is a desktop or a pool naming a class; Pool is the pool that
+// made a desktop.
+type DesktopUse struct {
+	Namespace string `json:"namespace"`
+	Name      string `json:"name"`
+	Pool      string `json:"pool,omitempty"`
+}
+
 // DesktopPoolCreate is POST /api/desktoppools: a pool new to its project's
-// repo. The staging gate refuses what DeskuBe would of it, as sent.
+// repo, and, read back from git, its edit form. The staging gate refuses
+// what DeskuBe would of it, as sent.
 type DesktopPoolCreate struct {
 	Namespace  string            `json:"namespace"`
 	Name       string            `json:"name"`
@@ -211,10 +248,13 @@ type DesktopPoolCreate struct {
 	ReleaseAfter string           `json:"releaseAfter,omitempty"`
 	IdleTimeout  string           `json:"idleTimeout,omitempty"`
 	Subjects     []DesktopSubject `json:"subjects,omitempty"`
+	// Closed gives no seat to a claim holding none: how a pool is drained.
+	Closed bool `json:"closed,omitempty"`
 }
 
 // DesktopCreate is POST /api/desktops: a desktop made one by one, of a class,
-// an image, or both. Owner, once set, is the desktop's for good.
+// an image, or both, and, read back from git, its edit form. Owner, once
+// set, is the desktop's for good.
 type DesktopCreate struct {
 	Namespace string `json:"namespace"`
 	Name      string `json:"name"`
@@ -225,7 +265,7 @@ type DesktopCreate struct {
 }
 
 // DesktopClassCreate is POST /api/desktopclasses: a class new to the
-// platform repo.
+// platform repo, and, read back from git, its edit form.
 type DesktopClassCreate struct {
 	Name        string `json:"name"`
 	Image       string `json:"image"`

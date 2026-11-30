@@ -96,6 +96,14 @@ func (d *reachedDraft) StageDesktopRunning(auth.Identity, project.ProjectInfo, s
 	d.hit("StageDesktopRunning")
 	return view, nil
 }
+func (d *reachedDraft) StagePoolClosed(auth.Identity, project.ProjectInfo, string, string, bool) (model.DraftView, error) {
+	d.hit("StagePoolClosed")
+	return view, nil
+}
+func (d *reachedDraft) StageObjectForm(auth.Identity, project.ProjectInfo, string, string, string, json.RawMessage, string) (model.DraftView, error) {
+	d.hit("StageObjectForm")
+	return view, nil
+}
 func (d *reachedDraft) StageDeployFromTemplate(auth.Identity, project.ProjectInfo, project.ProjectInfo, model.DeployTemplateRequest) (model.DraftView, error) {
 	d.hit("StageDeployFromTemplate")
 	return view, nil
@@ -248,6 +256,10 @@ var authorRoutes = []struct {
 	{http.MethodPut, "/api/objects/desktoppool/web/lab", `{"yaml":"kind: VdiPool"}`, "StageUpdateManifest"},
 	{http.MethodPost, "/api/objects/desktop/web/solo/restore", `{"hash":"` + hash40 + `"}`, "RestoreVersion"},
 	{http.MethodPost, "/api/objects/desktop/web/solo/running", `{"running":false}`, "StageDesktopRunning"},
+	{http.MethodPut, "/api/objects/desktop/web/solo", `{"spec":{"namespace":"web","name":"solo"}}`, "StageObjectForm"},
+	{http.MethodDelete, "/api/objects/desktop/web/solo", ``, "StageDelete"},
+	{http.MethodDelete, "/api/objects/desktoppool/web/lab", ``, "StageDelete"},
+	{http.MethodPost, "/api/objects/desktoppool/web/lab/closed", `{"closed":true}`, "StagePoolClosed"},
 	{http.MethodPost, "/api/templates/deploy", `{"namespace":"web","template":"t"}`, "StageDeployFromTemplate"},
 	// A dry run renders without staging, so it keeps the stage's gate: only
 	// someone who may stage sees what staging would write.

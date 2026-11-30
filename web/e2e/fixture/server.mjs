@@ -234,18 +234,57 @@ const OWN_DOCUMENTS = {
 	},
 	'objects/desktoppool/web-prod/eng': {
 		file: 'web-prod/desktop-pools/eng.yaml',
-		own: 'apiVersion: vdi.desku.be/v1alpha1\nkind: VdiPool\nmetadata:\n  name: eng\n  namespace: web-prod\nspec:\n  className: office\n  seats: 4\n',
+		own: 'apiVersion: vdi.desku.be/v1alpha1\nkind: VdiPool\nmetadata:\n  name: eng\n  namespace: web-prod\nspec:\n  className: office\n  seats: 4\n  subjects:\n  - kind: Group\n    name: engineers\n',
 		rest: '',
+		spec: {
+			namespace: 'web-prod',
+			name: 'eng',
+			class: 'office',
+			seats: 4,
+			subjects: [{ kind: 'Group', name: 'engineers' }],
+		},
+	},
+	'objects/desktoppool/web-prod/lab': {
+		file: 'web-prod/desktop-pools/lab.yaml',
+		own: 'apiVersion: vdi.desku.be/v1alpha1\nkind: VdiPool\nmetadata:\n  name: lab\n  namespace: web-prod\nspec:\n  className: gpu-lab\n  seats: 2\n  assignment: Shared\n',
+		rest: '',
+		spec: {
+			namespace: 'web-prod',
+			name: 'lab',
+			class: 'gpu-lab',
+			seats: 2,
+			assignment: 'Shared',
+		},
 	},
 	'objects/desktopclass/cluster/office': {
 		file: 'desktop-classes/office.yaml',
 		own: 'apiVersion: vdi.desku.be/v1alpha1\nkind: VdiClass\nmetadata:\n  name: office\nspec:\n  image: quay.io/example/desktop-office:1.4\n',
 		rest: '',
+		spec: { name: 'office', image: 'quay.io/example/desktop-office:1.4' },
 	},
 	'objects/desktop/web-prod/brave-dev': {
 		file: 'web-prod/desktops/brave-dev.yaml',
 		own: 'apiVersion: vdi.desku.be/v1alpha1\nkind: VdiInstance\nmetadata:\n  name: brave-dev\n  namespace: web-prod\nspec:\n  image: quay.io/example/desktop-brave:1\n  owner: dana\n  running: true\n',
 		rest: '',
+		spec: {
+			namespace: 'web-prod',
+			name: 'brave-dev',
+			owner: 'dana',
+			image: 'quay.io/example/desktop-brave:1',
+			running: true,
+		},
+	},
+	'objects/desktop/web-prod/carol-dev': {
+		file: 'web-prod/desktops/carol-dev.yaml',
+		own: 'apiVersion: vdi.desku.be/v1alpha1\nkind: VdiInstance\nmetadata:\n  name: carol-dev\n  namespace: web-prod\nspec:\n  className: office\n  owner: carol\n  running: true\n',
+		rest: '',
+		spec: {
+			namespace: 'web-prod',
+			name: 'carol-dev',
+			owner: 'carol',
+			class: 'office',
+			running: true,
+		},
 	},
 	'objects/networkpolicy/web-prod/allow-https': {
 		file: 'policies/allow-https.yaml',
@@ -255,8 +294,14 @@ const OWN_DOCUMENTS = {
 	},
 };
 
-// The object routes' DeskuBe kinds, which no form renders.
+// The object routes' DeskuBe kinds, whose form edits a document in place,
+// and how the draft names a whole edit of each.
 const DESKTOP_RESOURCES = new Set(['desktoppool', 'desktop', 'desktopclass']);
+const EDIT_LABEL = {
+	desktoppool: 'Edit desktop pool',
+	desktop: 'Edit desktop',
+	desktopclass: 'Edit desktop class',
+};
 
 function ownDocument(s, key, ns) {
 	const d = OWN_DOCUMENTS[key];
@@ -884,13 +929,14 @@ async function handleAPI(req, res, url) {
 				.slice(0, limit),
 		});
 	}
-	// The edit's read-back. No form holds the spec, so the manifest editor opens;
-	// a desktop kind has no form at all, so the server gives no reason.
+	// The edit's read-back. A rule's form cannot hold its spec, so the manifest
+	// editor opens; a desktop kind's form reads the spec its document holds.
 	m = path.match(/^\/api\/objects\/([^/]+)\/([^/]+)\/([^/]+)$/);
 	if (m && req.method === 'GET') {
 		const [, resource, ns, name] = m;
 		const doc = ownDocument(s, `objects/${resource}/${ns}/${name}`, ns);
 		if (!doc) return sendText(res, 404, `not found: ${ns}/${name} not on main`);
+		const spec = OWN_DOCUMENTS[`objects/${resource}/${ns}/${name}`].spec;
 		return sendJSON(res, 200, {
 			resource,
 			namespace: ns,
@@ -898,8 +944,31 @@ async function handleAPI(req, res, url) {
 			sourceFile: doc.file,
 			manifest: doc.content,
 			baseBlob: 'f00d',
-			...(DESKTOP_RESOURCES.has(resource) ? {} : { reason: 'the form holds one port per rule' }),
+			...(DESKTOP_RESOURCES.has(resource)
+				? { spec }
+				: { reason: 'the form holds one port per rule' }),
 		});
+	}
+	// A desktop kind's edit form, staged as a whole edit of its document; a
+	// class into the platform draft.
+	if (m && req.method === 'PUT' && DESKTOP_RESOURCES.has(m[1])) {
+		const [, resource, ns, name] = m;
+		const body = await readBody(req);
+		if (!body?.spec) return sendText(res, 400, 'invalid request: yaml is required');
+		const item = {
+			kind: 'edit',
+			resource,
+			changes: [
+				{
+					field: EDIT_LABEL[resource],
+					action: 'change',
+					to: ns === 'cluster' ? name : `${ns}/${name}`,
+				},
+			],
+		};
+		if (ns !== 'cluster') return stage(res, ns, name, item);
+		stageInto('platform', { namespace: ns, name, ...item });
+		return sendJSON(res, 200, draftFor('platform'));
 	}
 	if (m && req.method === 'PUT') {
 		const [, resource, ns, name] = m;
@@ -908,6 +977,86 @@ async function handleAPI(req, res, url) {
 			changes: [{ field: 'Edit project rule', action: 'change', to: `${ns}/${name}` }],
 			yaml: body?.yaml ?? '',
 		});
+	}
+	// A pool's, a desktop's or a class's removal, staged as the server stages
+	// it; a pool's desktop refused.
+	if (m && req.method === 'DELETE' && DESKTOP_RESOURCES.has(m[1])) {
+		const [, resource, ns, name] = m;
+		if (resource === 'desktop' && findDesktop(s, ns, name)?.pooled)
+			return sendText(
+				res,
+				400,
+				`invalid request: ${ns}/${name} is a pool's desktop: DeskuBe makes it, and giving it back deletes it`,
+			);
+		const item = {
+			kind: 'delete',
+			resource,
+			changes: [
+				{ field: 'lifecycle', action: 'remove', from: ns === 'cluster' ? name : `${ns}/${name}` },
+			],
+		};
+		if (ns !== 'cluster') return stage(res, ns, name, item);
+		stageInto('platform', { namespace: ns, name, ...item });
+		return sendJSON(res, 200, draftFor('platform'));
+	}
+	// What deleting a pool, a desktop or a class takes, read off the
+	// scenario's desktops as the server reads its snapshot.
+	m = path.match(/^\/api\/objects\/([^/]+)\/([^/]+)\/([^/]+)\/removal$/);
+	if (m && req.method === 'GET') {
+		const [, resource, ns, name] = m;
+		const d = s.desktops ?? { pools: [], desktops: [], unlisted: [] };
+		const file = OWN_DOCUMENTS[`objects/${resource}/${ns}/${name}`]?.file;
+		if (resource === 'desktoppool') {
+			const pool = d.pools.find((p) => p.namespace === ns && p.name === name);
+			return sendJSON(res, 200, {
+				sourceFile: file ?? pool?.sourceFile,
+				counted: !!pool,
+				held: pool?.counts?.held ?? 0,
+				closed: !!pool?.closed,
+			});
+		}
+		if (resource === 'desktop') {
+			const desk = findDesktop(s, ns, name);
+			return sendJSON(res, 200, { sourceFile: file ?? desk?.sourceFile, owner: desk?.owner });
+		}
+		const all = [...d.pools.flatMap((p) => p.desktops), ...d.desktops];
+		const use = (x) => ({ namespace: x.namespace, name: x.name, pool: x.pool });
+		return sendJSON(res, 200, {
+			sourceFile: file,
+			known: true,
+			desktops: all.filter((x) => x.class === name).map(use),
+			pools: d.pools.filter((p) => p.class === name).map((p) => use({ ...p, pool: undefined })),
+			unlisted: (d.unlisted ?? []).some(
+				(u) => u.resource === 'vdiinstances' || u.resource === 'vdipools',
+			),
+		});
+	}
+	// A pool closed in git, or reopened: its spec.closed staged as an edit,
+	// or unstaged once it is what git declares.
+	m = path.match(/^\/api\/objects\/([^/]+)\/([^/]+)\/([^/]+)\/closed$/);
+	if (m && req.method === 'POST') {
+		const [, resource, ns, name] = m;
+		if (resource !== 'desktoppool')
+			return sendText(res, 400, 'invalid request: only a pool is closed or reopened in git');
+		const body = await readBody(req);
+		const p = projectOf(ns);
+		if (!p || !namespaceCaps(s, p, ns).desktopPool.update)
+			return sendText(res, 403, `forbidden: you may not update vdipools in ${ns}`);
+		const pool = s.desktops?.pools.find((x) => x.namespace === ns && x.name === name);
+		const word = (on) => (on ? 'Yes' : 'No');
+		if (!!body?.closed !== !!pool?.closed)
+			return stage(res, ns, name, {
+				kind: 'edit',
+				resource,
+				changes: [
+					{ field: 'Closed', action: 'change', from: word(pool?.closed), to: word(body?.closed) },
+				],
+			});
+		const rest = (state.staged.get(p.name) ?? []).filter(
+			(i) => !(i.resource === resource && i.namespace === ns && i.name === name),
+		);
+		state.staged.set(p.name, rest);
+		return sendJSON(res, 200, draftFor(p.name));
 	}
 	// A desktop made one by one turned on or off in git: its spec.running
 	// staged as an edit, named as its power, or unstaged once it is what git
@@ -1628,9 +1777,8 @@ function namespaceCaps(s, project, ns) {
 		networkAttachment: objects,
 		networkPolicy: objects,
 		egressFirewall: objects,
-		// No route deletes a pool or a desktop.
-		desktopPool: { ...objects, delete: false },
-		desktop: { ...objects, delete: false },
+		desktopPool: objects,
+		desktop: objects,
 		repoRead: true,
 		...override,
 		project: {
@@ -1690,7 +1838,7 @@ function clusterCaps(s) {
 		externalRoute: objects(c.externalRoute),
 		adminNetworkPolicy: objects(c.adminNetworkPolicy),
 		baselineAdminNetworkPolicy: objects(c.adminNetworkPolicy),
-		desktopClass: { ...objects(n.canManage), delete: false },
+		desktopClass: objects(n.canManage),
 		namespaceCreate: !!c.namespace,
 		vmNetwork: !!c.namespace,
 		projectNetwork: !!c.namespace,

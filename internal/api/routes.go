@@ -108,8 +108,11 @@ func (s *Server) routes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/objects/{resource}/{namespace}/{name}/history", s.handleObjectHistory)
 	mux.HandleFunc("GET /api/objects/{resource}/{namespace}/{name}/history/{hash}", s.handleObjectChange)
 	mux.HandleFunc("POST /api/objects/{resource}/{namespace}/{name}/restore", s.handleObjectRestore)
-	// A desktop's power in git, staged as a VM's is.
+	// A desktop's power in git, staged as a VM's is; a pool's closing, its
+	// drain; and what deleting a desktop kind takes, for its confirm.
 	mux.HandleFunc("POST /api/objects/{resource}/{namespace}/{name}/running", s.handleObjectRunning)
+	mux.HandleFunc("POST /api/objects/{resource}/{namespace}/{name}/closed", s.handleObjectClosed)
+	mux.HandleFunc("GET /api/objects/{resource}/{namespace}/{name}/removal", s.handleObjectRemoval)
 	// A pool's or a desktop's sync of git, alone, as a VM's is.
 	mux.HandleFunc("POST /api/objects/{resource}/{namespace}/{name}/resync", s.handleObjectResync)
 	mux.HandleFunc("POST /api/platform/adopt", s.handlePlatformAdopt)
