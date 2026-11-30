@@ -418,7 +418,7 @@ test('a release is held to the claim seen when its menu opened', async ({ page }
 	await expect(poolRows(page)).toHaveCount(3);
 });
 
-test("a desktop made one by one is acted on from its page, on its owner's claim, never released", async ({
+test("a desktop made one by one is acted on from its page and its row, on its owner's claim, never released", async ({
 	page,
 }) => {
 	await setScenario(page, 'desktops');
@@ -433,7 +433,9 @@ test("a desktop made one by one is acted on from its page, on its owner's claim,
 	await page.goto('/desktops/team-web/web-prod');
 	const byOne = page.locator('main').getByRole('table', { name: 'Desktops made one by one' });
 	await expect(byOne.locator('tbody tr')).toHaveCount(1);
-	await expect(byOne.getByRole('button')).toHaveCount(0);
+	await byOne.getByRole('button', { name: 'Actions for carol-dev' }).click();
+	await expect(page.getByRole('button', { name: 'Stop', exact: true })).toBeEnabled();
+	await expect(page.getByRole('button', { name: 'Give back...' })).toHaveCount(0);
 });
 
 test('an act the caller may not make is disabled and says why', async ({ page }) => {

@@ -22,6 +22,7 @@
 	import DesktopHistory from './DesktopHistory.svelte';
 	import DesktopTable from './DesktopTable.svelte';
 	import DesktopsFrame from './DesktopsFrame.svelte';
+	import GitActions from './GitActions.svelte';
 	import InGitBody from './InGitBody.svelte';
 	import RepoLink from './RepoLink.svelte';
 	import UnlistedNote from './UnlistedNote.svelte';
@@ -77,10 +78,15 @@
 	const STAT = 'text-xl font-bold text-ink tabular-nums';
 </script>
 
+{#snippet acts()}
+	{#if pool}<GitActions ref={poolRef(pool)} sourceFile={pool.sourceFile} />{/if}
+{/snippet}
+
 <DesktopsFrame
 	trail={trailForScope(scope, 'Desktops', (p) => desktops.title(p), 'desktops')}
 	title={scope.pool}
 	status={st ? { tone: st.tone, text: st.label } : declared && { tone: 'warn', text: IN_GIT }}
+	actions={pool?.sourceFile ? acts : undefined}
 	context={pool
 		? `${assignment(pool)} pool of class ${pool.class} in ${pool.namespace}${pool.closed ? ', closed' : ''}`
 		: declared

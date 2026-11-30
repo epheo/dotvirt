@@ -1,6 +1,13 @@
 <script lang="ts">
 	import { page } from '$app/state';
-	import { allDesktops, IN_GIT, joinClaims, poolState, unlistedLines } from '#lib/desktops.js';
+	import {
+		allDesktops,
+		classRef,
+		IN_GIT,
+		joinClaims,
+		poolState,
+		unlistedLines,
+	} from '#lib/desktops.js';
 	import { plural } from '#lib/format.js';
 	import { clusterObjectGate } from '#lib/gates.js';
 	import { DESKTOPS_TABS } from '#lib/nav.js';
@@ -11,6 +18,7 @@
 	import SyncBadge from '#lib/components/SyncBadge.svelte';
 	import DesktopTable from './DesktopTable.svelte';
 	import DesktopsFrame from './DesktopsFrame.svelte';
+	import GitActions from './GitActions.svelte';
 	import InGitTable from './InGitTable.svelte';
 	import MissingClasses from './MissingClasses.svelte';
 	import PoolTable from './PoolTable.svelte';
@@ -99,12 +107,18 @@
 					flush
 				>
 					{#if d.classes.length}
+						{@const acts = d.classes.some((c) => c.sourceFile)}
 						<div class="overflow-x-auto">
 							<table class="w-full border-collapse text-[13px]" aria-label="Desktop classes">
 								<thead>
 									<tr>
 										<th scope="col" class="{TH} pl-card">Class</th>
-										<th scope="col" class="{TH} pr-card">Image</th>
+										<th scope="col" class="{TH} {acts ? '' : 'pr-card'}">Image</th>
+										{#if acts}
+											<th scope="col" class="{TH} w-px pr-card">
+												<span class="sr-only">Actions</span>
+											</th>
+										{/if}
 									</tr>
 								</thead>
 								<tbody>
@@ -123,9 +137,18 @@
 														compact
 													/>{/if}
 											</td>
-											<td class="{TD} pr-card font-mono text-xs break-all text-ink-muted">
+											<td
+												class="{TD} {acts
+													? ''
+													: 'pr-card'} font-mono text-xs break-all text-ink-muted"
+											>
 												{c.image}
 											</td>
+											{#if acts}
+												<td class="{TD} py-1 pr-card">
+													<GitActions ref={classRef(c)} sourceFile={c.sourceFile} />
+												</td>
+											{/if}
 										</tr>
 									{/each}
 								</tbody>

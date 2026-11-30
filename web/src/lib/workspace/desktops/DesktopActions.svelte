@@ -21,10 +21,11 @@
 	import Button from '#lib/components/Button.svelte';
 	import ConfirmDelete from '#lib/components/ConfirmDelete.svelte';
 	import Consequence from '#lib/components/Consequence.svelte';
-	import ContextMenu from '#lib/components/ContextMenu.svelte';
+	import ContextMenu, { under } from '#lib/components/ContextMenu.svelte';
 	import ErrorNote from '#lib/components/ErrorNote.svelte';
 	import MenuItem from '#lib/components/MenuItem.svelte';
 	import Modal from '#lib/components/Modal.svelte';
+	import GitItems from './GitItems.svelte';
 
 	// The acts on one desktop, run now under the caller's account: a restart of
 	// any desktop, and a start or stop on the claim holding it, of its pool or
@@ -34,7 +35,8 @@
 	// One made one by one that no claim of its owner holds, before its first
 	// use, is started and stopped in git instead, through a pull request; one
 	// DeskuBe stopped while idle says that only its owner's claim starts it.
-	// Open, on each door serving it, comes first.
+	// Open, on each door serving it, comes first; Edit and Delete..., as its
+	// Git card offers them, last.
 	// The menu, and the dialog it opens, act on the desktop and the claim shown
 	// when the menu opened, each named by its UID, and the desktop by the
 	// person it was for: one deleted since, another made under its name, or a
@@ -58,18 +60,17 @@
 	const run = action({ toast: ui.toastError });
 	const confirm = action();
 
-	// The menu's footprint: under its button, or over it near the bottom.
-	const MENU_W = 192;
+	// A pool's desktop is given back, never edited or deleted in git.
+	const fileOf = (d: Desktop) => (d.pool || d.pooled ? '' : (d.sourceFile ?? ''));
 	function open(e: MouseEvent) {
-		const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
 		const d = row.desktop;
 		const claim = actingClaim(row);
 		const git = !claim && !d.pool && !d.pooled && !!d.sourceFile;
 		const links = d.links?.length ?? 0;
 		const idle = git && !!d.idleStopped ? 32 : 0;
+		const edits = fileOf(d) ? 74 : 0;
 		const height =
-			(d.pool ? 110 : d.pooled ? 36 : git ? 84 : 64) + idle + (links ? links * 28 + 9 : 0);
-		const below = r.bottom + 4 + height <= window.innerHeight;
+			(d.pool ? 110 : d.pooled ? 36 : git ? 84 : 64) + idle + edits + (links ? links * 28 + 9 : 0);
 		target = {
 			namespace: d.namespace,
 			name: d.name,
@@ -79,7 +80,7 @@
 			who: person(row),
 			own: !!claim && claim.user === session.user?.username,
 		};
-		menu = { x: r.right - MENU_W, y: below ? r.bottom + 4 : r.top - 4 - height, height };
+		menu = under(e.currentTarget as HTMLElement, height);
 	}
 
 	// What holds an act back before the caller's rights: a watch it reads
@@ -207,8 +208,13 @@
 
 {#if menu && target}
 	{@const t = target}
+	{@const file = fileOf(t.desktop)}
 	<ContextMenu x={menu.x} y={menu.y} height={menu.height} onclose={() => (menu = null)}>
-		<div class="w-48 rounded border border-line bg-panel py-1 text-xs shadow-lg">
+		<div
+			role="group"
+			aria-label="Actions for {t.name}"
+			class="w-48 rounded border border-line bg-panel py-1 text-xs shadow-lg"
+		>
 			{#each t.desktop.links ?? [] as url (url)}
 				<a
 					href={url}
@@ -255,6 +261,10 @@
 			>
 				Restart...
 			</MenuItem>
+			{#if file}
+				<div class="my-1 border-t border-line-soft"></div>
+				<GitItems ref={desktopRef(t.desktop)} sourceFile={file} close={() => (menu = null)} />
+			{/if}
 			{#if t.pool}
 				<div class="my-1 border-t border-line-soft"></div>
 				<MenuItem
