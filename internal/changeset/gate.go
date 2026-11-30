@@ -754,22 +754,15 @@ func argoObjects(path string, content []byte) ([]object, error) {
 }
 
 // argoDeclares is each body Argo reads in content as kind namespace/name:
-// decoded as argoObjects decodes, documents of any kind, a List's items
-// unpacked as Argo unpacks them. A document without a namespace counts
-// wherever its namespace falls: Argo places it in the Application's
-// destination, which the file does not say.
+// decoded as argoObjects decodes, documents of any kind, a document's items
+// unpacked one level as Argo unpacks them. A body counts by its identity
+// alone, whatever else it holds: an item's own items are applied, not
+// unpacked. A document without a namespace counts wherever its namespace
+// falls: Argo places it in the Application's destination, which the file
+// does not say.
 func argoDeclares(content []byte, kind model.Kind, namespace, name string) ([]map[string]any, error) {
 	var out []map[string]any
-	var match func(body map[string]any)
-	match = func(body map[string]any) {
-		if items, ok := body["items"].([]any); ok {
-			for _, it := range items {
-				if item, ok := it.(map[string]any); ok {
-					match(item)
-				}
-			}
-			return
-		}
+	match := func(body map[string]any) {
 		apiVersion, _ := body["apiVersion"].(string)
 		group, _, ok := strings.Cut(apiVersion, "/")
 		if !ok {
@@ -801,6 +794,12 @@ func argoDeclares(content []byte, kind model.Kind, namespace, name string) ([]ma
 			return nil, fmt.Errorf("holds a document that is not an object")
 		}
 		match(body)
+		items, _ := body["items"].([]any)
+		for _, it := range items {
+			if item, ok := it.(map[string]any); ok {
+				match(item)
+			}
+		}
 	}
 }
 

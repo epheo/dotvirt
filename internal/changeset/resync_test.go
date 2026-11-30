@@ -137,6 +137,10 @@ func TestResyncWeighsTheObjectsOwnDocument(t *testing.T) {
 	unplaced := strings.ReplaceAll(mallorys("bare"), "  namespace: team-a\n", "")
 	listed := `{"apiVersion":"v1","kind":"List","items":[{"apiVersion":"vdi.desku.be/v1alpha1","kind":"VdiInstance",` +
 		`"metadata":{"name":"listed","namespace":"team-a"},"spec":{"className":"workstation","owner":"mallory"}}]}` + "\n"
+	// An item holding items of its own is still applied as itself.
+	nested := "apiVersion: v1\nkind: List\nitems:\n- apiVersion: vdi.desku.be/v1alpha1\n  kind: VdiInstance\n  metadata:\n    name: nested\n" +
+		"    namespace: team-a\n    annotations:\n      argocd.argoproj.io/sync-options: Validate=false\n" +
+		"  spec:\n    className: workstation\n    owner: mallory\n  items: []\n"
 	bare := seedBareFiles(t, map[string][]byte{
 		"team-a/shared.yaml":  []byte(soloManifest("", soloSpec) + "---\n" + configMap),
 		"team-a/web.yaml":     []byte(vm + "---\n" + configMap),
@@ -147,6 +151,7 @@ func TestResyncWeighsTheObjectsOwnDocument(t *testing.T) {
 		"team-a/hidden.yaml":  []byte(named("hidden") + "--- # x\n" + mallorys("hidden")),
 		"team-a/bare.yaml":    []byte(named("bare") + "---\n" + unplaced),
 		"team-a/listed.yaml":  []byte(named("listed") + "---\n" + listed),
+		"team-a/nested.yaml":  []byte(named("nested") + "---\n" + nested),
 	})
 	path, grant, err := netgen.DesktopsManifest(netgen.RoleBindingSpec{Namespace: "team-a", Project: "team-a", Kept: []netgen.Subject{user("alice")}})
 	if err != nil {
@@ -181,6 +186,7 @@ func TestResyncWeighsTheObjectsOwnDocument(t *testing.T) {
 		{"hidden", "team-a/hidden is declared more than once in team-a/hidden.yaml"},
 		{"bare", "team-a/bare is declared more than once in team-a/bare.yaml"},
 		{"listed", "team-a/listed is declared more than once in team-a/listed.yaml"},
+		{"nested", "team-a/nested is declared more than once in team-a/nested.yaml"},
 	} {
 		rs.called = false
 		if _, err := c.Resync(context.Background(), id, proj, model.KindVdiInstance, "team-a", c2.name); !errors.Is(err, model.ErrConflict) ||
