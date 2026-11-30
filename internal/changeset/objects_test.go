@@ -319,3 +319,23 @@ func TestSharedAndTrailingSeparatorFiles(t *testing.T) {
 		t.Errorf("delete of a policy file ending in ---: %v", err)
 	}
 }
+
+// An edit form names the object it edits: one sending no name, or another,
+// is refused saying so, its noun read as written.
+func TestObjectFormNamesItsObject(t *testing.T) {
+	c, proj, _, _ := desktopsOnRig(t, true, allowAll{})
+	id := auth.Identity{Username: "alice"}
+	for _, f := range []struct{ name, spec, says string }{
+		{"no name", `{"namespace":"team-a","owner":"alice","class":"workstation"}`,
+			"invalid request: the form sends no name for a desktop team-a/solo: a name and a namespace are set once"},
+		{"another name", `{"namespace":"team-a","name":"solo-2","owner":"alice","class":"workstation"}`,
+			"invalid request: the form names team-a/solo-2, not team-a/solo: a name and a namespace are set once, and another is a desktop of its own"},
+	} {
+		t.Run(f.name, func(t *testing.T) {
+			_, err := c.StageObjectForm(id, proj, "desktop", "team-a", "solo", json.RawMessage(f.spec), "")
+			if !errors.Is(err, model.ErrInvalid) || err.Error() != f.says {
+				t.Fatalf("= %v, want %q", err, f.says)
+			}
+		})
+	}
+}

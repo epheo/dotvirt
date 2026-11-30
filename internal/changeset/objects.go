@@ -276,8 +276,12 @@ func (c *Coordinator) StageObjectForm(id auth.Identity, proj project.ProjectInfo
 	if err != nil {
 		return model.DraftView{}, fmt.Errorf("%w: invalid %s spec: %v", model.ErrInvalid, model.ResourceNoun(resource), err)
 	}
-	if f.Name != name || f.Namespace != model.ObjectNamespace(namespace) {
-		return model.DraftView{}, fmt.Errorf("%w: the form names %s, not %s: a name and a namespace are set once, and another is a new %s",
+	switch {
+	case f.Name == "":
+		return model.DraftView{}, fmt.Errorf("%w: the form sends no name for %s %s: a name and a namespace are set once",
+			model.ErrInvalid, model.ResourceNoun(resource), qualified(namespace, name))
+	case f.Name != name || f.Namespace != model.ObjectNamespace(namespace):
+		return model.DraftView{}, fmt.Errorf("%w: the form names %s, not %s: a name and a namespace are set once, and another is %s of its own",
 			model.ErrInvalid, qualified(model.DraftNamespace(f.Namespace), f.Name), qualified(namespace, name), model.ResourceNoun(resource))
 	}
 	read, err := c.read(proj)
