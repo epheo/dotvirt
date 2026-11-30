@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import type { People, Person } from './api';
 import {
+	anywayChoices,
 	choose,
 	clusterChoices,
 	memberCount,
+	nameProblem,
 	personFacts,
 	projectChoices,
 	searchedKinds,
@@ -100,5 +102,37 @@ describe('personFacts', () => {
 		expect(memberCount({ members: 1 })).toBe('1 member');
 		expect(memberCount({ members: 0 })).toBe('0 members');
 		expect(memberCount({})).toBe('');
+	});
+});
+
+describe('anywayChoices', () => {
+	it('offers the name as each searched kind no one was found of', () => {
+		expect(anywayChoices(' zoe ', ['Group', 'User'], [], [])).toEqual([
+			{ kind: 'Group', name: 'zoe' },
+			{ kind: 'User', name: 'zoe' },
+		]);
+		const dana: Person = { kind: 'User', name: 'dana' };
+		expect(anywayChoices('dan', ['Group', 'User'], [dana], [])).toEqual([
+			{ kind: 'Group', name: 'dan' },
+		]);
+	});
+
+	it('offers nothing chosen, unsearched, blank, or no such one could carry', () => {
+		expect(anywayChoices('zoe', ['User'], [], [{ kind: 'User', name: 'zoe' }])).toEqual([]);
+		expect(anywayChoices('zoe', [], [], [])).toEqual([]);
+		expect(anywayChoices('  ', ['User'], [], [])).toEqual([]);
+		expect(anywayChoices('ops:eu', ['Group', 'User'], [], [])).toEqual([]);
+	});
+});
+
+describe('nameProblem', () => {
+	it("checks a name's syntax as a cluster keeping users and groups does", () => {
+		expect(nameProblem('alice@example.com', 'User')).toBe('');
+		expect(nameProblem('qa-team', 'Group')).toBe('');
+		expect(nameProblem('ops:eu', 'Group')).toBe('A group name holds no :.');
+		expect(nameProblem('a/b%c', 'User')).toBe('A user name holds no / or %.');
+		expect(nameProblem('..', 'Group')).toBe('.. is not a name.');
+		expect(nameProblem('~', 'User')).toBe('~ stands for whoever asks, never a user.');
+		expect(nameProblem('~', 'Group')).toBe('');
 	});
 });

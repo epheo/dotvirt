@@ -95,6 +95,51 @@ test("a desktop's owner is one user, a new pick replacing the last", async ({ pa
 	const picked = s.getByRole('list', { name: 'Owner: picked' });
 	await expect(picked.getByRole('listitem')).toHaveText([/dana/]);
 	await expect(s.getByText('dana owns it for good, and starts, stops and pairs it.')).toBeVisible();
+
+	// An owner named before their first sign-in: no user of that name yet.
+	await owner.fill('newhire');
+	const unfound = s.getByRole('list', { name: 'Not found on this cluster' });
+	await expect(unfound.getByRole('button')).toHaveText([
+		/Use newhire anyway\s*not found on this cluster: they may not have signed in yet/,
+	]);
+	await unfound.getByRole('button', { name: 'Use user newhire anyway' }).click();
+	await expect(picked.getByRole('listitem')).toHaveText([/newhire\s*not found on this cluster/]);
+	await expect(
+		s.getByText('newhire owns it for good, and starts, stops and pairs it.'),
+	).toBeVisible();
+});
+
+test('one the search does not find is used anyway, on a deliberate click', async ({ page }) => {
+	await setScenario(page, 'desktopsgit');
+	await login(page);
+	const s = await newPool(page);
+	const who = s.getByLabel('Who may claim one', { exact: true });
+	await who.click();
+	await who.fill('zoe');
+	const unfound = s.getByRole('list', { name: 'Not found on this cluster' });
+	await expect(unfound.getByRole('button')).toHaveText([
+		/Use zoe anyway\s*not found on this cluster: it may not exist yet/,
+		/Use zoe anyway\s*not found on this cluster: they may not have signed in yet/,
+	]);
+	// Enter takes no name the search did not find.
+	await who.press('Enter');
+	const picked = s.getByRole('list', { name: 'Who may claim one: picked' });
+	await expect(picked).toHaveCount(0);
+	await unfound.getByRole('button', { name: 'Use group zoe anyway' }).click();
+	await expect(picked.getByRole('listitem')).toHaveText([/zoe\s*not found on this cluster/]);
+
+	// A name no user or group could carry is said, never offered.
+	await who.fill('ops:eu');
+	await expect(s.getByText('A group name holds no :.')).toBeVisible();
+	await expect(s.getByRole('list', { name: 'Not found on this cluster' })).toHaveCount(0);
+
+	await s.getByLabel('Name', { exact: true }).fill('design');
+	await s.getByLabel('Class', { exact: true }).selectOption('office');
+	const body = posted(page, '/api/desktoppools');
+	await s.getByRole('button', { name: 'Stage pool' }).click();
+	expect((await body).postDataJSON()).toMatchObject({
+		subjects: [{ kind: 'Group', name: 'zoe' }],
+	});
 });
 
 test('where the cluster keeps no users or groups, a name is typed and said unchecked', async ({

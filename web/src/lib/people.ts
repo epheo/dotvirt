@@ -70,6 +70,36 @@ export function typedChoices(
 	return typed.map((kind) => ({ kind, name })).filter((s) => !taken.has(personKey(s)));
 }
 
+// What keeps name from being a User's or a Group's on a cluster that keeps
+// them as objects (OpenShift's user.openshift.io), '' when nothing does: its
+// syntax alone, which such a cluster checks of every user and group it makes.
+export function nameProblem(name: string, kind: string): string {
+	if (!name) return '';
+	if (name === '.' || name === '..') return `${name} is not a name.`;
+	if (kind === 'User' && name === '~') return '~ stands for whoever asks, never a user.';
+	const bad = ['/', '%', ':'].filter((c) => name.includes(c));
+	return bad.length ? `A ${WORD[kind] ?? 'name'} name holds no ${bad.join(' or ')}.` : '';
+}
+const WORD: Record<string, string> = { User: 'user', Group: 'group' };
+
+// The typed name as each searched kind the search found no one of, nor the
+// project grants one of matching it: someone not signed in yet, or a group
+// not made yet. Only names such a one could carry; never a pick by itself.
+export function anywayChoices(
+	q: string,
+	searched: readonly PersonKind[],
+	matches: readonly Person[],
+	chosen: readonly DesktopSubject[],
+): DesktopSubject[] {
+	const name = q.trim();
+	if (!name) return [];
+	const taken = new Set(chosen.map(personKey));
+	return searched
+		.filter((kind) => !matches.some((p) => p.kind === kind))
+		.map((kind) => ({ kind, name }))
+		.filter((s) => !taken.has(personKey(s)) && !nameProblem(name, s.kind));
+}
+
 // chosen with p added: a picker of one replaces its choice.
 export function choose(
 	chosen: readonly DesktopSubject[],

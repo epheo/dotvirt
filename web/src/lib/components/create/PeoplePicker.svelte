@@ -1,13 +1,15 @@
 <script lang="ts">
 	import { untrack } from 'svelte';
-	import { SvelteMap } from 'svelte/reactivity';
+	import { SvelteMap, SvelteSet } from 'svelte/reactivity';
 	import { User, Users, X } from '@lucide/svelte';
 	import { api, Unauthorized, type DesktopSubject, type Person } from '#lib/api.js';
 	import { friendlyError } from '#lib/format.js';
 	import {
+		anywayChoices,
 		choose,
 		clusterChoices,
 		memberCount,
+		nameProblem,
 		personFacts,
 		personKey,
 		projectChoices,
@@ -22,8 +24,10 @@
 	// Who a pool lets claim, or a desktop's owner, picked rather than typed:
 	// whom the project grants in git first, then, as a name is typed, the
 	// cluster's users and groups where it serves them and the caller may list
-	// them. A kind no search finds is typed, and said unchecked. Choices show
-	// as chips; a picker of one replaces its choice.
+	// them. A name the search does not find stays a click away, marked, as an
+	// owner is often named before their first sign-in. A kind no search finds
+	// is typed, and said unchecked. Choices show as chips; a picker of one
+	// replaces its choice.
 	let {
 		id,
 		label,
@@ -87,7 +91,27 @@
 	});
 	const elsewhere = $derived(found ? clusterChoices(found.people, value, inProject) : []);
 	const typedNow = $derived(typedChoices(q, typed, value));
+	// Enter never takes a name the search did not find: that is a click.
 	const firstChoice = $derived(inProject[0] ?? elsewhere[0] ?? typedNow[0]);
+	// Once a search answered: the typed name as each kind it found no one
+	// of, else why no such one can carry it.
+	const answered = $derived(!!found && !searching && !searchError);
+	const matches = $derived([...inProject, ...(found?.people ?? [])]);
+	const anyway = $derived(answered ? anywayChoices(q, searched, matches, value) : []);
+	const misnamed = $derived(
+		answered && !anyway.length
+			? (searched
+					.filter((k) => !matches.some((p) => p.kind === k))
+					.map((k) => nameProblem(needle, k))
+					.find(Boolean) ?? '')
+			: '',
+	);
+	// Picks the search did not find, marked on their chips.
+	const unfound = new SvelteSet<string>();
+	const UNFOUND: Record<string, string> = {
+		User: 'not found on this cluster: they may not have signed in yet',
+		Group: 'not found on this cluster: it may not exist yet',
+	};
 
 	const WORD: Record<string, string> = { User: 'user', Group: 'group' };
 	const verb = $derived(multiple ? 'Add' : 'Pick');
@@ -105,8 +129,13 @@
 		q = '';
 		input?.focus();
 	}
+	function pickAnyway(p: DesktopSubject) {
+		unfound.add(personKey(p));
+		pick(p);
+	}
 	function remove(s: DesktopSubject) {
 		value = value.filter((c) => personKey(c) !== personKey(s));
+		unfound.delete(personKey(s));
 		input?.focus();
 	}
 
@@ -186,6 +215,11 @@
 					{@render icon(s.kind)}
 					<span class="truncate font-mono">{s.name}</span>
 					{#if m}<span class="text-xs text-ink-muted">{m}</span>{/if}
+					{#if unfound.has(personKey(s))}
+						<span class="text-xs text-warn-ink" title={UNFOUND[s.kind]}>
+							not found on this cluster
+						</span>
+					{/if}
 					<button
 						type="button"
 						aria-label="Remove {s.name}"
@@ -254,6 +288,31 @@
 					{#if found?.more}<p class={QUIET}>More match: type more of the name.</p>{/if}
 				{:else if found}
 					<p class={QUIET}>No one else on the cluster matches.</p>
+				{/if}
+				{#if anyway.length}
+					<ul aria-label="Not found on this cluster">
+						{#each anyway as p (personKey(p))}
+							<li>
+								<button
+									type="button"
+									data-choice
+									class={ROW}
+									aria-label="Use {WORD[p.kind]} {p.name} anyway"
+									onmousedown={hold}
+									onclick={() => pickAnyway(p)}
+									onkeydown={onchoicekey}
+								>
+									{@render icon(p.kind)}
+									<span class="shrink-0 text-ink">
+										Use <span class="font-mono">{p.name}</span> anyway
+									</span>
+									<span class="truncate text-xs text-warn-ink">{UNFOUND[p.kind]}</span>
+								</button>
+							</li>
+						{/each}
+					</ul>
+				{:else if misnamed}
+					<p class={QUIET}>{misnamed}</p>
 				{/if}
 			{/if}
 			{#if typedNow.length}

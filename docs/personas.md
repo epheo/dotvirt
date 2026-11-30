@@ -149,6 +149,7 @@ A new pool, or a desktop made one by one, is staged as a file of its own from it
 Each form says what DeskuBe would refuse before it sends, and refuses a name git declares or the cluster runs: its page changes that one.
 A pool's subjects and a desktop's owner are picked, first from whom the platform repo grants in the project's namespaces, each namespace's shown to who may list its role bindings there.
 A typed name searches the cluster's users and groups under the caller's own token, where the cluster serves them (OpenShift's `user.openshift.io`) and the caller may list them; elsewhere the name is typed, and dotvirt cannot check it.
+A name the search does not find is still used on a click, marked not found: someone not signed in yet, or a group not made yet; only its syntax is checked.
 Where the caller reads no class, a class author adds DeskuBe's own sample class, `desktop`, in one click, with the nested sandboxes its image's Chromium needs; the others are told who can.
 The form makes a desktop of a class, which carries what its image needs; one of an image alone is written in its manifest.
 Where DeskuBe says an image needs a field its class, or its manifest without one, does not set, the desktop's page opens that manifest to whoever may change it, else says who can.
