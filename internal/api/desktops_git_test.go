@@ -4,12 +4,14 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"net/http/httptest"
 	"slices"
 	"strconv"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/gorilla/websocket"
 	authzv1 "k8s.io/api/authorization/v1"
 	"k8s.io/apimachinery/pkg/watch"
 
@@ -17,8 +19,10 @@ import (
 	"github.com/epheo/dotvirt/internal/changeset"
 	"github.com/epheo/dotvirt/internal/desktops"
 	"github.com/epheo/dotvirt/internal/draft"
+	"github.com/epheo/dotvirt/internal/eventbus"
 	"github.com/epheo/dotvirt/internal/git"
 	"github.com/epheo/dotvirt/internal/model"
+	"github.com/epheo/dotvirt/internal/stream"
 	"github.com/epheo/dotvirt/pkg/tenancy"
 )
 
@@ -231,6 +235,98 @@ func TestDeclaredDesktopsThatDoNotRun(t *testing.T) {
 	}
 	if got := getDesktops(t, s, pools, "/api/desktops"); !slices.Equal(got.InGit, want[2:]) {
 		t.Errorf("a pool reader's rows = %+v, want the pool alone", got.InGit)
+	}
+}
+
+// The project's rollup tells a desktop's apply error, and the whole sync's
+// that can carry it, as the desktops pull does: to who may list the
+// namespace's rolebindings; a view-only reader who sees every row reads only
+// that each failed, on the pull and on the stream alike.
+func TestInventoryTellsADesktopsApplyErrorWithinTheCallersRights(t *testing.T) {
+	const bindings = "bindings"
+	repo := "file://" + seedPlatformRepo(t, map[string]string{"team-a-dev/README.md": "x"})
+	fc := newFakeCluster(t)
+	fc.namespaces[0].Annotations["dotvirt.io/repo"] = repo
+	fc.readsVMs = func(token, ns string) bool { return token != adminToken && ns == "team-a-dev" }
+	lists := listsKinds(allKinds, "team-a-dev")
+	fc.ssar = func(token string, a *authzv1.ResourceAttributes) bool {
+		if token == bindings {
+			return lists(tenantToken, a) || a.Verb == verbList && a.Resource == "rolebindings" && a.Namespace == "team-a-dev"
+		}
+		return lists(token, a)
+	}
+	s := desktopsServerWith(t, fc, &desktopsSource{held: true}, &planeDraft{}, Config{BaseBranch: "main", PlatformRepo: "https://forge/platform.git"})
+	s.repos = git.NewRepoSet(t.Context(), "", "", nil, false, nil, time.Hour)
+	const forbidden = `vdiinstances.vdi.desku.be is forbidden: User "system:serviceaccount:openshift-gitops:dotvirt-p-team-a" cannot create resource "vdiinstances"`
+	app := deskApp("1", deskRes{"VdiInstance", "team-a-dev", "de", "OutOfSync", "Missing", forbidden})
+	app["spec"] = map[string]any{"source": map[string]any{"repoURL": repo}}
+	app["status"].(map[string]any)["operationState"].(map[string]any)["message"] = "one or more objects failed to apply, reason: " + forbidden
+	fc.on(http.MethodGet, applications, unstructuredList("argoproj.io/v1alpha1", "Application", app))
+	_ = fc.watch(applications)
+	s.drift = syncedSnapshot(t, fc)
+
+	wake, _ := s.bus.Subscribe(eventbus.LiveChanged, eventbus.GitChanged)
+	hub := stream.NewHub(s.InventoryForIdentity, func(string, time.Time) bool { return true }, wake,
+		stream.RepoLevels(s.bus, eventbus.GitChanged, eventbus.LiveChanged), "")
+	go hub.Run(t.Context())
+	s.UseStream(hub)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		s.Handler().ServeHTTP(w, asUser(r, r.Header.Get("X-As")))
+	}))
+	t.Cleanup(srv.Close)
+	frame := func(token string) string {
+		t.Helper()
+		ws, _, err := websocket.DefaultDialer.Dial("ws"+strings.TrimPrefix(srv.URL, "http")+"/api/inventory/stream", http.Header{"X-As": {token}})
+		if err != nil {
+			t.Fatalf("stream upgrade: %v", err)
+		}
+		defer func() { _ = ws.Close() }()
+		_ = ws.SetReadDeadline(time.Now().Add(15 * time.Second))
+		_, data, err := ws.ReadMessage()
+		if err != nil {
+			t.Fatalf("first frame: %v", err)
+		}
+		return string(data)
+	}
+	rollup := func(what, body string) model.ProjectSync {
+		t.Helper()
+		var inv model.Inventory
+		if err := json.Unmarshal([]byte(body), &inv); err != nil {
+			t.Fatal(err)
+		}
+		for _, p := range inv.Projects {
+			if p.Name == "team-a" && p.GitOps != nil {
+				return *p.GitOps
+			}
+		}
+		t.Fatalf("%s carries no rollup of team-a: %s", what, body)
+		return model.ProjectSync{}
+	}
+
+	for _, token := range []string{tenantToken, bindings} {
+		rec := do(s, token, http.MethodGet, "/api/inventory", "")
+		wantStatus(t, rec, http.StatusOK)
+		for what, body := range map[string]string{"pull": rec.Body.String(), "frame": frame(token)} {
+			got := rollup(what, body)
+			if len(got.Unhealthy) != 1 {
+				t.Fatalf("%s's %s rows = %+v", token, what, got.Unhealthy)
+			}
+			row := got.Unhealthy[0]
+			if token == bindings {
+				if row.Message != forbidden || !strings.Contains(got.SyncError, forbidden) {
+					t.Errorf("%s's %s = %q, %+v, want Argo CD's own errors", token, what, got.SyncError, row)
+				}
+				continue
+			}
+			if row.Message != desktopErrorForReaders || got.SyncError != projectErrorForPartialViewers {
+				t.Errorf("a view-only reader's %s = %q, %+v, want that it failed", what, got.SyncError, row)
+			}
+			for _, leak := range []string{"forbidden", "serviceaccount", "openshift-gitops"} {
+				if strings.Contains(body, leak) {
+					t.Errorf("a view-only reader's %s carries %q", what, leak)
+				}
+			}
+		}
 	}
 }
 
