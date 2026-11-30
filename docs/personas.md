@@ -86,6 +86,10 @@ Either sees, of its pull requests and merges, only their own.
 
 ## Desktops
 
+Desktops need DeskuBe v0.1.0 or later, which a cluster admin installs from its release:
+
+    oc apply -f https://github.com/epheo/deskube/releases/download/v0.1.0/install.yaml
+
 Where the cluster serves DeskuBe, a platform admin turns desktops on per project namespace, from the project's Configure tab.
 It stages one RoleBinding in the platform repo, beside the namespace's admin grant, which re-renders it:
 
