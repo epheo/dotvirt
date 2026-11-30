@@ -149,9 +149,14 @@ export const canAuthorRef = (ref: ObjectRef) => objectGate(ref, 'update').ok;
  * Read the object back from git and open its form with those values. A manifest
  * the form has no field for (the server says why, or the form's own row model
  * is narrower) opens as the manifest itself, as does one no form renders (no
- * spec and no reason).
+ * spec and no reason). change, when given, edits the form's values before it
+ * opens: the one field a one-click fix names.
  */
-export async function openEdit(ref: ObjectRef, manifest = false) {
+export async function openEdit(
+	ref: ObjectRef,
+	manifest = false,
+	change?: (spec: unknown) => unknown,
+) {
 	// The read outlasts a click: a dialog opened or closed meanwhile is the
 	// user's newer intent, and this one must not replace it.
 	const shown = ui.modal;
@@ -160,6 +165,7 @@ export async function openEdit(ref: ObjectRef, manifest = false) {
 		read = await api.objectSpec(ref.resource, ref.namespace, ref.name);
 	});
 	if (!ok || !read || ui.modal !== shown) return;
+	if (change && read.spec != null) read = { ...read, spec: change(read.spec) };
 	const modal = read.spec !== undefined && !manifest ? modalFor(ref.resource, read) : null;
 	ui.modal = modal ?? {
 		kind: 'editManifest',

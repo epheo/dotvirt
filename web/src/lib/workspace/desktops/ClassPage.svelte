@@ -7,6 +7,7 @@
 	import DesktopGit from './DesktopGit.svelte';
 	import DesktopHistory from './DesktopHistory.svelte';
 	import DesktopsFrame from './DesktopsFrame.svelte';
+	import GitActions from './GitActions.svelte';
 	import PoolTable from './PoolTable.svelte';
 	import UnlistedNote from './UnlistedNote.svelte';
 
@@ -26,6 +27,10 @@
 		'grid grid-cols-[minmax(0,2fr)_minmax(0,3fr)] gap-3 border-t border-line-soft py-2 first:border-t-0';
 </script>
 
+{#snippet acts()}
+	<GitActions {ref} sourceFile={cls?.sourceFile} />
+{/snippet}
+
 <DesktopsFrame
 	trail={[
 		{ label: 'Desktops', href: '/desktops' },
@@ -34,6 +39,7 @@
 	]}
 	title={name}
 	context={cls ? 'Desktop class, cluster-wide' : ''}
+	actions={cls?.sourceFile ? acts : undefined}
 >
 	{#snippet children(d)}
 		{@const pools = d.pools.filter((p) => p.class === name)}

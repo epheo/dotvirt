@@ -527,6 +527,15 @@ export interface DesktopClass {
   name: string;
   image: string;
   /**
+   * IdleTimeout is a Go duration, empty when unset.
+   */
+  idleTimeout?: string;
+  /**
+   * Size is what each desktop of the class asks of a node, nil when it
+   * sets no resources.
+   */
+  size?: DesktopSize;
+  /**
    * SourceFile is the file declaring it in the platform repo, told to a
    * caller who may create classes. The class's own Argo CD drift goes to
    * whoever reads the class, its apply error to that author alone.
@@ -656,6 +665,40 @@ export interface Desktop {
   claim?: string;
   conditions?: DesktopCondition[];
   /**
+   * IdleTimeout is its own, a Go duration; empty leaves its class's.
+   */
+  idleTimeout?: string;
+  /**
+   * Size is its own resources, which replace its class's whole; nil when
+   * it sets none.
+   */
+  size?: DesktopSize;
+  /**
+   * GPU is the extended resources its pod requests, GPUs or shares of
+   * one, by name: DeskuBe's status.gpu, its own or its class's.
+   */
+  gpu?: { [key: string]: number /* int64 */};
+  /**
+   * SessionSince is when DeskuBe first read its session busy, up to one
+   * probe late; empty while none runs.
+   */
+  sessionSince?: string;
+  /**
+   * LastActive is when a session was last seen, or when it got Ready.
+   * Empty while a session runs: DeskuBe rewrites it every probe then, and
+   * each rewrite would move every reader's frame.
+   */
+  lastActive?: string;
+  /**
+   * Stream is what Sunshine logged of the session's stream, nil while
+   * none runs.
+   */
+  stream?: DesktopStream;
+  /**
+   * UnmetNeeds are the fields its image needs true that its pod lacks.
+   */
+  unmetNeeds?: string[];
+  /**
    * Links are where a browser opens it, one per door serving its namespace
    * (<publicURL>/desktops/<namespace>/<name>), as DeskuBe's status.links
    * holds them: http and https URLs alone, sorted, each once.
@@ -700,6 +743,94 @@ export interface DesktopClaim {
    * stopped: where a pool's release counts from.
    */
   lastUsed?: string;
+  /**
+   * Created is when the claim was made: a waiting one waits since.
+   */
+  created?: string;
+  /**
+   * ReleaseAt is when its pool deletes the claim, its desktop and its
+   * home; empty while nothing would.
+   */
+  releaseAt?: string;
+}
+/**
+ * DesktopSize is what a desktop's pod asks of a node: each resource's
+ * request, else its limit.
+ */
+export interface DesktopSize {
+  cpu?: number /* float64 */; // cores
+  memory?: number /* int64 */; // bytes
+  /**
+   * GPU is the extended resources, by name (nvidia.com/gpu).
+   */
+  gpu?: { [key: string]: number /* int64 */};
+}
+/**
+ * DesktopStream is what Sunshine logged of a session's stream: numbers and a
+ * known encoder name, never the log's text. Neither the client's kind nor
+ * the frame rate delivered: Sunshine logs neither.
+ */
+export interface DesktopStream {
+  /**
+   * Encoder is libx264 or h264_nvenc for two, or other.
+   */
+  encoder?: string;
+  /**
+   * GPU: the encoder runs on a GPU.
+   */
+  gpu: boolean;
+  bitrate?: number /* int64 */; // bits per second
+  width?: number /* int32 */;
+  height?: number /* int32 */;
+  /**
+   * FPS is the rate the client asked for, absent where the capture does
+   * not log it.
+   */
+  fps?: number /* int32 */;
+}
+/**
+ * DesktopUsage is GET /api/desktops/{namespace}/{name}/usage: the desktop's
+ * pod and what it uses now, each read as the caller, the pod from the
+ * cluster and the rest from cluster monitoring.
+ */
+export interface DesktopUsage {
+  updated: number /* int64 */;
+  /**
+   * Pod is nil when none runs, or the caller may not list pods there
+   * (PodsUnlisted).
+   */
+  pod?: DesktopPod;
+  podsUnlisted?: boolean;
+  /**
+   * CPU is cores and Memory bytes in use now, Total the pod's limit, else
+   * its request; Home is the home volume's bytes used of its capacity.
+   * Each is nil without a sample.
+   */
+  cpu?: UsageMetric;
+  memory?: UsageMetric;
+  home?: UsageMetric;
+  unavailable?: MetricsReason;
+}
+/**
+ * DesktopPod is the pod a desktop runs in.
+ */
+export interface DesktopPod {
+  node?: string;
+  started?: string;
+  restarts: number /* int32 */;
+  requests: DesktopSize;
+  limits: DesktopSize;
+}
+/**
+ * DesktopHomes is GET /api/desktoppools/{namespace}/{name}/homes: the home
+ * volume of each desktop of the pool, by desktop name, bytes used of its
+ * capacity, from cluster monitoring read as the caller. A desktop without a
+ * sample is absent.
+ */
+export interface DesktopHomes {
+  updated: number /* int64 */;
+  homes: { [key: string]: UsageMetric};
+  unavailable?: MetricsReason;
 }
 /**
  * DesktopCondition is one status condition, as its controller wrote it.
@@ -1413,6 +1544,25 @@ export interface HostCapacityNode {
   vcpuAllocated?: number /* float64 */; // vCPUs committed to VMs
   memAllocatable: number /* float64 */; // bytes
   memAllocated?: number /* float64 */; // bytes committed to guests
+  /**
+   * CPURequested and MemRequested are what its running and pending pods
+   * request, cores and bytes, VMs' launchers among them.
+   */
+  cpuRequested?: number /* float64 */;
+  memRequested?: number /* float64 */;
+  /**
+   * Extended are the extended resources it offers, GPUs or shares of
+   * one, by kube-state-metrics' name for them (nvidia_com_gpu).
+   */
+  extended?: { [key: string]: HostResource};
+}
+/**
+ * HostResource is one extended resource of a host: what it offers, and what
+ * its running and pending pods request.
+ */
+export interface HostResource {
+  allocatable: number /* float64 */;
+  requested?: number /* float64 */;
 }
 /**
  * HostCapacity is the per-worker allocation/overcommit breakdown behind the

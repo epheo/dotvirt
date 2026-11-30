@@ -188,6 +188,144 @@ test("a pool's desktop, and one a reader may not delete, offer no delete", async
 	await expect(git(page).getByRole('button', { name: 'Delete...' })).toHaveCount(0);
 });
 
+// Edit and Delete... are also in Actions, where a desktop's acts are: on each
+// page and each row, after the acts, the Git card's form and confirm.
+const opener = (page: Page, name: string) =>
+	page.locator('main').getByRole('button', { name: `Actions for ${name}`, exact: true });
+const menu = (page: Page, name: string) =>
+	page.getByRole('group', { name: `Actions for ${name}`, exact: true });
+
+test("Edit and Delete... are in each page's Actions, after its acts", async ({ page }) => {
+	await setScenario(page, 'desktopsmanage');
+	await login(page);
+	await page.goto('/desktops/team-web/web-prod/desktop/carol-dev');
+	await opener(page, 'carol-dev').click();
+	let m = menu(page, 'carol-dev');
+	await expect(m.getByRole('button')).toHaveText(['Stop', 'Restart...', 'Edit', 'Delete...']);
+	await m.getByRole('button', { name: 'Edit', exact: true }).click();
+	await expect(m).toHaveCount(0);
+	await expect(sheet(page, 'carol-dev').getByLabel('Owner')).toHaveValue('carol');
+	await page.keyboard.press('Escape');
+	await expect(sheet(page, 'carol-dev')).toHaveCount(0);
+	await opener(page, 'carol-dev').click();
+	await m.getByRole('button', { name: 'Delete...' }).click();
+	let confirm = page.getByRole('dialog', { name: 'Delete carol-dev' });
+	await expect(confirm).toContainText('Removes web-prod/desktops/carol-dev.yaml from git');
+	await confirm.getByRole('button', { name: 'Cancel' }).click();
+
+	await page.goto('/desktops/team-web/web-prod/pool/eng');
+	await opener(page, 'eng').click();
+	m = menu(page, 'eng');
+	await expect(m.getByRole('button')).toHaveText(['Edit', 'Delete...']);
+	await m.getByRole('button', { name: 'Edit', exact: true }).click();
+	await expect(sheet(page, 'eng').getByLabel('Seats')).toBeVisible();
+	await page.keyboard.press('Escape');
+	await expect(sheet(page, 'eng')).toHaveCount(0);
+	await opener(page, 'eng').click();
+	await m.getByRole('button', { name: 'Delete...' }).click();
+	confirm = page.getByRole('dialog', { name: 'Delete eng' });
+	await expect(confirm).toContainText('2 seats held now.');
+	await confirm.getByRole('button', { name: 'Cancel' }).click();
+
+	await page.goto('/desktops?tab=classes&class=office');
+	await opener(page, 'office').click();
+	m = menu(page, 'office');
+	await expect(m.getByRole('button')).toHaveText(['Edit', 'Delete...']);
+	await m.getByRole('button', { name: 'Delete...' }).click();
+	await expect(page.getByRole('dialog', { name: 'Delete office' })).toContainText(
+		'6 desktops name it, and hold it:',
+	);
+});
+
+test('each row of desktops, pools and classes carries the same Actions', async ({ page }) => {
+	await setScenario(page, 'desktopsmanage');
+	await login(page);
+	await page.goto('/desktops/team-web/web-prod');
+	const byOne = page.locator('main').getByRole('table', { name: 'Desktops made one by one' });
+	await byOne.getByRole('button', { name: 'Actions for dana-dev' }).click();
+	await expect(menu(page, 'dana-dev').getByRole('button')).toHaveText([
+		'Start in git',
+		'Restart...',
+		'Edit',
+		'Delete...',
+	]);
+	await page.keyboard.press('Escape');
+	await byOne.getByRole('button', { name: 'Actions for carol-dev' }).click();
+	let m = menu(page, 'carol-dev');
+	await m.getByRole('button', { name: 'Edit', exact: true }).click();
+	await expect(sheet(page, 'carol-dev').getByLabel('Owner')).toHaveValue('carol');
+	await page.keyboard.press('Escape');
+	await expect(sheet(page, 'carol-dev')).toHaveCount(0);
+
+	const pools = page.locator('main').getByRole('table', { name: 'Pools' });
+	await pools.getByRole('button', { name: 'Actions for lab' }).click();
+	await menu(page, 'lab').getByRole('button', { name: 'Delete...' }).click();
+	const confirm = page.getByRole('dialog', { name: 'Delete lab' });
+	await expect(confirm).toContainText('No seat is held now.');
+	await confirm.getByRole('button', { name: 'Cancel' }).click();
+
+	await page.goto('/desktops?tab=classes');
+	const classes = page.locator('main').getByRole('table', { name: 'Desktop classes' });
+	await classes.getByRole('button', { name: 'Actions for office' }).click();
+	m = menu(page, 'office');
+	await m.getByRole('button', { name: 'Edit', exact: true }).click();
+	await expect(sheet(page, 'office').getByLabel('Name', { exact: true })).toHaveValue('office');
+});
+
+test("a pool's desktop offers no Edit or Delete...: Give back stays its act", async ({ page }) => {
+	await setScenario(page, 'desktopsmanage');
+	await login(page);
+	await page.goto('/desktops/team-web/web-prod/pool/eng');
+	await opener(page, 'eng-7hq2k').click();
+	await expect(menu(page, 'eng-7hq2k').getByRole('button')).toHaveText([
+		'Stop',
+		'Restart...',
+		'Give back...',
+	]);
+	await page.keyboard.press('Escape');
+	// One its pool let go of is still DeskuBe's, no repo's.
+	await page.goto('/desktops/team-web/web-prod/desktop/eng-old');
+	await opener(page, 'eng-old').click();
+	await expect(menu(page, 'eng-old').getByRole('button')).toHaveText(['Restart...']);
+});
+
+test('a reader sees Edit and Delete... disabled, saying why; a class untold, none', async ({
+	page,
+}) => {
+	await setScenario(page, 'desktopsgitviewer');
+	await login(page);
+	await page.goto('/desktops/team-web/web-prod/desktop/carol-dev');
+	await opener(page, 'carol-dev').click();
+	let m = menu(page, 'carol-dev');
+	let edit = m.getByRole('button', { name: 'Edit', exact: true });
+	let del = m.getByRole('button', { name: 'Delete...' });
+	await expect(edit).toBeDisabled();
+	await expect(edit).toHaveAttribute('title', 'You may not change desktops in web-prod.');
+	await expect(del).toBeDisabled();
+	await expect(del).toHaveAttribute('title', 'You may not delete desktops in web-prod.');
+	await page.keyboard.press('Escape');
+
+	await page.goto('/desktops/team-web/web-prod');
+	await opener(page, 'eng').click();
+	m = menu(page, 'eng');
+	edit = m.getByRole('button', { name: 'Edit', exact: true });
+	del = m.getByRole('button', { name: 'Delete...' });
+	await expect(edit).toBeDisabled();
+	await expect(edit).toHaveAttribute('title', 'You may not change desktop pools in web-prod.');
+	await expect(del).toBeDisabled();
+	await expect(del).toHaveAttribute('title', 'You may not delete desktop pools in web-prod.');
+	await page.keyboard.press('Escape');
+
+	// Its file is told to who may create classes alone, as on its Git card.
+	await page.goto('/desktops?tab=classes');
+	await expect(page.locator('main').getByRole('table', { name: 'Desktop classes' })).toBeVisible();
+	await expect(opener(page, 'office')).toHaveCount(0);
+	await page.goto('/desktops?tab=classes&class=office');
+	await expect(git(page)).toContainText('Its file shows to who may change desktop classes');
+	await expect(opener(page, 'office')).toHaveCount(0);
+	await expect(opener(page, 'eng')).toBeVisible();
+});
+
 test('a desktop no claim holds yet is started in git, from Actions', async ({ page }) => {
 	await setScenario(page, 'desktopsmanage');
 	await login(page);

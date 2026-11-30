@@ -1,12 +1,16 @@
 <script lang="ts">
 	import type { DesktopPool } from '#lib/api.js';
-	import { assignment, count, poolState } from '#lib/desktops.js';
+	import { assignment, count, poolRef, poolState } from '#lib/desktops.js';
 	import { hrefForScope } from '#lib/nav.js';
 	import { desktops } from '#lib/state/desktops.svelte.js';
 	import StatusPill from '#lib/components/StatusPill.svelte';
+	import GitActions from './GitActions.svelte';
 
-	// Pools and how their seats stand, each opening its page.
+	// Pools and how their seats stand, each opening its page, and those git
+	// declares acted on from their row.
 	let { pools, namespace = false }: { pools: DesktopPool[]; namespace?: boolean } = $props();
+
+	const acts = $derived(pools.some((p) => p.sourceFile));
 
 	const COUNTS = [
 		['held', 'Held'],
@@ -32,7 +36,10 @@
 				{#each COUNTS as [k, label] (k)}
 					<th scope="col" class="{TH} text-right">{label}</th>
 				{/each}
-				<th scope="col" class="{TH} pr-card">Status</th>
+				<th scope="col" class="{TH} {acts ? '' : 'pr-card'}">Status</th>
+				{#if acts}
+					<th scope="col" class="{TH} w-px pr-card"><span class="sr-only">Actions</span></th>
+				{/if}
 			</tr>
 		</thead>
 		<tbody>
@@ -57,12 +64,17 @@
 					{#each COUNTS as [k] (k)}
 						<td class="{TD} text-right">{count(p, k)}</td>
 					{/each}
-					<td class="{TD} pr-card">
+					<td class="{TD} {acts ? '' : 'pr-card'}">
 						<span class="inline-flex gap-1.5">
 							<StatusPill tone={st.tone} label={st.label} />
 							{#if p.closed}<StatusPill tone="neutral" label="Closed" />{/if}
 						</span>
 					</td>
+					{#if acts}
+						<td class="{TD} py-1 pr-card">
+							<GitActions ref={poolRef(p)} sourceFile={p.sourceFile} />
+						</td>
+					{/if}
 				</tr>
 			{/each}
 		</tbody>

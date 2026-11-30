@@ -1,3 +1,13 @@
+<script module lang="ts">
+	// Where a w-48 menu opened from button goes: under it, or over it where
+	// height would run past the viewport's bottom.
+	export function under(button: HTMLElement, height: number) {
+		const r = button.getBoundingClientRect();
+		const below = r.bottom + 4 + height <= window.innerHeight;
+		return { x: r.right - 192, y: below ? r.bottom + 4 : r.top - 4 - height, height };
+	}
+</script>
+
 <script lang="ts">
 	// Generic right-click menu shell: a fixed-position container at the cursor,
 	// clamped to the viewport, dismissed by click-away / another right-click /

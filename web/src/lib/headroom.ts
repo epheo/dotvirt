@@ -1,4 +1,4 @@
-import type { HostCapacity, HostCapacityNode, Node, Options, VM } from '#lib/api.js';
+import type { DesktopSize, HostCapacity, HostCapacityNode, Node, Options, VM } from '#lib/api.js';
 import { bytes, quantity, quantityBytes } from '#lib/format.js';
 import { vmSizing } from '#lib/sizing.js';
 
@@ -138,6 +138,62 @@ export function memoryHint(
 }
 
 const free = (c: HostCapacityNode) => Math.max(0, c.memAllocatable - (c.memAllocated ?? 0));
+
+// kube-state-metrics' name for an extended resource: nvidia.com/gpu reads
+// nvidia_com_gpu.
+export const ksmName = (name: string) => name.replace(/[^a-zA-Z0-9_]/g, '_');
+
+// How many more desktops of size fit on the hosts taking new pods, each host
+// bounded by what its pods request against what it offers, of each resource
+// size asks: a hint, as memoryFit. null when size asks nothing.
+export function desktopRoom(
+	cap: HostCapacity,
+	nodes: Node[] | null,
+	size: DesktopSize | undefined,
+): number | null {
+	const asks: { need: number; free: (c: HostCapacityNode) => number }[] = [];
+	if (size?.cpu)
+		asks.push({ need: size.cpu, free: (c) => c.cpuAllocatable - (c.cpuRequested ?? 0) });
+	if (size?.memory)
+		asks.push({ need: size.memory, free: (c) => c.memAllocatable - (c.memRequested ?? 0) });
+	for (const [name, need] of Object.entries(size?.gpu ?? {}))
+		if (need > 0)
+			asks.push({
+				need,
+				free: (c) => {
+					const r = c.extended?.[ksmName(name)];
+					return r ? r.allocatable - (r.requested ?? 0) : 0;
+				},
+			});
+	if (!asks.length) return null;
+	let n = 0;
+	for (const c of schedulable(cap, nodes).hosts)
+		n += Math.max(0, Math.min(...asks.map((a) => Math.floor(a.free(c) / a.need))));
+	return n;
+}
+
+// What the hosts taking new pods have requested of what they offer: cores,
+// bytes, and the sum of the extended resources named.
+export function requested(cap: HostCapacity, nodes: Node[] | null, extended: readonly string[]) {
+	const out = {
+		cpu: { used: 0, total: 0 },
+		memory: { used: 0, total: 0 },
+		gpu: { used: 0, total: 0 },
+	};
+	const names = new Set(extended.map(ksmName));
+	for (const c of schedulable(cap, nodes).hosts) {
+		out.cpu.used += c.cpuRequested ?? 0;
+		out.cpu.total += c.cpuAllocatable;
+		out.memory.used += c.memRequested ?? 0;
+		out.memory.total += c.memAllocatable;
+		for (const [n, r] of Object.entries(c.extended ?? {}))
+			if (names.has(n)) {
+				out.gpu.used += r.requested ?? 0;
+				out.gpu.total += r.allocatable;
+			}
+	}
+	return out;
+}
 
 // Hosts in maintenance, cordoned or not ready take no new VMs. Without node
 // read rights every capacity host counts.

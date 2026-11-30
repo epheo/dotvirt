@@ -1,6 +1,53 @@
 import { describe, expect, it } from 'vitest';
 import type { HostCapacity, VM } from '#lib/api.js';
-import { headroom, memoryFit, memoryHint, placement } from '#lib/headroom.js';
+import {
+	desktopRoom,
+	headroom,
+	memoryFit,
+	memoryHint,
+	placement,
+	requested,
+} from '#lib/headroom.js';
+
+describe('desktopRoom', () => {
+	const G = 2 ** 30;
+	const hosts: HostCapacity = {
+		updated: 0,
+		nodes: [
+			{
+				node: 'gpu',
+				cpuAllocatable: 16,
+				cpuRequested: 4,
+				memAllocatable: 64 * G,
+				memRequested: 16 * G,
+				extended: { nvidia_com_gpu: { allocatable: 12, requested: 9 } },
+			},
+			{ node: 'plain', cpuAllocatable: 16, cpuRequested: 0, memAllocatable: 64 * G },
+			{ node: 'off', cpuAllocatable: 64, memAllocatable: 256 * G },
+		],
+	};
+	const nodes = [
+		{ name: 'gpu', ready: true },
+		{ name: 'plain', ready: true },
+		{ name: 'off', ready: true, unschedulable: true },
+	];
+
+	it('counts each host by what its pods request, the scarcest resource bounding it', () => {
+		// gpu: 12 cores and 48 GiB free hold 3; plain holds 4; off is cordoned.
+		expect(desktopRoom(hosts, nodes, { cpu: 4, memory: 8 * G })).toBe(7);
+		// Only gpu offers the GPU, with 3 shares left.
+		expect(desktopRoom(hosts, nodes, { cpu: 4, memory: 8 * G, gpu: { 'nvidia.com/gpu': 1 } })).toBe(
+			3,
+		);
+		expect(desktopRoom(hosts, nodes, {})).toBeNull();
+	});
+
+	it('sums what the hosts taking pods requested', () => {
+		const r = requested(hosts, nodes, ['nvidia.com/gpu']);
+		expect(r.cpu).toEqual({ used: 4, total: 32 });
+		expect(r.gpu).toEqual({ used: 9, total: 12 });
+	});
+});
 
 const GiB = 2 ** 30;
 

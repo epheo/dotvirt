@@ -149,6 +149,10 @@ func (s *Server) routes(mux *http.ServeMux) {
 		mux.HandleFunc("POST /api/desktops/{namespace}/{name}/release", s.handleDesktopRelease)
 		// Names the desktop the caller saw, by its UID.
 		mux.HandleFunc("POST /api/desktops/{namespace}/{name}/restart", s.handleDesktopRestart)
+		// A desktop's or a pool's page alone reads these, as its caller.
+		mux.HandleFunc("GET /api/desktops/{namespace}/{name}/usage", s.handleDesktopUsage)
+		mux.HandleFunc("GET /api/desktops/{namespace}/{name}/events", s.handleDesktopEvents)
+		mux.HandleFunc("GET /api/desktoppools/{namespace}/{name}/homes", s.handleDesktopHomes)
 		// The create forms: a pool or a desktop made one by one goes to the
 		// tenant repo owning its namespace, a class to the platform repo. None
 		// edits: no form reads one back.

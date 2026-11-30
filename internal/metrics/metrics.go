@@ -70,6 +70,9 @@ type Client struct {
 	hosts      *ttlcache.Cache[result[model.HostLoad]]
 	capacity   *ttlcache.Cache[result[model.HostCapacity]]
 	traffic    *ttlcache.Cache[result[model.NetworkTraffic]]
+	// desktopUsage and desktopHomes serve the desktop pages alone.
+	desktopUsage *ttlcache.Cache[result[model.DesktopUsage]]
+	desktopHomes *ttlcache.Cache[result[model.DesktopHomes]]
 }
 
 // result is one cached view answer and whether it is whole.
@@ -115,6 +118,9 @@ func New(baseURL, tenancyURL, caPath string, insecure bool) (*Client, error) {
 		hosts:      newCache[model.HostLoad](),
 		capacity:   newCache[model.HostCapacity](),
 		traffic:    newCache[model.NetworkTraffic](),
+
+		desktopUsage: newCache[model.DesktopUsage](),
+		desktopHomes: newCache[model.DesktopHomes](),
 	}, nil
 }
 
@@ -396,6 +402,10 @@ func (c *Client) Capacity(ctx context.Context, who Caller) (model.HostCapacity, 
 		memAlloc := byLabel(r.vector(ctx, "", `kube_node_status_allocatable{resource="memory"}`), "node")
 		vcpu := byLabel(r.vector(ctx, "", nodeVCPUs()), "node")
 		memVM := byLabel(r.vector(ctx, "", `sum by(node)(kubevirt_vmi_memory_domain_bytes)`), "node")
+		cpuReq := byLabel(r.vector(ctx, "", podRequests(`resource="cpu"`, "node")), "node")
+		memReq := byLabel(r.vector(ctx, "", podRequests(`resource="memory"`, "node")), "node")
+		extAlloc := r.vector(ctx, "", `kube_node_status_allocatable{`+extendedResource+`}`)
+		extReq := r.vector(ctx, "", podRequests(extendedResource, "node,resource"))
 
 		nodes := []model.HostCapacityNode{}
 		for _, lv := range r.vector(ctx, "", `kube_node_role{role="worker"}`) {
@@ -410,6 +420,9 @@ func (c *Client) Capacity(ctx context.Context, who Caller) (model.HostCapacity, 
 				VCPUAllocated:  vcpu[n],
 				MemAllocatable: memAlloc[n],
 				MemAllocated:   memVM[n],
+				CPURequested:   cpuReq[n],
+				MemRequested:   memReq[n],
+				Extended:       hostExtended(n, extAlloc, extReq),
 			})
 		}
 		// Most-committed memory first: overcommit risk leads, and memory

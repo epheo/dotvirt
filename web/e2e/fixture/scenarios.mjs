@@ -2572,6 +2572,218 @@ const desktopsunserved = {
 	},
 };
 
+// What the Desktops overview and pages read: design is full with bob and
+// carol waiting, gina's home goes in 2 days and her update waits for her
+// session; qa-desk's image needs what class office does not set; eng-gpu's
+// sync failed; brave streams on a GPU; batch-prod is on and not served.
+const GiB = 2 ** 30;
+const ahead = (days) => new Date(now().getTime() + days * 86_400_000).toISOString();
+const linked = (ns, name) => [`https://desktops.example/desktops/${ns}/${name}`];
+const dashDesk = (namespace, name, over) =>
+	desk(namespace, name, { links: linked(namespace, name), ...over });
+const dashClaim = (namespace, name, over) => ({
+	namespace,
+	name,
+	uid: `uid-${name}`,
+	user: name.split('-').pop(),
+	running: true,
+	phase: 'Bound',
+	...over,
+});
+const dash = {
+	synced: true,
+	classes: [
+		{
+			name: 'gpu',
+			image: 'quay.io/example/desktop-gpu:1',
+			size: { cpu: 4, memory: 8 * GiB, gpu: { 'nvidia.com/gpu': 1 } },
+		},
+		{
+			name: 'office',
+			image: 'quay.io/example/desktop-office:1.4',
+			idleTimeout: '30m0s',
+			size: { cpu: 2, memory: 4 * GiB },
+			sourceFile: 'desktopclasses/office.yaml',
+		},
+	],
+	pools: [
+		{
+			namespace: 'web-prod',
+			name: 'design',
+			class: 'office',
+			seats: 2,
+			keepWarm: 0,
+			assignment: 'Personal',
+			releaseAfter: '720h0m0s',
+			subjects: [{ kind: 'Group', name: 'designers' }],
+			counts: { held: 2, inSession: 1, ready: 2, stopped: 0, warm: 0, free: 0, waiting: 2 },
+			conditions: poolReady,
+			sourceFile: 'web-prod/desktoppools/design.yaml',
+			sync: 'Synced',
+			desktops: [
+				dashDesk('web-prod', 'design-1', {
+					pool: 'design',
+					pooled: true,
+					owner: 'alice',
+					claim: 'design-alice',
+					session: 'busy',
+					sessionSince: iso(125),
+					stream: { encoder: 'libx264', gpu: false, bitrate: 7e6, width: 1920, height: 1080 },
+				}),
+				dashDesk('web-prod', 'design-2', {
+					pool: 'design',
+					pooled: true,
+					owner: 'gina',
+					claim: 'design-gina',
+					lastActive: iso(52),
+					conditions: [
+						{ type: 'Ready', status: 'True', reason: 'Aggregate' },
+						{ type: 'UpdatePending', status: 'True', reason: 'SessionBusy' },
+					],
+				}),
+			],
+		},
+		{
+			namespace: 'web-prod',
+			name: 'eng-gpu',
+			class: 'gpu',
+			seats: 2,
+			keepWarm: 0,
+			assignment: 'Personal',
+			counts: { held: 1, inSession: 0, ready: 1, stopped: 0, warm: 0, free: 1, waiting: 0 },
+			conditions: poolReady,
+			sourceFile: 'web-prod/desktoppools/eng-gpu.yaml',
+			sync: 'OutOfSync',
+			syncError: 'admission webhook denied the request: seats over quota',
+			desktops: [
+				dashDesk('web-prod', 'eng-gpu-1', {
+					class: 'gpu',
+					pool: 'eng-gpu',
+					pooled: true,
+					owner: 'dave',
+					claim: 'eng-gpu-dave',
+					lastActive: iso(10),
+					gpu: { 'nvidia.com/gpu': 1 },
+				}),
+			],
+		},
+	],
+	desktops: [
+		dashDesk('web-prod', 'brave', {
+			class: 'gpu',
+			owner: 'epheo',
+			session: 'busy',
+			sessionSince: iso(10),
+			gpu: { 'nvidia.com/gpu': 1 },
+			stream: {
+				encoder: 'h264_nvenc',
+				gpu: true,
+				bitrate: 12e6,
+				width: 2560,
+				height: 1440,
+				fps: 60,
+			},
+			sourceFile: 'web-prod/desktops/brave.yaml',
+			sync: 'Synced',
+			claim: 'brave-epheo',
+		}),
+		desk('web-prod', 'qa-desk', {
+			owner: 'erin',
+			phase: 'Failed',
+			session: undefined,
+			unmetNeeds: ['nestedSandboxes'],
+			conditions: [
+				{
+					type: 'PodReady',
+					status: 'False',
+					reason: 'ImageNeedsUnmet',
+					message: 'unmet-needs: nestedSandboxes',
+				},
+			],
+			sourceFile: 'web-prod/desktops/qa-desk.yaml',
+			sync: 'Synced',
+		}),
+		desk('batch-prod', 'render-1', { class: 'gpu', owner: 'frank' }),
+	],
+	claims: [
+		dashClaim('web-prod', 'design-alice', { pool: 'design', desktop: 'design-1' }),
+		dashClaim('web-prod', 'design-gina', {
+			pool: 'design',
+			desktop: 'design-2',
+			releaseAt: ahead(2.5),
+		}),
+		dashClaim('web-prod', 'design-bob', {
+			pool: 'design',
+			phase: 'Waiting',
+			position: 1,
+			created: iso(12),
+		}),
+		dashClaim('web-prod', 'design-carol', {
+			pool: 'design',
+			phase: 'Waiting',
+			position: 2,
+			created: iso(3),
+		}),
+		dashClaim('web-prod', 'eng-gpu-dave', { pool: 'eng-gpu', desktop: 'eng-gpu-1' }),
+		dashClaim('web-prod', 'brave-epheo', { desktop: 'brave' }),
+	],
+	unlisted: [],
+};
+const desktopsdash = {
+	...desktopsunserved,
+	name: 'desktopsdash',
+	desktops: dash,
+	metrics: {
+		...desktopsunserved.metrics,
+		hostCapacity: {
+			...hostCapacity,
+			nodes: hostCapacity.nodes.map((n, i) => ({
+				...n,
+				cpuRequested: 8,
+				memRequested: 32e9,
+				...(i === 0 ? { extended: { nvidia_com_gpu: { allocatable: 12, requested: 9 } } } : {}),
+			})),
+		},
+	},
+	deskUsage: {
+		'web-prod/brave': {
+			updated: Math.floor(now().getTime() / 1000),
+			pod: {
+				node: 'worker-1',
+				started: iso(12),
+				restarts: 0,
+				requests: { cpu: 4, memory: 8 * GiB, gpu: { 'nvidia.com/gpu': 1 } },
+				limits: { cpu: 4, memory: 8 * GiB },
+			},
+			cpu: { used: 1.3, total: 4 },
+			memory: { used: 3.1 * GiB, total: 8 * GiB },
+			home: { used: 12 * GiB, total: 50 * GiB },
+		},
+	},
+	deskEvents: {
+		'web-prod/brave': [
+			{
+				namespace: 'web-prod',
+				name: 'brave-6d4f8b9c7-x2k4p',
+				type: 'Normal',
+				reason: 'Started',
+				message: 'Started container desktop',
+				object: 'Pod',
+				lastSeen: iso(12),
+			},
+		],
+	},
+	deskHomes: {
+		'web-prod/design': {
+			updated: Math.floor(now().getTime() / 1000),
+			homes: {
+				'design-1': { used: 12 * GiB, total: 50 * GiB },
+				'design-2': { used: 31 * GiB, total: 50 * GiB },
+			},
+		},
+	},
+};
+
 // What git declares beside what runs: eng and carol-dev in git and synced,
 // render in git and refused, lab, ops-desk and the class cad not in git, and
 // eng-old a desktop eng let go of, still carrying its labels.
@@ -3122,6 +3334,7 @@ export const scenarios = {
 	desktopsungranted,
 	desktopsunseen,
 	desktopsunserved,
+	desktopsdash,
 	desktopsgit,
 	desktopsmanage,
 	desktopsgitviewer,

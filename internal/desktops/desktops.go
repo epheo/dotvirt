@@ -21,6 +21,8 @@ import (
 	"sync/atomic"
 	"time"
 
+	corev1 "k8s.io/api/core/v1"
+	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
@@ -497,6 +499,26 @@ func (s *Snapshot) Pool(namespace, name string) (model.DesktopPool, bool) {
 	return p, ok
 }
 
+// PoolDesktops names the desktops pool namespace/name made, as Overview reads
+// its rows; ok=false when no such pool is held.
+func (s *Snapshot) PoolDesktops(namespace, name string) (desks []string, ok bool) {
+	if !s.started.Load() {
+		return nil, false
+	}
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	if _, ok = s.pools.Rows[namespace+"/"+name]; !ok {
+		return nil, false
+	}
+	for _, d := range s.instances.Rows {
+		if d.Namespace == namespace && d.Pool == name {
+			desks = append(desks, d.Name)
+		}
+	}
+	slices.Sort(desks)
+	return desks, true
+}
+
 // NamingClass is every desktop and every pool naming class, sorted, as a
 // fresh snapshot holds them; known=false while either may be behind.
 func (s *Snapshot) NamingClass(class string) (desks []model.Desktop, pools []model.DesktopPool, known bool) {
@@ -594,12 +616,64 @@ func decode[T any](u *unstructured.Unstructured) T {
 
 type classDoc struct {
 	Spec struct {
-		Image string `json:"image"`
+		Image       string                      `json:"image"`
+		IdleTimeout *metav1.Duration            `json:"idleTimeout"`
+		Resources   corev1.ResourceRequirements `json:"resources"`
 	} `json:"spec"`
 }
 
 func decodeClass(u *unstructured.Unstructured) (model.DesktopClass, bool) {
-	return model.DesktopClass{Name: u.GetName(), Image: decode[classDoc](u).Spec.Image}, true
+	doc := decode[classDoc](u)
+	return model.DesktopClass{
+		Name:        u.GetName(),
+		Image:       doc.Spec.Image,
+		IdleTimeout: duration(doc.Spec.IdleTimeout),
+		Size:        sizeOf(doc.Spec.Resources),
+	}, true
+}
+
+// sizeOf is what resources ask of a node, each its request else its limit,
+// as the scheduler weighs a pod; nil when they ask nothing.
+func sizeOf(res corev1.ResourceRequirements) *model.DesktopSize {
+	pick := func(name corev1.ResourceName) (resource.Quantity, bool) {
+		if q, ok := res.Requests[name]; ok {
+			return q, true
+		}
+		q, ok := res.Limits[name]
+		return q, ok
+	}
+	var s model.DesktopSize
+	if q, ok := pick(corev1.ResourceCPU); ok {
+		s.CPU = float64(q.MilliValue()) / 1000
+	}
+	if q, ok := pick(corev1.ResourceMemory); ok {
+		s.Memory = q.Value()
+	}
+	s.GPU = extended(res.Limits, res.Requests)
+	if s.CPU == 0 && s.Memory == 0 && s.GPU == nil {
+		return nil
+	}
+	return &s
+}
+
+// extended is the device plugins' resources of lists, a later list winning
+// a name, as DeskuBe tells them: a name with a domain outside kubernetes.io.
+func extended(lists ...corev1.ResourceList) map[string]int64 {
+	var out map[string]int64
+	for _, list := range lists {
+		for name, q := range list {
+			n := string(name)
+			if !strings.Contains(n, "/") || strings.Contains(n, corev1.ResourceDefaultNamespacePrefix) ||
+				strings.HasPrefix(n, corev1.DefaultResourceRequestsPrefix) {
+				continue
+			}
+			if out == nil {
+				out = map[string]int64{}
+			}
+			out[n] = q.Value()
+		}
+	}
+	return out
 }
 
 // poolDoc reads each count DeskuBe leaves out as 0.
@@ -654,49 +728,69 @@ func duration(d *metav1.Duration) string {
 }
 
 // instanceDoc names the fields the console shows. Not spec.pairing nor
-// status.pairing: both carry a live pairing PIN. Not status.adminSecret. Not
-// status.lastActive: DeskuBe rewrites it about every 30s on a busy desktop,
-// and each rewrite would publish.
+// status.pairing: both carry a live pairing PIN. Not status.adminSecret.
 type instanceDoc struct {
 	Spec struct {
-		ClassName string `json:"className"`
-		Image     string `json:"image"`
-		Owner     string `json:"owner"`
-		Running   *bool  `json:"running"`
+		ClassName   string                      `json:"className"`
+		Image       string                      `json:"image"`
+		Owner       string                      `json:"owner"`
+		Running     *bool                       `json:"running"`
+		IdleTimeout *metav1.Duration            `json:"idleTimeout"`
+		Resources   corev1.ResourceRequirements `json:"resources"`
 	} `json:"spec"`
 	Status struct {
 		Phase        string                   `json:"phase"`
 		Address      string                   `json:"address"`
 		SessionState string                   `json:"sessionState"`
+		SessionSince string                   `json:"sessionSince"`
+		Stream       *model.DesktopStream     `json:"stream"`
+		GPU          corev1.ResourceList      `json:"gpu"`
+		LastActive   string                   `json:"lastActive"`
 		Restart      string                   `json:"restart"`
 		IdleStopped  string                   `json:"idleStopped"`
+		UnmetNeeds   []string                 `json:"unmetNeeds"`
 		Conditions   []model.DesktopCondition `json:"conditions"`
 		Links        []string                 `json:"links"`
 	} `json:"status"`
 }
 
+// sessionBusy is DeskuBe's sessionState while a client streams.
+const sessionBusy = "busy"
+
 func decodeInstance(u *unstructured.Unstructured) (model.Desktop, bool) {
 	doc := decode[instanceDoc](u)
 	asked := u.GetAnnotations()[RestartAnnotation]
-	return model.Desktop{
-		Namespace:   u.GetNamespace(),
-		Name:        u.GetName(),
-		UID:         string(u.GetUID()),
-		Class:       doc.Spec.ClassName,
-		Image:       doc.Spec.Image,
-		Owner:       doc.Spec.Owner,
-		Running:     doc.Spec.Running == nil || *doc.Spec.Running,
-		Phase:       doc.Status.Phase,
-		Address:     doc.Status.Address,
-		Session:     doc.Status.SessionState,
-		Restarting:  asked != "" && asked != doc.Status.Restart && len(asked) <= maxRestartBytes,
-		IdleStopped: doc.Status.IdleStopped,
-		Pool:        madeBy(u),
-		Pooled:      PoolHeld(u),
-		ClaimUID:    u.GetLabels()[claimUIDLabel],
-		Conditions:  doc.Status.Conditions,
-		Links:       webLinks(doc.Status.Links),
-	}, true
+	d := model.Desktop{
+		Namespace:    u.GetNamespace(),
+		Name:         u.GetName(),
+		UID:          string(u.GetUID()),
+		Class:        doc.Spec.ClassName,
+		Image:        doc.Spec.Image,
+		Owner:        doc.Spec.Owner,
+		Running:      doc.Spec.Running == nil || *doc.Spec.Running,
+		Phase:        doc.Status.Phase,
+		Address:      doc.Status.Address,
+		Session:      doc.Status.SessionState,
+		Restarting:   asked != "" && asked != doc.Status.Restart && len(asked) <= maxRestartBytes,
+		IdleStopped:  doc.Status.IdleStopped,
+		IdleTimeout:  duration(doc.Spec.IdleTimeout),
+		Size:         sizeOf(doc.Spec.Resources),
+		GPU:          extended(doc.Status.GPU),
+		SessionSince: doc.Status.SessionSince,
+		Stream:       doc.Status.Stream,
+		UnmetNeeds:   doc.Status.UnmetNeeds,
+		Pool:         madeBy(u),
+		Pooled:       PoolHeld(u),
+		ClaimUID:     u.GetLabels()[claimUIDLabel],
+		Conditions:   doc.Status.Conditions,
+		Links:        webLinks(doc.Status.Links),
+	}
+	// DeskuBe rewrites lastActive about every 30s while a session runs:
+	// read then, each rewrite would move every reader's frame.
+	if d.Session != sessionBusy {
+		d.LastActive = doc.Status.LastActive
+	}
+	return d, true
 }
 
 // webLinks is those of links that are absolute http or https URLs, sorted,
@@ -763,6 +857,7 @@ type claimDoc struct {
 		Position    int32  `json:"position"`
 		Message     string `json:"message"`
 		LastUsed    string `json:"lastUsed"`
+		ReleaseAt   string `json:"releaseAt"`
 	} `json:"status"`
 }
 
@@ -780,5 +875,15 @@ func decodeClaim(u *unstructured.Unstructured) (model.DesktopClaim, bool) {
 		Position:  doc.Status.Position,
 		Message:   doc.Status.Message,
 		LastUsed:  doc.Status.LastUsed,
+		Created:   timestamp(u.GetCreationTimestamp()),
+		ReleaseAt: doc.Status.ReleaseAt,
 	}, true
+}
+
+// timestamp is t as the apiserver writes one, empty when unset.
+func timestamp(t metav1.Time) string {
+	if t.IsZero() {
+		return ""
+	}
+	return t.UTC().Format(time.RFC3339)
 }
