@@ -57,11 +57,11 @@ func TestSnapshotmanagingApp(t *testing.T) {
 		[]any{vmResource("prod", "vm-a", "Synced", "Healthy")}))
 	s.synced.Mark()
 
-	ref, ok := s.managingApp(vmKey("prod", "vm-a"))
+	ref, ok := s.managingApp("team-a", vmKey("prod", "vm-a"))
 	if !ok || ref.Name != "team-a" || ref.Namespace != "argocd" || ref.TargetRevision != "main" {
 		t.Fatalf("managingApp wrong: %+v ok=%v", ref, ok)
 	}
-	if _, ok := s.managingApp(vmKey("prod", "ghost")); ok {
+	if _, ok := s.managingApp("team-a", vmKey("prod", "ghost")); ok {
 		t.Error("managingApp should miss an unmanaged VM")
 	}
 }
@@ -401,6 +401,35 @@ func desktopResource(ns, name, status, health string) map[string]any {
 		"status": status, "health": map[string]any{"status": health}}
 }
 
+// A resync drives the project's own Application alone: another project's
+// Application listing the same object is not the one the caller's right was
+// weighed for, whatever namespace or order it comes in.
+func TestResyncDrivesTheProjectsOwnApplication(t *testing.T) {
+	desk := []any{desktopResource("prod", "de", "OutOfSync", "Missing")}
+	other := dotvirtApp("argocd", "team-b", "https://forge/team-b.git", desk)
+	own := dotvirtApp("argocd", "team-a", "https://forge/team-a.git", desk)
+	s := NewSnapshot(&Client{}, nil).WithWriteNamespace("argocd")
+	obj := resKey{"vdi.desku.be", "VdiInstance", "prod", "de"}
+	for _, apps := range [][]*unstructured.Unstructured{{other, own}, {own, other}} {
+		if ref, ok := pickManaging(apps, "team-a", obj, s.writable); !ok || ref.Name != "team-a" {
+			t.Errorf("picked %+v ok=%v, want team-a's own", ref, ok)
+		}
+	}
+	if ref, ok := pickManaging([]*unstructured.Unstructured{other}, "team-a", obj, s.writable); ok {
+		t.Errorf("another project's Application picked: %+v", ref)
+	}
+	if _, ok := pickManaging([]*unstructured.Unstructured{own}, "", obj, s.writable); ok {
+		t.Error("an Application picked for no project")
+	}
+	dyn := dynamicfake.NewSimpleDynamicClient(runtime.NewScheme(), other)
+	s = NewSnapshot(&Client{dyn: dyn}, nil).WithWriteNamespace("argocd")
+	_ = s.apps.Add(other)
+	s.synced.Mark()
+	if _, err := s.Resync(context.Background(), "alice", "team-a", model.KindVdiInstance, "prod", "de"); !errors.Is(err, model.ErrNotFound) {
+		t.Errorf("only another project's Application: %v, want ErrNotFound", err)
+	}
+}
+
 // A desktop git declares and Argo could not create is synced alone by kind:
 // a VM under its name is not it, and the operation names the desktop.
 func TestResyncSyncsADesktopAlone(t *testing.T) {
@@ -415,10 +444,10 @@ func TestResyncSyncsADesktopAlone(t *testing.T) {
 	s := NewSnapshot(&Client{dyn: dyn}, nil)
 	_ = s.apps.Add(a)
 	s.synced.Mark()
-	if _, err := s.Resync(context.Background(), "alice", model.KindVdiInstance, "prod", "twin"); !errors.Is(err, model.ErrNotFound) {
+	if _, err := s.Resync(context.Background(), "alice", "team-a", model.KindVdiInstance, "prod", "twin"); !errors.Is(err, model.ErrNotFound) {
 		t.Errorf("a VM asked as a desktop: %v, want ErrNotFound", err)
 	}
-	res, err := s.Resync(context.Background(), "alice", model.KindVdiInstance, "prod", "de")
+	res, err := s.Resync(context.Background(), "alice", "team-a", model.KindVdiInstance, "prod", "de")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -476,11 +505,11 @@ func TestResyncRecordsCallerAndMissesAsNotFound(t *testing.T) {
 	_ = s.apps.Add(a)
 	s.synced.Mark()
 
-	if _, err := s.Resync(context.Background(), "alice", model.KindVM, "prod", "ghost"); !errors.Is(err, model.ErrNotFound) {
+	if _, err := s.Resync(context.Background(), "alice", "team-a", model.KindVM, "prod", "ghost"); !errors.Is(err, model.ErrNotFound) {
 		t.Errorf("unmanaged VM: err = %v, want ErrNotFound", err)
 	}
 
-	res, err := s.Resync(context.Background(), `al"ice`, model.KindVM, "prod", "vm-a")
+	res, err := s.Resync(context.Background(), `al"ice`, "team-a", model.KindVM, "prod", "vm-a")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -516,7 +545,7 @@ func TestResyncSkipsForeignApplications(t *testing.T) {
 			_ = s.apps.Add(foreign)
 			s.synced.Mark()
 		}
-		if _, err := s.Resync(context.Background(), "alice", model.KindVM, "prod", "vm-a"); !errors.Is(err, model.ErrNotFound) {
+		if _, err := s.Resync(context.Background(), "alice", "team-a", model.KindVM, "prod", "vm-a"); !errors.Is(err, model.ErrNotFound) {
 			t.Errorf("synced=%v: err = %v, want ErrNotFound", synced, err)
 		}
 		got, err := dyn.Resource(applicationsGVR).Namespace("argocd").Get(context.Background(), "cluster-config", metav1.GetOptions{})
@@ -543,7 +572,7 @@ func TestResyncHidesTheSAStatus(t *testing.T) {
 	_ = s.apps.Add(a)
 	s.synced.Mark()
 
-	_, err := s.Resync(context.Background(), "alice", model.KindVM, "prod", "vm-a")
+	_, err := s.Resync(context.Background(), "alice", "team-a", model.KindVM, "prod", "vm-a")
 	if apierrors.IsUnauthorized(err) || !errors.Is(err, model.ErrUnavailable) {
 		t.Fatalf("err = %v; want ErrUnavailable with the SA status dropped", err)
 	}
@@ -567,11 +596,11 @@ func TestApplicationWritesStayInTheArgoNamespace(t *testing.T) {
 	_ = s.apps.Add(out)
 	s.synced.Mark()
 
-	_, err := s.Resync(context.Background(), "alice", model.KindVM, "dev", "vm-b")
+	_, err := s.Resync(context.Background(), "alice", "team-b", model.KindVM, "dev", "vm-b")
 	if !errors.Is(err, model.ErrUnavailable) || !strings.Contains(err.Error(), "only in the ArgoCD namespace argocd") {
 		t.Errorf("Resync outside the ArgoCD namespace: err = %v, want ErrUnavailable naming it", err)
 	}
-	if _, err := s.Resync(context.Background(), "alice", model.KindVM, "prod", "vm-a"); err != nil {
+	if _, err := s.Resync(context.Background(), "alice", "team-a", model.KindVM, "prod", "vm-a"); err != nil {
 		t.Errorf("Resync in the ArgoCD namespace: %v", err)
 	}
 	s.RefreshForRepo(context.Background(), "https://forge/team-a")
@@ -588,13 +617,14 @@ func TestResyncPrefersTheArgoNamespace(t *testing.T) {
 	// "apps" sorts before "argocd", and the fake LIST sorts by namespace: the
 	// live fallback meets the copy first.
 	out := dotvirtApp("apps", "team-a-copy", "https://forge/team-a.git", vm)
+	out.SetLabels(map[string]string{projectAppLabel: "team-a"})
 	s := NewSnapshot(&Client{}, nil).WithWriteNamespace("argocd")
 	for _, apps := range [][]*unstructured.Unstructured{{in, out}, {out, in}} {
-		if ref, ok := pickManaging(apps, vmKey("prod", "vm-a"), s.writable); !ok || ref.Namespace != "argocd" {
+		if ref, ok := pickManaging(apps, "team-a", vmKey("prod", "vm-a"), s.writable); !ok || ref.Namespace != "argocd" {
 			t.Errorf("order %s first: picked %+v, want the ArgoCD namespace's", apps[0].GetNamespace(), ref)
 		}
 	}
-	if ref, ok := pickManaging([]*unstructured.Unstructured{out}, vmKey("prod", "vm-a"), s.writable); !ok || ref.Namespace != "apps" {
+	if ref, ok := pickManaging([]*unstructured.Unstructured{out}, "team-a", vmKey("prod", "vm-a"), s.writable); !ok || ref.Namespace != "apps" {
 		t.Errorf("only a copy elsewhere: picked %+v ok=%v, want it, for Resync to refuse with a reason", ref, ok)
 	}
 	for _, synced := range []bool{true, false} {
@@ -606,7 +636,7 @@ func TestResyncPrefersTheArgoNamespace(t *testing.T) {
 			_ = s.apps.Add(in)
 			s.synced.Mark()
 		}
-		res, err := s.Resync(context.Background(), "alice", model.KindVM, "prod", "vm-a")
+		res, err := s.Resync(context.Background(), "alice", "team-a", model.KindVM, "prod", "vm-a")
 		if err != nil || res.Application != "team-a" {
 			t.Errorf("synced=%v: Resync = %+v, %v; want team-a in the ArgoCD namespace", synced, res, err)
 		}
@@ -677,7 +707,7 @@ func TestResyncWaitsForTheRunningOperation(t *testing.T) {
 				_ = s.apps.Add(a)
 				s.synced.Mark()
 			}
-			_, err := s.Resync(context.Background(), "alice", model.KindVM, "prod", "vm-a")
+			_, err := s.Resync(context.Background(), "alice", "team-a", model.KindVM, "prod", "vm-a")
 			if tc.busy {
 				if !errors.Is(err, model.ErrConflict) || !strings.Contains(err.Error(), "already requested or running") {
 					t.Errorf("%s, synced=%v: err = %v, want a conflict saying a sync is already running", tc.name, synced, err)
@@ -716,7 +746,7 @@ func TestResyncReadsInFlightFromTheSnapshot(t *testing.T) {
 	s := NewSnapshot(&Client{dyn: dyn}, nil)
 	_ = s.apps.Add(seen)
 	s.synced.Mark()
-	if _, err := s.Resync(context.Background(), "alice", model.KindVM, "prod", "vm-a"); err != nil {
+	if _, err := s.Resync(context.Background(), "alice", "team-a", model.KindVM, "prod", "vm-a"); err != nil {
 		t.Errorf("snapshot shows no operation: err = %v, want the resync to proceed", err)
 	}
 	if gets != 0 {
@@ -739,7 +769,7 @@ func TestResyncWithoutTargetRevisionSyncsHEAD(t *testing.T) {
 	s := NewSnapshot(&Client{dyn: dyn}, nil)
 	_ = s.apps.Add(a)
 	s.synced.Mark()
-	res, err := s.Resync(context.Background(), "alice", model.KindVM, "prod", "vm-a")
+	res, err := s.Resync(context.Background(), "alice", "team-a", model.KindVM, "prod", "vm-a")
 	if err != nil {
 		t.Fatal(err)
 	}

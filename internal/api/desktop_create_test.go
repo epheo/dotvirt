@@ -336,8 +336,8 @@ func TestDesktopsWaitToBeTurnedOn(t *testing.T) {
 // syncRecorder records each sync asked of Argo CD.
 type syncRecorder struct{ synced []string }
 
-func (r *syncRecorder) Resync(_ context.Context, _ string, k model.Kind, ns, name string) (model.ResyncResult, error) {
-	r.synced = append(r.synced, k.Kind+" "+ns+"/"+name)
+func (r *syncRecorder) Resync(_ context.Context, _, project string, k model.Kind, ns, name string) (model.ResyncResult, error) {
+	r.synced = append(r.synced, project+" "+k.Kind+" "+ns+"/"+name)
 	return model.ResyncResult{Application: "team-a"}, nil
 }
 
@@ -351,7 +351,7 @@ func TestDeclaredDesktopsResyncAlone(t *testing.T) {
 		s.tasks = tasks.New(s.bus)
 		rec := do(s, "admin", http.MethodPost, "/api/objects/desktoppool/team-a-dev/eng/resync", "")
 		switch {
-		case on && (rec.Code != http.StatusOK || !slices.Equal(rs.synced, []string{"VdiPool team-a-dev/eng"})):
+		case on && (rec.Code != http.StatusOK || !slices.Equal(rs.synced, []string{"team-a VdiPool team-a-dev/eng"})):
 			t.Errorf("desktops on: %d %q, synced %v", rec.Code, rec.Body.String(), rs.synced)
 		case !on && (rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), desktopsOffSays) || len(rs.synced) != 0):
 			t.Errorf("desktops off: %d %q, synced %v", rec.Code, rec.Body.String(), rs.synced)

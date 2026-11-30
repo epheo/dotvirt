@@ -18,7 +18,7 @@ type fakeResyncer struct {
 	synced model.Kind
 }
 
-func (f *fakeResyncer) Resync(_ context.Context, _ string, kind model.Kind, _, _ string) (model.ResyncResult, error) {
+func (f *fakeResyncer) Resync(_ context.Context, _, _ string, kind model.Kind, _, _ string) (model.ResyncResult, error) {
 	f.called, f.synced = true, kind
 	return model.ResyncResult{Application: "app"}, nil
 }

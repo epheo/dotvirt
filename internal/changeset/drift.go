@@ -230,7 +230,7 @@ func (c *Coordinator) Resync(ctx context.Context, id auth.Identity, proj project
 			return model.ResyncResult{}, err
 		}
 	}
-	return c.resyncer.Resync(ctx, id.Username, kind, namespace, name)
+	return c.resyncer.Resync(ctx, id.Username, proj.Name, kind, namespace, name)
 }
 
 // VMDrift returns the semantic diff between a VM as it runs (actual) and as main

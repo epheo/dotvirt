@@ -29,11 +29,11 @@ import (
 	"github.com/epheo/dotvirt/pkg/tenancy"
 )
 
-// Resyncer triggers an ArgoCD sync of one object of kind from the Application
-// managing it, for the main->running drift reconcile. Implemented by the argo
-// client. May be nil.
+// Resyncer triggers an ArgoCD sync of one object of kind from project's
+// Application managing it, for the main->running drift reconcile. Implemented
+// by the argo client. May be nil.
 type Resyncer interface {
-	Resync(ctx context.Context, username string, kind model.Kind, namespace, name string) (model.ResyncResult, error)
+	Resync(ctx context.Context, username, project string, kind model.Kind, namespace, name string) (model.ResyncResult, error)
 }
 
 // LiveSource supplies the cluster's current VM manifests, serialized exactly as git
