@@ -38,6 +38,9 @@ type desktopsSource struct {
 	held       bool
 	// poolHeld is the seats each pool lab counts held.
 	poolHeld int64
+	// dash gives each desktop a session's stream, its width dashWidth[ns],
+	// and each claim a release, at dashRelease[ns].
+	dash bool
 
 	mu        sync.Mutex
 	instances *watch.FakeWatcher
@@ -120,6 +123,25 @@ func (f *desktopsSource) DynamicListWatch(gvr schema.GroupVersionResource) *cach
 	}
 	if gvr == desktops.GVRClass {
 		items = append(items, deskObject("VdiClass", "", "workstation", map[string]any{"image": "quay.io/deskube/desktop:1"}, nil))
+	}
+	for i := range items {
+		if !f.dash {
+			break
+		}
+		ns := items[i].GetNamespace()
+		status, _ := items[i].Object["status"].(map[string]any)
+		if status == nil {
+			status = map[string]any{}
+			items[i].Object["status"] = status
+		}
+		switch gvr {
+		case desktops.GVRInstance:
+			status["sessionState"], status["sessionSince"] = "busy", "2026-11-30T10:00:00Z"
+			status["stream"] = map[string]any{"encoder": "libx264", "gpu": false, "width": dashWidth[ns], "height": int64(1080)}
+			status["gpu"] = map[string]any{"nvidia.com/gpu": "1"}
+		case desktops.GVRClaim:
+			status["releaseAt"] = dashRelease[ns]
+		}
 	}
 	return &cache.ListWatch{
 		ListWithContextFunc: func(context.Context, metav1.ListOptions) (runtime.Object, error) {

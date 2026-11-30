@@ -826,3 +826,52 @@ func TestInstanceLinksAreWebURLsAlone(t *testing.T) {
 		t.Fatalf("desktops = %+v, want links %v", got, want)
 	}
 }
+
+// What a dashboard reads of a desktop, its class and its claims: the
+// session's start and stream, the GPU its pod requests, and what it asks of
+// a node; lastActive once no session runs.
+func TestADashboardsStatusIsRead(t *testing.T) {
+	s, _ := newSnapshot(t)
+	d := desktop("team-a", "brave", map[string]any{
+		"sessionSince": "2026-11-28T09:50:00Z",
+		"stream":       map[string]any{"encoder": "h264_nvenc", "gpu": true, "bitrate": int64(7000000), "width": int64(1920), "height": int64(1080), "fps": int64(60)},
+		"gpu":          map[string]any{"nvidia.com/gpu": "1"},
+		"unmetNeeds":   []any{"nestedSandboxes"},
+	})
+	spec := d.Object["spec"].(map[string]any)
+	spec["idleTimeout"] = "1h"
+	spec["resources"] = map[string]any{"requests": map[string]any{"cpu": "500m", "memory": "8Gi"}, "limits": map[string]any{"cpu": "4"}}
+	mustAdd(t, s.instances, d)
+	mustAdd(t, s.classes, obj("", "gpu", map[string]any{"spec": map[string]any{
+		"image": "quay.io/desk:1", "idleTimeout": "30m",
+		"resources": map[string]any{"limits": map[string]any{"cpu": "2", "memory": "4Gi", "nvidia.com/gpu": "1", "kubernetes.io/other": "1"}},
+	}}))
+	mustAdd(t, s.claims, obj("team-a", "carol", map[string]any{
+		"metadata": map[string]any{"name": "carol", "namespace": "team-a", "creationTimestamp": "2026-11-28T08:00:00Z"},
+		"spec":     map[string]any{"poolName": "lab", "user": "carol"},
+		"status":   map[string]any{"phase": "Waiting", "position": int64(1), "releaseAt": "2026-12-01T00:00:00Z"},
+	}))
+	o := s.Overview(everything("team-a"), nil)
+	got := o.Desktops[0]
+	want := model.DesktopStream{Encoder: "h264_nvenc", GPU: true, Bitrate: 7000000, Width: 1920, Height: 1080, FPS: 60}
+	if got.SessionSince != "2026-11-28T09:50:00Z" || got.Stream == nil || *got.Stream != want || got.GPU["nvidia.com/gpu"] != 1 ||
+		!slices.Equal(got.UnmetNeeds, []string{"nestedSandboxes"}) || got.IdleTimeout != "1h0m0s" || got.LastActive != "" {
+		t.Fatalf("desktop = %+v", got)
+	}
+	if got.Size == nil || got.Size.CPU != 0.5 || got.Size.Memory != 8<<30 || got.Size.GPU != nil {
+		t.Fatalf("size = %+v, want each request, else its limit", got.Size)
+	}
+	c := o.Classes[0]
+	if c.IdleTimeout != "30m0s" || c.Size == nil || c.Size.CPU != 2 || c.Size.Memory != 4<<30 || len(c.Size.GPU) != 1 || c.Size.GPU["nvidia.com/gpu"] != 1 {
+		t.Fatalf("class = %+v %+v", c, c.Size)
+	}
+	if cl := o.Claims[0]; cl.Created != "2026-11-28T08:00:00Z" || cl.ReleaseAt != "2026-12-01T00:00:00Z" || cl.Position != 1 {
+		t.Fatalf("claim = %+v", cl)
+	}
+	if err := s.instances.Update(desktop("team-a", "brave", map[string]any{"sessionState": "free"})); err != nil {
+		t.Fatal(err)
+	}
+	if got := s.Overview(everything("team-a"), nil).Desktops[0]; got.LastActive != "2026-11-28T10:00:00Z" || got.Stream != nil {
+		t.Fatalf("a free desktop = %+v, want its last session and no stream", got)
+	}
+}

@@ -23,6 +23,20 @@ type HostCapacityNode struct {
 	VCPUAllocated  float64 `json:"vcpuAllocated,omitempty"` // vCPUs committed to VMs
 	MemAllocatable float64 `json:"memAllocatable"`          // bytes
 	MemAllocated   float64 `json:"memAllocated,omitempty"`  // bytes committed to guests
+	// CPURequested and MemRequested are what its running and pending pods
+	// request, cores and bytes, VMs' launchers among them.
+	CPURequested float64 `json:"cpuRequested,omitempty"`
+	MemRequested float64 `json:"memRequested,omitempty"`
+	// Extended are the extended resources it offers, GPUs or shares of
+	// one, by kube-state-metrics' name for them (nvidia_com_gpu).
+	Extended map[string]HostResource `json:"extended,omitempty"`
+}
+
+// HostResource is one extended resource of a host: what it offers, and what
+// its running and pending pods request.
+type HostResource struct {
+	Allocatable float64 `json:"allocatable"`
+	Requested   float64 `json:"requested,omitempty"`
 }
 
 // HostCapacity is the per-worker allocation/overcommit breakdown behind the

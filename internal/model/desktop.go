@@ -55,6 +55,11 @@ type DesktopKind struct {
 type DesktopClass struct {
 	Name  string `json:"name"`
 	Image string `json:"image"`
+	// IdleTimeout is a Go duration, empty when unset.
+	IdleTimeout string `json:"idleTimeout,omitempty"`
+	// Size is what each desktop of the class asks of a node, nil when it
+	// sets no resources.
+	Size *DesktopSize `json:"size,omitempty"`
 	// SourceFile is the file declaring it in the platform repo, told to a
 	// caller who may create classes. The class's own Argo CD drift goes to
 	// whoever reads the class, its apply error to that author alone.
@@ -159,6 +164,26 @@ type Desktop struct {
 	// reads one.
 	ClaimUID   string             `json:"-"`
 	Conditions []DesktopCondition `json:"conditions,omitempty"`
+	// IdleTimeout is its own, a Go duration; empty leaves its class's.
+	IdleTimeout string `json:"idleTimeout,omitempty"`
+	// Size is its own resources, which replace its class's whole; nil when
+	// it sets none.
+	Size *DesktopSize `json:"size,omitempty"`
+	// GPU is the extended resources its pod requests, GPUs or shares of
+	// one, by name: DeskuBe's status.gpu, its own or its class's.
+	GPU map[string]int64 `json:"gpu,omitempty"`
+	// SessionSince is when DeskuBe first read its session busy, up to one
+	// probe late; empty while none runs.
+	SessionSince string `json:"sessionSince,omitempty"`
+	// LastActive is when a session was last seen, or when it got Ready.
+	// Empty while a session runs: DeskuBe rewrites it every probe then, and
+	// each rewrite would move every reader's frame.
+	LastActive string `json:"lastActive,omitempty"`
+	// Stream is what Sunshine logged of the session's stream, nil while
+	// none runs.
+	Stream *DesktopStream `json:"stream,omitempty"`
+	// UnmetNeeds are the fields its image needs true that its pod lacks.
+	UnmetNeeds []string `json:"unmetNeeds,omitempty"`
 	// Links are where a browser opens it, one per door serving its namespace
 	// (<publicURL>/desktops/<namespace>/<name>), as DeskuBe's status.links
 	// holds them: http and https URLs alone, sorted, each once.
@@ -191,6 +216,73 @@ type DesktopClaim struct {
 	// LastUsed is when the claim got its desktop, or was last started or
 	// stopped: where a pool's release counts from.
 	LastUsed string `json:"lastUsed,omitempty"`
+	// Created is when the claim was made: a waiting one waits since.
+	Created string `json:"created,omitempty"`
+	// ReleaseAt is when its pool deletes the claim, its desktop and its
+	// home; empty while nothing would.
+	ReleaseAt string `json:"releaseAt,omitempty"`
+}
+
+// DesktopSize is what a desktop's pod asks of a node: each resource's
+// request, else its limit.
+type DesktopSize struct {
+	CPU    float64 `json:"cpu,omitempty"`    // cores
+	Memory int64   `json:"memory,omitempty"` // bytes
+	// GPU is the extended resources, by name (nvidia.com/gpu).
+	GPU map[string]int64 `json:"gpu,omitempty"`
+}
+
+// DesktopStream is what Sunshine logged of a session's stream: numbers and a
+// known encoder name, never the log's text. Neither the client's kind nor
+// the frame rate delivered: Sunshine logs neither.
+type DesktopStream struct {
+	// Encoder is libx264 or h264_nvenc for two, or other.
+	Encoder string `json:"encoder,omitempty"`
+	// GPU: the encoder runs on a GPU.
+	GPU     bool  `json:"gpu"`
+	Bitrate int64 `json:"bitrate,omitempty"` // bits per second
+	Width   int32 `json:"width,omitempty"`
+	Height  int32 `json:"height,omitempty"`
+	// FPS is the rate the client asked for, absent where the capture does
+	// not log it.
+	FPS int32 `json:"fps,omitempty"`
+}
+
+// DesktopUsage is GET /api/desktops/{namespace}/{name}/usage: the desktop's
+// pod and what it uses now, each read as the caller, the pod from the
+// cluster and the rest from cluster monitoring.
+type DesktopUsage struct {
+	Updated int64 `json:"updated"`
+	// Pod is nil when none runs, or the caller may not list pods there
+	// (PodsUnlisted).
+	Pod          *DesktopPod `json:"pod,omitempty"`
+	PodsUnlisted bool        `json:"podsUnlisted,omitempty"`
+	// CPU is cores and Memory bytes in use now, Total the pod's limit, else
+	// its request; Home is the home volume's bytes used of its capacity.
+	// Each is nil without a sample.
+	CPU         *UsageMetric  `json:"cpu,omitempty"`
+	Memory      *UsageMetric  `json:"memory,omitempty"`
+	Home        *UsageMetric  `json:"home,omitempty"`
+	Unavailable MetricsReason `json:"unavailable,omitempty"`
+}
+
+// DesktopPod is the pod a desktop runs in.
+type DesktopPod struct {
+	Node     string      `json:"node,omitempty"`
+	Started  string      `json:"started,omitempty"`
+	Restarts int32       `json:"restarts"`
+	Requests DesktopSize `json:"requests"`
+	Limits   DesktopSize `json:"limits"`
+}
+
+// DesktopHomes is GET /api/desktoppools/{namespace}/{name}/homes: the home
+// volume of each desktop of the pool, by desktop name, bytes used of its
+// capacity, from cluster monitoring read as the caller. A desktop without a
+// sample is absent.
+type DesktopHomes struct {
+	Updated     int64                  `json:"updated"`
+	Homes       map[string]UsageMetric `json:"homes"`
+	Unavailable MetricsReason          `json:"unavailable,omitempty"`
 }
 
 // DesktopCondition is one status condition, as its controller wrote it.
