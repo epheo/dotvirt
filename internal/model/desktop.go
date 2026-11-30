@@ -230,14 +230,20 @@ type DesktopClassCreate struct {
 	Name        string `json:"name"`
 	Image       string `json:"image"`
 	IdleTimeout string `json:"idleTimeout,omitempty"`
+	// NestedSandboxes lets programs in its desktops build sandboxes of their
+	// own, each desktop in a user namespace of its own (DeskuBe's
+	// spec.nestedSandboxes).
+	NestedSandboxes bool `json:"nestedSandboxes,omitempty"`
 }
 
 const (
 	// FirstDesktopClassName, its image and idle timeout are the class a form
 	// offers in one click where none exists: DeskuBe's own, as its README's
 	// Classes section and config/samples/vdi_v1alpha1_vdiclass.yaml declare
-	// it. dotvirt names no image of its own.
-	FirstDesktopClassName  = "desktop"
-	FirstDesktopClassImage = "ghcr.io/epheo/deskube-desktop:main"
-	FirstDesktopClassIdle  = "1h"
+	// it. dotvirt names no image of its own. Its nested sandboxes are what
+	// that image's Chromium needs, as the deskube-images README says.
+	FirstDesktopClassName            = "desktop"
+	FirstDesktopClassImage           = "ghcr.io/epheo/deskube-desktop:main"
+	FirstDesktopClassIdle            = "1h"
+	FirstDesktopClassNestedSandboxes = true
 )

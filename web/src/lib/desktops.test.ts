@@ -148,6 +148,24 @@ describe('restart', () => {
 			note: 'restart requested',
 		});
 	});
+	it("says what the image needs, in any phase, apart from DeskuBe's other failures", () => {
+		const needs = {
+			type: 'PodReady',
+			status: 'False',
+			reason: 'ImageNeedsUnmet',
+			message: 'the image needs nestedSandboxes',
+		};
+		for (const phase of ['Ready', 'Failed'])
+			expect(desktopState(desktop('a', { phase, conditions: [needs] }))).toEqual({
+				tone: 'danger',
+				label: phase,
+				imageNeeds: 'the image needs nestedSandboxes',
+				note: undefined,
+			});
+		expect(desktopState(desktop('a', { conditions: [{ ...needs, message: '' }] })).imageNeeds).toBe(
+			'ImageNeedsUnmet',
+		);
+	});
 	it('is offered on a phase that shows a pod and a class that exists, asked before or not', () => {
 		expect(restartHeld({ phase: 'Ready' })).toBe('');
 		expect(restartHeld({ phase: 'Starting' })).toBe('');

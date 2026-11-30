@@ -17,6 +17,7 @@
 	import ClassMissing from './ClassMissing.svelte';
 	import DesktopActions from './DesktopActions.svelte';
 	import DesktopGit from './DesktopGit.svelte';
+	import ImageNeeds from './ImageNeeds.svelte';
 	import DesktopHistory from './DesktopHistory.svelte';
 	import DesktopPower from './DesktopPower.svelte';
 	import DesktopsFrame from './DesktopsFrame.svelte';
@@ -126,6 +127,8 @@
 					project={scope.project}
 					classes={d.classes}
 				/>
+			{:else if st?.imageNeeds}
+				<ImageNeeds {desktop} message={st.imageNeeds} classes={d.classes} />
 			{:else if st?.message}
 				<p
 					class="rounded-lg border border-danger/30 bg-danger-soft px-4 py-3 text-[13px] text-danger-ink"

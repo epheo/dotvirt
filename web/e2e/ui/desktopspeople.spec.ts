@@ -139,6 +139,7 @@ test("with no class yet, a class author adds DeskuBe's own in one click", async 
 		name: 'desktop',
 		image: 'ghcr.io/epheo/deskube-desktop:main',
 		idleTimeout: '1h',
+		nestedSandboxes: true,
 	});
 	await expect(s.getByLabel('Class', { exact: true })).toHaveValue('desktop');
 	await expect(

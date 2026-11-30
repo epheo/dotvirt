@@ -2637,6 +2637,39 @@ const desktopspeoplefree = {
 	name: 'desktopspeoplefree',
 	people: { default: { ...deskPeople.default, users: false, groups: false } },
 };
+// Images that need a class field nothing they are made of sets: carol-dev's
+// class office, and brave-dev, made of an image alone.
+const needsUnmet = (fields) => ({
+	type: 'PodReady',
+	status: 'False',
+	reason: 'ImageNeedsUnmet',
+	message: `the image needs ${fields}, which its class does not set`,
+});
+const desktopsneeds = {
+	...desktopsgit,
+	name: 'desktopsneeds',
+	desktops: {
+		...deskubeGit,
+		desktops: [
+			...deskubeGit.desktops.map((d) =>
+				d.name === 'carol-dev' ? { ...d, conditions: [needsUnmet('nestedSandboxes')] } : d,
+			),
+			desk('web-prod', 'brave-dev', {
+				class: undefined,
+				image: 'ghcr.io/epheo/deskube-brave:main',
+				owner: 'dana',
+				...gitOf('web-prod/desktops/brave-dev.yaml'),
+				conditions: [needsUnmet('nestedSandboxes')],
+			}),
+		],
+	},
+};
+// The same, to a project viewer.
+const desktopsneedsviewer = {
+	...desktopsgitviewer,
+	name: 'desktopsneedsviewer',
+	desktops: { ...desktopsneeds.desktops, classes: desktopsgitviewer.desktops.classes },
+};
 // No class yet, to a class author.
 const desktopsnoclass = {
 	...desktopsgit,
@@ -3029,6 +3062,8 @@ export const scenarios = {
 	desktopsgitheld,
 	desktopsunbound,
 	desktopspeoplefree,
+	desktopsneeds,
+	desktopsneedsviewer,
 	desktopsnoclass,
 	desktopsnoclasstenant,
 	desktopsguardstale,

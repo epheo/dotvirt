@@ -263,19 +263,20 @@ func TestPeopleSearchWaitsOnTheClusterServingThem(t *testing.T) {
 	}
 }
 
-// The first class a form offers in one click is DeskuBe's own, staged into
-// the platform repo by a class author as any new class is, and refused to
-// another.
+// The first class a form offers in one click is DeskuBe's own, with the
+// nested sandboxes its image's Chromium needs, staged into the platform repo
+// by a class author as any new class is, and refused to another.
 func TestFirstClassStagesDeskuBesOwn(t *testing.T) {
 	s := createServer(t, desktopKinds)
-	body, err := json.Marshal(model.DesktopClassCreate{Name: model.FirstDesktopClassName, Image: model.FirstDesktopClassImage, IdleTimeout: model.FirstDesktopClassIdle})
+	body, err := json.Marshal(model.DesktopClassCreate{Name: model.FirstDesktopClassName, Image: model.FirstDesktopClassImage, IdleTimeout: model.FirstDesktopClassIdle,
+		NestedSandboxes: model.FirstDesktopClassNestedSandboxes})
 	if err != nil {
 		t.Fatal(err)
 	}
 	wantStatus(t, do(s, "author", http.MethodPost, "/api/desktopclasses", string(body)), http.StatusForbidden)
 	rec := do(s, "classes", http.MethodPost, "/api/desktopclasses", string(body))
 	wantStatus(t, rec, http.StatusOK)
-	want := "apiVersion: vdi.desku.be/v1alpha1\nkind: VdiClass\nmetadata:\n  name: desktop\nspec:\n  idleTimeout: 1h\n  image: ghcr.io/epheo/deskube-desktop:main\n"
+	want := "apiVersion: vdi.desku.be/v1alpha1\nkind: VdiClass\nmetadata:\n  name: desktop\nspec:\n  idleTimeout: 1h\n  image: ghcr.io/epheo/deskube-desktop:main\n  nestedSandboxes: true\n"
 	v := decodeBody[model.DraftView](t, rec)
 	if !slices.ContainsFunc(v.Items, func(it model.DraftItem) bool { return it.Kind == "create" && it.YAML == want }) {
 		t.Fatalf("staged %+v, want the class:\n%s", v.Items, want)

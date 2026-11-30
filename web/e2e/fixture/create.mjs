@@ -484,7 +484,11 @@ const ROUTES = {
 						apiVersion: 'vdi.desku.be/v1alpha1',
 						kind: 'VdiClass',
 						metadata: { name: b.name },
-						spec: { idleTimeout: b.idleTimeout, image: b.image },
+						spec: {
+							idleTimeout: b.idleTimeout,
+							image: b.image,
+							nestedSandboxes: b.nestedSandboxes || undefined,
+						},
 					}),
 				},
 			];

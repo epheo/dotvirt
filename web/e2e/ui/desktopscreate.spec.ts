@@ -70,9 +70,7 @@ test('a pool is made from its project, what DeskuBe refuses said first', async (
 	await expect(s).toBeHidden();
 });
 
-test('a desktop says its owner is set once, and is made of a class or an image', async ({
-	page,
-}) => {
+test('a desktop says its owner is set once, and is made of a class', async ({ page }) => {
 	await setScenario(page, 'desktopsgit');
 	await login(page);
 	await page.goto('/desktops/team-web/web-prod');
@@ -90,10 +88,11 @@ test('a desktop says its owner is set once, and is made of a class or an image',
 	await s.getByLabel('Name', { exact: true }).fill('carol-dev');
 	await expect(s.getByText('carol-dev is taken in web-prod')).toBeVisible();
 	await s.getByLabel('Name', { exact: true }).fill('dana-dev');
-	await expect(s.getByText('A desktop is made of a class or an image.')).toBeVisible();
+	await expect(s.getByRole('status')).toHaveText('Pick its class');
 	await expect(stage).toBeDisabled();
-	await s.getByLabel('An image').check();
-	await s.getByLabel('Image', { exact: true }).fill('quay.io/example/desktop:3');
+	// A class carries what its image needs: no bare image is offered.
+	await expect(s.getByLabel('Image', { exact: true })).toHaveCount(0);
+	await s.getByLabel('Class', { exact: true }).selectOption('office');
 	await s.getByLabel('Running', { exact: true }).uncheck();
 	await expect(s.getByText('It stays off until git turns it on.')).toBeVisible();
 
@@ -103,7 +102,7 @@ test('a desktop says its owner is set once, and is made of a class or an image',
 		namespace: 'web-prod',
 		name: 'dana-dev',
 		owner: 'dana',
-		image: 'quay.io/example/desktop:3',
+		class: 'office',
 		running: false,
 	});
 	await expect(page.getByText(/Staged into Changes/)).toBeVisible();
@@ -148,6 +147,7 @@ test('a class is made by a class author, in the platform repo', async ({ page })
 	await s.getByLabel('Image', { exact: true }).fill('quay.io/example/desktop-kiosk:1');
 	await expect(s.getByText('desktop-classes/kiosk.yaml')).toBeVisible();
 	await expect(s.getByText('New file in the')).toContainText('platform');
+	await s.getByLabel('Nested sandboxes').check();
 
 	const body = posted(page, '/api/desktopclasses');
 	await s.getByRole('button', { name: 'Stage class' }).click();
@@ -155,6 +155,7 @@ test('a class is made by a class author, in the platform repo', async ({ page })
 		name: 'kiosk',
 		image: 'quay.io/example/desktop-kiosk:1',
 		idleTimeout: '2h',
+		nestedSandboxes: true,
 	});
 	await expect(page.getByText(/Staged into Changes/)).toBeVisible();
 });

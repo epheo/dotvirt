@@ -6,6 +6,7 @@
 		FirstDesktopClassIdle,
 		FirstDesktopClassImage,
 		FirstDesktopClassName,
+		FirstDesktopClassNestedSandboxes,
 	} from '#lib/model.gen.js';
 	import { action } from '#lib/resource.svelte.js';
 	import { ui } from '#lib/state/ui.svelte.js';
@@ -25,6 +26,7 @@
 				name: FirstDesktopClassName,
 				image: FirstDesktopClassImage,
 				idleTimeout: FirstDesktopClassIdle,
+				nestedSandboxes: FirstDesktopClassNestedSandboxes,
 			});
 			ui.toastStaged(`Class ${FirstDesktopClassName} staged in the platform draft.`);
 		});
@@ -39,8 +41,9 @@
 				Add {FirstDesktopClassName}
 			</Button>
 			<span class="basis-full text-xs">
-				DeskuBe's own: <span class="font-mono">{FirstDesktopClassImage}</span>, stopping after {FirstDesktopClassIdle}
-				idle, staged in the platform draft.
+				DeskuBe's own: <span class="font-mono">{FirstDesktopClassImage}</span>, with the nested
+				sandboxes its Chromium needs, stopping after {FirstDesktopClassIdle} idle, staged in the platform
+				draft.
 			</span>
 		{:else}
 			<span>No desktop class yet: a platform admin adds one from Desktops, Classes.</span>

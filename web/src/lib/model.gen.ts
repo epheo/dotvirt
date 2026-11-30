@@ -732,16 +732,24 @@ export interface DesktopClassCreate {
   name: string;
   image: string;
   idleTimeout?: string;
+  /**
+   * NestedSandboxes lets programs in its desktops build sandboxes of their
+   * own, each desktop in a user namespace of its own (DeskuBe's
+   * spec.nestedSandboxes).
+   */
+  nestedSandboxes?: boolean;
 }
 /**
  * FirstDesktopClassName, its image and idle timeout are the class a form
  * offers in one click where none exists: DeskuBe's own, as its README's
  * Classes section and config/samples/vdi_v1alpha1_vdiclass.yaml declare
- * it. dotvirt names no image of its own.
+ * it. dotvirt names no image of its own. Its nested sandboxes are what
+ * that image's Chromium needs, as the deskube-images README says.
  */
 export const FirstDesktopClassName = "desktop";
 export const FirstDesktopClassImage = "ghcr.io/epheo/deskube-desktop:main";
 export const FirstDesktopClassIdle = "1h";
+export const FirstDesktopClassNestedSandboxes = true;
 
 //////////
 // source: draft.go

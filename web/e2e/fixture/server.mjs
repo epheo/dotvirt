@@ -237,6 +237,16 @@ const OWN_DOCUMENTS = {
 		own: 'apiVersion: vdi.desku.be/v1alpha1\nkind: VdiPool\nmetadata:\n  name: eng\n  namespace: web-prod\nspec:\n  className: office\n  seats: 4\n',
 		rest: '',
 	},
+	'objects/desktopclass/cluster/office': {
+		file: 'desktop-classes/office.yaml',
+		own: 'apiVersion: vdi.desku.be/v1alpha1\nkind: VdiClass\nmetadata:\n  name: office\nspec:\n  image: quay.io/example/desktop-office:1.4\n',
+		rest: '',
+	},
+	'objects/desktop/web-prod/brave-dev': {
+		file: 'web-prod/desktops/brave-dev.yaml',
+		own: 'apiVersion: vdi.desku.be/v1alpha1\nkind: VdiInstance\nmetadata:\n  name: brave-dev\n  namespace: web-prod\nspec:\n  image: ghcr.io/epheo/deskube-brave:main\n  owner: dana\n  running: true\n',
+		rest: '',
+	},
 	'objects/networkpolicy/web-prod/allow-https': {
 		file: 'policies/allow-https.yaml',
 		own: allowHTTPS(443),

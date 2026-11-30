@@ -3,7 +3,6 @@
 	import { api, type DesktopCreate, type DesktopSubject } from '#lib/api.js';
 	import { classOffer } from '#lib/classoffer.svelte.js';
 	import { allDesktops } from '#lib/desktops.js';
-	import { desktopRefusals } from '#lib/desktopspec.js';
 	import { guardReason, PICK_OWNER, stageReasons } from '#lib/desktopstage.js';
 	import { clusterGate, desktopGitGate, desktopPlaceHeld, desktopsOffPlace } from '#lib/gates.js';
 	import { adminObjects } from '#lib/state/adminobjects.svelte.js';
@@ -48,17 +47,17 @@
 
 	let name = $state('');
 	let owners = $state<DesktopSubject[]>([]);
-	let from = $state<'class' | 'image'>('class');
 	let cls = $state('');
-	let image = $state('');
 	let running = $state(true);
 	const offer = classOffer();
 
+	// Made of a class alone: a class carries what its image needs to run,
+	// which a bare image would leave unset. One made of an image is its
+	// manifest's, edited in place.
 	const request = $derived.by((): DesktopCreate => {
 		const req: DesktopCreate = { namespace, name, running };
 		if (owners.length) req.owner = owners[0].name;
-		if (from === 'class' && cls.trim()) req.class = cls.trim();
-		if (from === 'image' && image.trim()) req.image = image.trim();
+		if (cls.trim()) req.class = cls.trim();
 		return req;
 	});
 	// A name that runs, or that git declares and the cluster does not run yet.
@@ -80,11 +79,11 @@
 		else if (!validName(name)) fields.push('The name needs lowercase letters, digits and -');
 		else if (taken) fields.push(`${name} is taken in ${namespace}`);
 		if (held === CHECKING) fields.push(held);
-		fields.push(...desktopRefusals(request).map((r) => r.why));
+		if (!request.class) fields.push('Pick its class');
 		return stageReasons({
 			guard,
 			place: held === CHECKING ? '' : held,
-			cls: from === 'class' ? offer.reason : '',
+			cls: offer.reason,
 			who: request.owner ? '' : PICK_OWNER,
 			fields,
 		});
@@ -143,35 +142,8 @@
 			</span>
 		</div>
 
-		<fieldset class="min-w-0">
-			<legend class="mb-2 {LABEL}">Made of</legend>
-			<div class="flex gap-4 text-[13px] text-ink">
-				<label class="flex items-center gap-2">
-					<input type="radio" name="dd-from" value="class" bind:group={from} class="size-4" />
-					A class
-				</label>
-				<label class="flex items-center gap-2">
-					<input type="radio" name="dd-from" value="image" bind:group={from} class="size-4" />
-					An image
-				</label>
-			</div>
-		</fieldset>
-		{#if from === 'class'}
-			<FirstClassNotice {offer} />
-			<DesktopClassField id="dd-class" bind:value={cls} {offer} />
-		{:else}
-			<div class="flex min-w-0 flex-col gap-1.5">
-				<label class={LABEL} for="dd-image">Image</label>
-				<input
-					id="dd-image"
-					class="{FIELD} font-mono"
-					bind:value={image}
-					placeholder="quay.io/example/desktop:1"
-					autocomplete="off"
-					spellcheck="false"
-				/>
-			</div>
-		{/if}
+		<FirstClassNotice {offer} />
+		<DesktopClassField id="dd-class" bind:value={cls} {offer} />
 
 		<label class="flex items-center gap-2 text-[13px] text-ink">
 			<input type="checkbox" bind:checked={running} class="size-4" />
