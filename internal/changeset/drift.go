@@ -2,6 +2,7 @@ package changeset
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log"
 
@@ -141,7 +142,7 @@ func (c *Coordinator) AdoptObjects(id auth.Identity, proj project.ProjectInfo, w
 		return model.DraftView{}, err
 	}
 	var entries []draft.Entry
-	var platformTier error
+	var platformTier, off error
 	for _, o := range objs {
 		if _, ok := idx.Files[model.ObjectRef{Kind: o.Kind, Namespace: o.Namespace, Name: o.Name}]; ok {
 			continue
@@ -153,6 +154,18 @@ func (c *Coordinator) AdoptObjects(id auth.Identity, proj project.ProjectInfo, w
 			platformTier = err
 			continue
 		}
+		// So are pools and desktops where desktops are not on. Told to who may
+		// create them there: the route kept those alone.
+		if k == model.KindVdiPool || k == model.KindVdiInstance {
+			err := c.desktopsAreOn(proj, []string{o.Namespace})
+			if errors.Is(err, ErrDesktopsOff) {
+				off = err
+				continue
+			}
+			if err != nil {
+				return model.DraftView{}, err
+			}
+		}
 		entries = append(entries, draft.Entry{
 			Kind:       draft.KindCreate,
 			Resource:   adoptResource(o.Kind),
@@ -162,13 +175,19 @@ func (c *Coordinator) AdoptObjects(id auth.Identity, proj project.ProjectInfo, w
 			Manifest:   string(o.Manifest),
 		})
 	}
-	if len(entries) == 0 && platformTier != nil {
+	switch {
+	case len(entries) == 0 && platformTier != nil:
 		return model.DraftView{}, platformTier
-	}
-	if len(entries) == 0 {
+	case len(entries) == 0 && off != nil:
+		return model.DraftView{}, off
+	case len(entries) == 0:
 		return model.DraftView{}, fmt.Errorf("%w: nothing to adopt in %s: git already describes everything running there", model.ErrInvalid, where)
 	}
-	return c.stage(id, proj, entries...)
+	v, err := c.stage(id, proj, entries...)
+	if err == nil && off != nil {
+		v.Warning = JoinWarning(v.Warning, where+": desktops are not on there, so its pools and desktops stay outside git until a platform admin turns them on from the project's Configure tab.")
+	}
+	return v, err
 }
 
 // adoptResource maps a captured kind onto the draft vocabulary, so the Changes view
@@ -182,26 +201,36 @@ func adoptResource(kind string) draft.Resource {
 	return draft.ResourceVM
 }
 
-// Resync triggers an ArgoCD sync of the Application managing the VM, bringing the
-// cluster back to git (main->live reconcile). Writes nothing to git. It uses the
+// Resync triggers an ArgoCD sync of the Application managing one object of
+// kind - a VM, a pool or a desktop made one by one - bringing the cluster back
+// to git (main->live reconcile). Writes nothing to git. It uses the
 // SA-identity resyncer (Argo operations have no user context, but the request's
 // ctx still bounds the call so a hung Argo op doesn't outlive the HTTP request).
 // Because this is the one operation that escalates to dotvirt's SA, the caller's
 // own authority over what the sync applies (ResyncNeeds, weighed by the gate's
 // authorizer under the caller's token) is enforced here, beside the escalation -
-// not only at the transport layer.
-func (c *Coordinator) Resync(ctx context.Context, id auth.Identity, proj project.ProjectInfo, namespace, name string) (model.ResyncResult, error) {
+// not only at the transport layer. A pool or a desktop is synced only where
+// desktops are on, as the gate stages one.
+func (c *Coordinator) Resync(ctx context.Context, id auth.Identity, proj project.ProjectInfo, kind model.Kind, namespace, name string) (model.ResyncResult, error) {
 	if c.resyncer == nil {
 		return model.ResyncResult{}, fmt.Errorf("%w: re-sync unavailable (ArgoCD not configured)", model.ErrUnavailable)
 	}
-	need, err := c.ResyncNeeds(proj, namespace, name)
+	if kind != model.KindVM && kind != model.KindVdiPool && kind != model.KindVdiInstance {
+		return model.ResyncResult{}, fmt.Errorf("%w: only a VM, a pool or a desktop made one by one is synced alone", model.ErrInvalid)
+	}
+	need, err := c.ResyncNeeds(proj, kind, namespace, name)
 	if err != nil {
 		return model.ResyncResult{}, err
 	}
 	if err := c.authorize(id, need); err != nil {
 		return model.ResyncResult{}, err
 	}
-	return c.resyncer.Resync(ctx, id.Username, namespace, name)
+	if kind != model.KindVM {
+		if err := c.desktopsAreOn(proj, []string{namespace}); err != nil {
+			return model.ResyncResult{}, err
+		}
+	}
+	return c.resyncer.Resync(ctx, id.Username, kind, namespace, name)
 }
 
 // VMDrift returns the semantic diff between a VM as it runs (actual) and as main

@@ -288,7 +288,7 @@ func run() error {
 	coordinator := changeset.New(draftStore, repos, forgeFactory, resyncer,
 		liveVMs{clusterSnapshot}, pruneSource, cfg.BaseBranch, cfg.ProposedBranch).WithSyncNamespace(cfg.ArgoNamespace).
 		WithTenantKinds(cfg.TenantKinds).WithUsersOpeningPRs(cfg.UsersOpenPRs).WithPublishing(publishing).WithDesktops(desktopsSnapshot).
-		WithProductName(cfg.ProductName)
+		WithProductName(cfg.ProductName).WithPlatformRepo(cfg.PlatformRepo)
 	if cfg.ForgeDelegated {
 		coordinator.WithDelegation(delegation)
 	}

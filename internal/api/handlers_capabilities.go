@@ -243,10 +243,13 @@ func (s *Server) namespaceCaps(ctx context.Context, sc scope, ns string) model.N
 	fields = append(fields, objectFields(&out.NetworkPolicy, model.KindNetpol, ns, un)...)
 	fields = append(fields, objectFields(&out.EgressFirewall, model.KindEgressFW, ns, un)...)
 	// A tenant repo declares the desktop kinds only once Argo CD applies them
-	// as the project's own account: until then what the caller could author
-	// is weighed apart, and only said.
+	// as the project's own account, and only where desktops are on: until
+	// then what the caller could author is weighed apart, and only said.
 	rule := s.tenantKindRule()
+	off, offKnown := s.desktopsOff(ns, un)
+	var listsGrants bool
 	var held [2]model.ObjectCaps
+	var undeclarable [2]bool
 	for i, d := range []struct {
 		dst  *model.ObjectCaps
 		kind model.Kind
@@ -255,15 +258,23 @@ func (s *Server) namespaceCaps(ctx context.Context, sc scope, ns string) model.N
 			continue
 		}
 		dst := d.dst
-		if !rule.Declarable(d.kind.Group, d.kind.Kind) {
+		undeclarable[i] = !rule.Declarable(d.kind.Group, d.kind.Kind)
+		if undeclarable[i] || off {
 			dst = &held[i]
 		}
 		fields = append(fields, manifestFields(dst, d.kind, ns)...)
 	}
-	s.fill(ctx, sc.id, sc.cluster, fields)
-	for _, h := range held {
-		out.DesktopsHeld = out.DesktopsHeld || h.Create || h.Update
+	if off && offKnown {
+		fields = append(fields, capField{&listsGrants, kindAction(verbList, model.KindRB, ns)})
 	}
+	s.fill(ctx, sc.id, sc.cluster, fields)
+	var could bool
+	for i, h := range held {
+		authors := h.Create || h.Update
+		could = could || authors
+		out.DesktopsHeld = out.DesktopsHeld || undeclarable[i] && authors
+	}
+	out.DesktopsOff = off && offKnown && (could || listsGrants)
 	out.RepoRead = s.readsRepo(ctx, sc, ns) == nil
 	out.Project.RepoRead = s.readsRepo(ctx, sc, "") == nil
 	out.Project.TemplateEdit, _ = s.projectAuthor(ctx, sc.id, sc.cluster, sc.proj.Namespaces)
@@ -273,6 +284,18 @@ func (s *Server) namespaceCaps(ctx context.Context, sc scope, ns string) model.N
 		s.desktopsCaps(ctx, sc, full, &out.Project)
 	}
 	return out
+}
+
+// desktopsOff reports whether desktops are not on in ns, as the gate reads
+// it. known is false where the platform repo could not say: that offers no
+// pool or desktop, and says nothing. Nothing is weighed without a platform
+// repo, nor where the cluster serves neither kind.
+func (s *Server) desktopsOff(ns string, un map[model.Kind]bool) (off, known bool) {
+	if s.cfg.PlatformRepo == "" || un[model.KindVdiPool] && un[model.KindVdiInstance] {
+		return false, true
+	}
+	on, err := s.draft.DesktopsOn(s.platformProject(), ns)
+	return !on, err == nil
 }
 
 // desktopsCaps answers the desktops route over each namespace of project full

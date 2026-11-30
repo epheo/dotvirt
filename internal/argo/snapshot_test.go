@@ -57,11 +57,11 @@ func TestSnapshotmanagingApp(t *testing.T) {
 		[]any{vmResource("prod", "vm-a", "Synced", "Healthy")}))
 	s.synced.Mark()
 
-	ref, ok := s.managingApp("prod", "vm-a")
+	ref, ok := s.managingApp(vmKey("prod", "vm-a"))
 	if !ok || ref.Name != "team-a" || ref.Namespace != "argocd" || ref.TargetRevision != "main" {
 		t.Fatalf("managingApp wrong: %+v ok=%v", ref, ok)
 	}
-	if _, ok := s.managingApp("prod", "ghost"); ok {
+	if _, ok := s.managingApp(vmKey("prod", "ghost")); ok {
 		t.Error("managingApp should miss an unmanaged VM")
 	}
 }
@@ -393,6 +393,81 @@ func dotvirtApp(ns, name, repoURL string, resources []any) *unstructured.Unstruc
 	return a
 }
 
+func vmKey(ns, name string) resKey { return resKey{"kubevirt.io", "VirtualMachine", ns, name} }
+
+// desktopResource is a desktop of DeskuBe's as status.resources[] lists it.
+func desktopResource(ns, name, status, health string) map[string]any {
+	return map[string]any{"group": "vdi.desku.be", "kind": "VdiInstance", "namespace": ns, "name": name,
+		"status": status, "health": map[string]any{"status": health}}
+}
+
+// A desktop git declares and Argo could not create is synced alone by kind:
+// a VM under its name is not it, and the operation names the desktop.
+func TestResyncSyncsADesktopAlone(t *testing.T) {
+	a := dotvirtApp("argocd", "team-a", "https://forge/team-a.git",
+		[]any{vmResource("prod", "twin", "Synced", "Healthy"), desktopResource("prod", "de", "OutOfSync", "Missing")})
+	dyn := dynamicfake.NewSimpleDynamicClient(runtime.NewScheme(), a)
+	var sent []byte
+	dyn.PrependReactor("patch", "applications", func(act k8stesting.Action) (bool, runtime.Object, error) {
+		sent = act.(k8stesting.PatchAction).GetPatch()
+		return false, nil, nil
+	})
+	s := NewSnapshot(&Client{dyn: dyn}, nil)
+	_ = s.apps.Add(a)
+	s.synced.Mark()
+	if _, err := s.Resync(context.Background(), "alice", model.KindVdiInstance, "prod", "twin"); !errors.Is(err, model.ErrNotFound) {
+		t.Errorf("a VM asked as a desktop: %v, want ErrNotFound", err)
+	}
+	res, err := s.Resync(context.Background(), "alice", model.KindVdiInstance, "prod", "de")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want, _ := resyncPatch("alice", "main", resKey{"vdi.desku.be", "VdiInstance", "prod", "de"})
+	if res.Application != "team-a" || string(sent) != string(want) {
+		t.Errorf("result %+v, patch %s; want team-a and %s", res, sent, want)
+	}
+}
+
+// An object is stalled while the last sync failed on the revision the
+// Application compares: automated sync never tries that revision again. A
+// failure on an older revision, a sync asked since, or the object synced
+// is not.
+func TestDriftTellsASyncArgoGaveUpOn(t *testing.T) {
+	failed := func(tried, compared string, edit func(map[string]any)) *unstructured.Unstructured {
+		a := appWithSource("argocd", "team-a", "https://forge/team-a.git",
+			[]any{desktopResource("prod", "de", "OutOfSync", "Missing"), desktopResource("prod", "ok", "Synced", "Healthy")})
+		_ = unstructured.SetNestedField(a.Object, compared, "status", "sync", "revision")
+		_ = unstructured.SetNestedMap(a.Object, map[string]any{"phase": "Failed", "syncResult": map[string]any{"revision": tried}}, "status", "operationState")
+		if edit != nil {
+			edit(a.Object)
+		}
+		return a
+	}
+	for _, c := range []struct {
+		name  string
+		app   *unstructured.Unstructured
+		stall bool
+	}{
+		{"failed on the revision compared", failed("c1", "c1", nil), true},
+		{"failed on an older revision", failed("c0", "c1", nil), false},
+		{"a sync asked since", failed("c1", "c1", func(o map[string]any) { o["operation"] = map[string]any{"sync": map[string]any{}} }), false},
+		{"errored on the revision compared", failed("c1", "c1", func(o map[string]any) {
+			_ = unstructured.SetNestedField(o, "Error", "status", "operationState", "phase")
+		}), true},
+		{"succeeded", failed("c1", "c1", func(o map[string]any) {
+			_ = unstructured.SetNestedField(o, "Succeeded", "status", "operationState", "phase")
+		}), false},
+	} {
+		d := resourceDriftFromApps([]*unstructured.Unstructured{c.app})
+		if got := d[resKey{"vdi.desku.be", "VdiInstance", "prod", "de"}].Stalled; got != c.stall {
+			t.Errorf("%s: stalled = %v, want %v", c.name, got, c.stall)
+		}
+		if d[resKey{"vdi.desku.be", "VdiInstance", "prod", "ok"}].Stalled {
+			t.Errorf("%s: a synced object reads stalled", c.name)
+		}
+	}
+}
+
 func TestResyncRecordsCallerAndMissesAsNotFound(t *testing.T) {
 	a := dotvirtApp("argocd", "team-a", "https://forge/team-a.git",
 		[]any{vmResource("prod", "vm-a", "Synced", "Healthy")})
@@ -401,11 +476,11 @@ func TestResyncRecordsCallerAndMissesAsNotFound(t *testing.T) {
 	_ = s.apps.Add(a)
 	s.synced.Mark()
 
-	if _, err := s.Resync(context.Background(), "alice", "prod", "ghost"); !errors.Is(err, model.ErrNotFound) {
+	if _, err := s.Resync(context.Background(), "alice", model.KindVM, "prod", "ghost"); !errors.Is(err, model.ErrNotFound) {
 		t.Errorf("unmanaged VM: err = %v, want ErrNotFound", err)
 	}
 
-	res, err := s.Resync(context.Background(), `al"ice`, "prod", "vm-a")
+	res, err := s.Resync(context.Background(), `al"ice`, model.KindVM, "prod", "vm-a")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -441,7 +516,7 @@ func TestResyncSkipsForeignApplications(t *testing.T) {
 			_ = s.apps.Add(foreign)
 			s.synced.Mark()
 		}
-		if _, err := s.Resync(context.Background(), "alice", "prod", "vm-a"); !errors.Is(err, model.ErrNotFound) {
+		if _, err := s.Resync(context.Background(), "alice", model.KindVM, "prod", "vm-a"); !errors.Is(err, model.ErrNotFound) {
 			t.Errorf("synced=%v: err = %v, want ErrNotFound", synced, err)
 		}
 		got, err := dyn.Resource(applicationsGVR).Namespace("argocd").Get(context.Background(), "cluster-config", metav1.GetOptions{})
@@ -468,7 +543,7 @@ func TestResyncHidesTheSAStatus(t *testing.T) {
 	_ = s.apps.Add(a)
 	s.synced.Mark()
 
-	_, err := s.Resync(context.Background(), "alice", "prod", "vm-a")
+	_, err := s.Resync(context.Background(), "alice", model.KindVM, "prod", "vm-a")
 	if apierrors.IsUnauthorized(err) || !errors.Is(err, model.ErrUnavailable) {
 		t.Fatalf("err = %v; want ErrUnavailable with the SA status dropped", err)
 	}
@@ -492,11 +567,11 @@ func TestApplicationWritesStayInTheArgoNamespace(t *testing.T) {
 	_ = s.apps.Add(out)
 	s.synced.Mark()
 
-	_, err := s.Resync(context.Background(), "alice", "dev", "vm-b")
+	_, err := s.Resync(context.Background(), "alice", model.KindVM, "dev", "vm-b")
 	if !errors.Is(err, model.ErrUnavailable) || !strings.Contains(err.Error(), "only in the ArgoCD namespace argocd") {
 		t.Errorf("Resync outside the ArgoCD namespace: err = %v, want ErrUnavailable naming it", err)
 	}
-	if _, err := s.Resync(context.Background(), "alice", "prod", "vm-a"); err != nil {
+	if _, err := s.Resync(context.Background(), "alice", model.KindVM, "prod", "vm-a"); err != nil {
 		t.Errorf("Resync in the ArgoCD namespace: %v", err)
 	}
 	s.RefreshForRepo(context.Background(), "https://forge/team-a")
@@ -515,11 +590,11 @@ func TestResyncPrefersTheArgoNamespace(t *testing.T) {
 	out := dotvirtApp("apps", "team-a-copy", "https://forge/team-a.git", vm)
 	s := NewSnapshot(&Client{}, nil).WithWriteNamespace("argocd")
 	for _, apps := range [][]*unstructured.Unstructured{{in, out}, {out, in}} {
-		if ref, ok := pickManaging(apps, "prod", "vm-a", s.writable); !ok || ref.Namespace != "argocd" {
+		if ref, ok := pickManaging(apps, vmKey("prod", "vm-a"), s.writable); !ok || ref.Namespace != "argocd" {
 			t.Errorf("order %s first: picked %+v, want the ArgoCD namespace's", apps[0].GetNamespace(), ref)
 		}
 	}
-	if ref, ok := pickManaging([]*unstructured.Unstructured{out}, "prod", "vm-a", s.writable); !ok || ref.Namespace != "apps" {
+	if ref, ok := pickManaging([]*unstructured.Unstructured{out}, vmKey("prod", "vm-a"), s.writable); !ok || ref.Namespace != "apps" {
 		t.Errorf("only a copy elsewhere: picked %+v ok=%v, want it, for Resync to refuse with a reason", ref, ok)
 	}
 	for _, synced := range []bool{true, false} {
@@ -531,23 +606,33 @@ func TestResyncPrefersTheArgoNamespace(t *testing.T) {
 			_ = s.apps.Add(in)
 			s.synced.Mark()
 		}
-		res, err := s.Resync(context.Background(), "alice", "prod", "vm-a")
+		res, err := s.Resync(context.Background(), "alice", model.KindVM, "prod", "vm-a")
 		if err != nil || res.Application != "team-a" {
 			t.Errorf("synced=%v: Resync = %+v, %v; want team-a in the ArgoCD namespace", synced, res, err)
 		}
 	}
 }
 
-// installs pin the resync operation's exact shape in admission; any change to
-// it must be deliberate.
+// installs pin the resync operation's exact shape in admission, one per kind
+// it syncs; any change to it must be deliberate.
 func TestResyncPatchShapeIsPinned(t *testing.T) {
-	got, err := resyncPatch(`al"ice`, "main", "prod", "vm-a")
-	if err != nil {
-		t.Fatal(err)
-	}
-	want := `{"operation":{"initiatedBy":{"username":"al\"ice"},"sync":{"revision":"main","resources":[{"group":"kubevirt.io","kind":"VirtualMachine","namespace":"prod","name":"vm-a"}]},"info":[{"name":"reason","value":"dotvirt re-sync from git"}]}}`
-	if string(got) != want {
-		t.Errorf("resync patch =\n%s\nwant\n%s", got, want)
+	for _, c := range []struct {
+		obj         resKey
+		group, kind string
+	}{
+		{vmKey("prod", "vm-a"), "kubevirt.io", "VirtualMachine"},
+		{resKey{"vdi.desku.be", "VdiInstance", "prod", "vm-a"}, "vdi.desku.be", "VdiInstance"},
+		{resKey{"vdi.desku.be", "VdiPool", "prod", "vm-a"}, "vdi.desku.be", "VdiPool"},
+	} {
+		got, err := resyncPatch(`al"ice`, "main", c.obj)
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := `{"operation":{"initiatedBy":{"username":"al\"ice"},"sync":{"revision":"main","resources":[{"group":"` + c.group + `","kind":"` + c.kind +
+			`","namespace":"prod","name":"vm-a"}]},"info":[{"name":"reason","value":"dotvirt re-sync from git"}]}}`
+		if string(got) != want {
+			t.Errorf("resync patch =\n%s\nwant\n%s", got, want)
+		}
 	}
 }
 
@@ -592,7 +677,7 @@ func TestResyncWaitsForTheRunningOperation(t *testing.T) {
 				_ = s.apps.Add(a)
 				s.synced.Mark()
 			}
-			_, err := s.Resync(context.Background(), "alice", "prod", "vm-a")
+			_, err := s.Resync(context.Background(), "alice", model.KindVM, "prod", "vm-a")
 			if tc.busy {
 				if !errors.Is(err, model.ErrConflict) || !strings.Contains(err.Error(), "already requested or running") {
 					t.Errorf("%s, synced=%v: err = %v, want a conflict saying a sync is already running", tc.name, synced, err)
@@ -631,7 +716,7 @@ func TestResyncReadsInFlightFromTheSnapshot(t *testing.T) {
 	s := NewSnapshot(&Client{dyn: dyn}, nil)
 	_ = s.apps.Add(seen)
 	s.synced.Mark()
-	if _, err := s.Resync(context.Background(), "alice", "prod", "vm-a"); err != nil {
+	if _, err := s.Resync(context.Background(), "alice", model.KindVM, "prod", "vm-a"); err != nil {
 		t.Errorf("snapshot shows no operation: err = %v, want the resync to proceed", err)
 	}
 	if gets != 0 {
@@ -654,11 +739,11 @@ func TestResyncWithoutTargetRevisionSyncsHEAD(t *testing.T) {
 	s := NewSnapshot(&Client{dyn: dyn}, nil)
 	_ = s.apps.Add(a)
 	s.synced.Mark()
-	res, err := s.Resync(context.Background(), "alice", "prod", "vm-a")
+	res, err := s.Resync(context.Background(), "alice", model.KindVM, "prod", "vm-a")
 	if err != nil {
 		t.Fatal(err)
 	}
-	want, _ := resyncPatch("alice", "HEAD", "prod", "vm-a")
+	want, _ := resyncPatch("alice", "HEAD", vmKey("prod", "vm-a"))
 	if res.Revision != "HEAD" || string(sent) != string(want) {
 		t.Errorf("revision = %q, patch = %s; want HEAD and %s", res.Revision, sent, want)
 	}

@@ -126,37 +126,46 @@ func (c *Coordinator) authorize(id auth.Identity, need []Access) error {
 // on. It pins each entry writing or removing a file to the version of that
 // file it weighed (draft.Entry.BaseBlob) and answers *git.BaseMovedError for
 // one pinned to another: its accesses would be read off the wrong version.
+// A pool or a desktop goes only where desktops are on.
 func (c *Coordinator) gate(id auth.Identity, proj project.ProjectInfo, entries []draft.Entry) error {
-	need, err := c.needs(proj, entries)
+	need, desks, err := c.weigh(proj, entries)
 	if err != nil {
 		return err
 	}
-	return c.authorize(id, need)
+	if err := c.authorize(id, need); err != nil {
+		return err
+	}
+	return c.desktopsAreOn(proj, desks)
 }
 
 // needs is every access committing entries to proj's base branch makes the
 // cluster perform once merged.
 func (c *Coordinator) needs(proj project.ProjectInfo, entries []draft.Entry) ([]Access, error) {
+	need, _, err := c.weigh(proj, entries)
+	return need, err
+}
+
+// weigh is needs, and the namespaces entries write a pool or a desktop in.
+func (c *Coordinator) weigh(proj project.ProjectInfo, entries []draft.Entry) (need []Access, desks []string, err error) {
 	if len(entries) == 0 {
-		return nil, nil
+		return nil, nil, nil
 	}
 	read, err := c.read(proj)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	idx, err := indexDeclared(read, c.baseBranch)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	var need []Access
 	for i := range entries {
-		a, err := c.entryAccess(read, idx, proj, &entries[i])
+		a, err := c.entryAccess(read, idx, proj, &entries[i], &desks)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		need = append(need, a...)
 	}
-	return need, nil
+	return need, desks, nil
 }
 
 // write is how an entry changes its file: the one reading the gate weighs
@@ -182,8 +191,9 @@ func writeOf(e draft.Entry) write {
 	return noWrite
 }
 
-// entryAccess is what committing e does to the cluster.
-func (c *Coordinator) entryAccess(read *git.Repo, idx declaredIndex, proj project.ProjectInfo, e *draft.Entry) ([]Access, error) {
+// entryAccess is what committing e does to the cluster, adding to desks each
+// namespace it writes a pool or a desktop in.
+func (c *Coordinator) entryAccess(read *git.Repo, idx declaredIndex, proj project.ProjectInfo, e *draft.Entry, desks *[]string) ([]Access, error) {
 	if e.Manifest != "" && e.Edit != nil {
 		return nil, fmt.Errorf("%w: %s carries both a manifest and a settings edit; unstage it and make the change again", model.ErrInvalid, objectLabel(*e))
 	}
@@ -193,7 +203,7 @@ func (c *Coordinator) entryAccess(read *git.Repo, idx declaredIndex, proj projec
 		if err != nil {
 			return nil, err
 		}
-		return fileAccess(c.kindRule(), proj, idx, fileChange{path: e.SourceFile, before: before, after: []byte(e.Manifest), declared: c.declaredBody(read, idx), live: c.desktops}, expected(*e))
+		return fileAccess(c.kindRule(), proj, idx, fileChange{path: e.SourceFile, before: before, after: []byte(e.Manifest), declared: c.declaredBody(read, idx), live: c.desktops, desks: desks}, expected(*e))
 	case removal:
 		before, err := c.based(read, e)
 		if err != nil || before == nil {
@@ -380,6 +390,9 @@ type fileChange struct {
 	declared func(model.ObjectRef) map[string]any
 	// live is DeskuBe's pools and desktops as they run, nil for unknown.
 	live DesktopsLive
+	// desks, when set, collects each namespace the write puts a pool or a
+	// desktop in, which desktopsAreOn weighs.
+	desks *[]string
 }
 
 // fileAccess validates what ch leaves at its path and derives the accesses it
@@ -443,8 +456,12 @@ func fileAccess(rule KindRule, proj project.ProjectInfo, idx declaredIndex, ch f
 		if err := ownNetworks(rule, o); err != nil {
 			return nil, err
 		}
+		desk := o.kind == model.KindVdiInstance || o.kind == model.KindVdiPool
+		if desk && ch.desks != nil && !slices.Contains(*ch.desks, o.ref.Namespace) {
+			*ch.desks = append(*ch.desks, o.ref.Namespace)
+		}
 		held := prev.body
-		if !inFile && onBranch && (o.kind == model.KindVdiInstance || o.kind == model.KindVdiPool) && ch.declared != nil {
+		if !inFile && onBranch && desk && ch.declared != nil {
 			held = ch.declared(o.ref)
 		}
 		if err := desktopFields(o, held); err != nil {

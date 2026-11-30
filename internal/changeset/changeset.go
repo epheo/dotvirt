@@ -29,10 +29,11 @@ import (
 	"github.com/epheo/dotvirt/pkg/tenancy"
 )
 
-// Resyncer triggers an ArgoCD sync of the Application managing a VM, for the
-// main->running drift reconcile. Implemented by the argo client. May be nil.
+// Resyncer triggers an ArgoCD sync of one object of kind from the Application
+// managing it, for the main->running drift reconcile. Implemented by the argo
+// client. May be nil.
 type Resyncer interface {
-	Resync(ctx context.Context, username, namespace, name string) (model.ResyncResult, error)
+	Resync(ctx context.Context, username string, kind model.Kind, namespace, name string) (model.ResyncResult, error)
 }
 
 // LiveSource supplies the cluster's current VM manifests, serialized exactly as git
@@ -129,6 +130,9 @@ type Coordinator struct {
 	// desktops is DeskuBe's pools and desktops as they run (WithDesktops);
 	// nil reads every one as unknown.
 	desktops DesktopsLive
+	// platformRepo holds each namespace's desktop grant (WithPlatformRepo);
+	// "" weighs none.
+	platformRepo string
 
 	// seeds is what this process knows of each repo's starter-library offer
 	// (seed.go), keyed by normalized repo URL; seedQueue feeds its one
@@ -156,6 +160,14 @@ func New(store *draft.Store, repos *git.RepoSet, ff *forge.Factory, rs Resyncer,
 // which a grant a staged one makes is weighed. Set once, before serving.
 func (c *Coordinator) WithDesktops(live DesktopsLive) *Coordinator {
 	c.desktops = live
+	return c
+}
+
+// WithPlatformRepo names the platform repo, whose desktop grants say where
+// desktops are on: the gate refuses a pool or a desktop anywhere else. Set
+// once, before serving.
+func (c *Coordinator) WithPlatformRepo(repo string) *Coordinator {
+	c.platformRepo = repo
 	return c
 }
 

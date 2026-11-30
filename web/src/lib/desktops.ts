@@ -6,6 +6,7 @@ import type {
 	DesktopClaim,
 	DesktopClass,
 	DesktopCondition,
+	DesktopInGit,
 	DesktopKind,
 	DesktopPool,
 	DesktopPoolCounts,
@@ -253,11 +254,33 @@ export function unlistedLines(
 		);
 }
 
+// A pool or a desktop git declares and the cluster does not run.
+export const IN_GIT = 'In git, not running';
+
+export const inGitNoun = (r: Pick<DesktopInGit, 'resource'>) =>
+	r.resource === 'vdipools' ? 'pool' : 'desktop';
+
+// What applies a pool or a desktop git declares and the cluster does not
+// run, in the order it waits on them: desktops turned on there (off: what
+// the caller is told of it), Argo CD asked to try the revision it gave up on,
+// the apply Argo CD refused, else Argo CD itself.
+export type InGitStep =
+	{ step: 'off' } | { step: 'resync' } | { step: 'failed'; error: string } | { step: 'pending' };
+
+export function inGitStep(r: DesktopInGit, off: boolean): InGitStep {
+	if (off) return { step: 'off' };
+	if (r.syncStalled) return { step: 'resync' };
+	if (r.syncError) return { step: 'failed', error: r.syncError };
+	return { step: 'pending' };
+}
+
 export interface DesktopsNamespace {
 	namespace: string;
 	pools: DesktopPool[];
 	// Made one by one: a pool-made desktop is a row of its pool, never its own.
 	desktops: Desktop[];
+	// What git declares there and the cluster does not run.
+	inGit: DesktopInGit[];
 	unlisted: string[];
 	// null where the caller may not list desktops: a 0 there would read as none.
 	count: number | null;
@@ -272,8 +295,8 @@ export interface DesktopsProject {
 }
 
 // byProject groups what the caller may see under the projects, in their order,
-// keeping only the namespaces that hold a pool or a desktop: a kind the caller
-// may not list says nothing of what a namespace holds.
+// keeping only the namespaces that hold a pool or a desktop, running or in
+// git: a kind the caller may not list says nothing of what a namespace holds.
 export function byProject(
 	d: Desktops,
 	projects: readonly Project[],
@@ -290,6 +313,7 @@ export function byProject(
 	};
 	const poolsIn = pick(d.pools);
 	const desktopsIn = pick(d.desktops);
+	const inGitIn = pick(d.inGit);
 	const unlistedIn = pick(d.unlisted);
 	const out: DesktopsProject[] = [];
 	for (const p of projects) {
@@ -298,11 +322,13 @@ export function byProject(
 			const pools = poolsIn(namespace);
 			// Besides those made one by one, the desktops of pools not shown.
 			const loose = desktopsIn(namespace);
-			if (!pools.length && !loose.length) continue;
+			const inGit = inGitIn(namespace);
+			if (!pools.length && !loose.length && !inGit.length) continue;
 			namespaces.push({
 				namespace,
 				pools,
 				desktops: loose.filter((x) => !x.pool),
+				inGit,
 				unlisted: unlistedIn(namespace).map((u) => u.resource),
 				count: may.lists(namespace, 'vdiinstances')
 					? pools.reduce((n, x) => n + x.desktops.length, 0) + loose.length

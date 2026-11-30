@@ -157,8 +157,8 @@ func (d *gatedDraft) AdoptObjects(_ auth.Identity, _ project.ProjectInfo, _ stri
 }
 
 // Resync asks the server, as the coordinator does, its ResyncNeeds.
-func (d *gatedDraft) Resync(_ context.Context, id auth.Identity, proj project.ProjectInfo, ns, name string) (model.ResyncResult, error) {
-	need, _ := d.ResyncNeeds(proj, ns, name)
+func (d *gatedDraft) Resync(_ context.Context, id auth.Identity, proj project.ProjectInfo, k model.Kind, ns, name string) (model.ResyncResult, error) {
+	need, _ := d.ResyncNeeds(proj, k, ns, name)
 	if err := d.authz.Authorize(id, need); err != nil {
 		return model.ResyncResult{}, err
 	}

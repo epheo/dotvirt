@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { page } from '$app/state';
-	import { allDesktops, joinClaims, poolState, unlistedLines } from '#lib/desktops.js';
+	import { allDesktops, IN_GIT, joinClaims, poolState, unlistedLines } from '#lib/desktops.js';
 	import { plural } from '#lib/format.js';
 	import { clusterObjectGate } from '#lib/gates.js';
 	import { DESKTOPS_TABS } from '#lib/nav.js';
@@ -11,6 +11,7 @@
 	import SyncBadge from '#lib/components/SyncBadge.svelte';
 	import DesktopTable from './DesktopTable.svelte';
 	import DesktopsFrame from './DesktopsFrame.svelte';
+	import InGitTable from './InGitTable.svelte';
 	import MissingClasses from './MissingClasses.svelte';
 	import PoolTable from './PoolTable.svelte';
 	import UnlistedNote from './UnlistedNote.svelte';
@@ -72,9 +73,7 @@
 {#snippet none(line: string)}
 	<div class="px-card py-6 text-center text-[13px]">
 		<p class="text-ink-muted">{line}</p>
-		<p class="text-ink-faint">
-			A pool or a desktop declared in a project's repo shows here once applied.
-		</p>
+		<p class="text-ink-faint">A pool or a desktop declared in a project's repo shows here.</p>
 	</div>
 {/snippet}
 
@@ -143,6 +142,11 @@
 		{:else}
 			<UnlistedNote lines={unlistedLines(d.unlisted, null)} />
 			<MissingClasses pools={d.pools} />
+			{#if d.inGit.length}
+				<Card title={IN_GIT} meta={plural(d.inGit.length, 'object')} flush>
+					<InGitTable rows={d.inGit} namespace />
+				</Card>
+			{/if}
 			{#if listsDesktops}
 				<Card title="All desktops" meta={plural(all.length, 'desktop')} flush>
 					<DesktopTable {rows} data={d} namespace pool label="All desktops">

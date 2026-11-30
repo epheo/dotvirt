@@ -424,7 +424,9 @@ const ROUTES = {
 	},
 	'/api/desktoppools': {
 		tier: () => 'tenant',
-		gate: (b, ctx) => deskWriter(ctx.nsCaps(b.namespace).desktopPool, 'vdipools', b.namespace),
+		gate: (b, ctx) =>
+			deskOn(ctx, b.namespace) ??
+			deskWriter(ctx.nsCaps(b.namespace).desktopPool, 'vdipools', b.namespace),
 		render: (b, s) => {
 			named('name', b.name);
 			deskFree(s, 'desktop pool', b.namespace, b.name);
@@ -448,7 +450,9 @@ const ROUTES = {
 	},
 	'/api/desktops': {
 		tier: () => 'tenant',
-		gate: (b, ctx) => deskWriter(ctx.nsCaps(b.namespace).desktop, 'vdiinstances', b.namespace),
+		gate: (b, ctx) =>
+			deskOn(ctx, b.namespace) ??
+			deskWriter(ctx.nsCaps(b.namespace).desktop, 'vdiinstances', b.namespace),
 		render: (b, s) => {
 			named('name', b.name);
 			deskFree(s, 'desktop', b.namespace, b.name);
@@ -512,10 +516,20 @@ const ROUTES = {
 	},
 };
 
-// DeskuBe's creates, refused as the server refuses them: the route's right on
-// the kind there, a name that runs, the guard's rules, and an owner or
+// DeskuBe's creates, refused as the server refuses them: desktops not on
+// there, the route's right on the kind there, a name that runs, the guard's
+// rules, and an owner or
 // subjects set by a caller the scenario's desktopsUnbound says may bind no one
 // in that namespace.
+// Where the scenario's desktopsOff says desktops are not on, the server
+// refuses past the caller's right, which these scenarios hold.
+function deskOn(ctx, ns) {
+	if (ctx.state.scenario.desktopsOff?.includes(ns))
+		throw new Refused(
+			400,
+			`invalid request: desktops are not on for ${ns}: a platform admin turns them on from the project's Configure tab`,
+		);
+}
 function deskWriter(caps, resource, ns) {
 	if (!caps?.create && !caps?.update)
 		throw new Refused(

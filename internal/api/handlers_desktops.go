@@ -1,10 +1,14 @@
 package api
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"net/http"
+	"slices"
+	"strings"
 
 	"k8s.io/apimachinery/pkg/runtime/schema"
 
@@ -96,12 +100,55 @@ type desktopsGit struct {
 	drift   func(kind, namespace, name string) (argo.Drift, bool)
 	file    func(kind, namespace, name string) string
 	authors bool
+	// inGit is each pool and desktop made one by one the caller's repos
+	// declare where readable lists its kind, and the cluster does not run,
+	// by its file.
+	inGit map[model.ObjectRef]string
 }
 
 func (s *Server) desktopsGitFor(ctx context.Context, id auth.Identity, c *cluster.Client, projects []project.ProjectInfo, readable map[desktops.Kind]bool) desktopsGit {
 	authors := readable[desktops.Kind{Resource: desktops.GVRClass.Resource}] && s.cfg.PlatformRepo != "" &&
 		s.capable(ctx, id, c, kindAction(verbCreate, model.KindVdiClass, ""))
-	return desktopsGit{drift: s.driftFor, file: s.declaredIn(projects, authors), authors: authors}
+	declared := s.declaredDesktops(projects, readable)
+	inGit := map[model.ObjectRef]string{}
+	for _, ref := range s.desktops.NotRunning(slices.Collect(maps.Keys(declared))) {
+		inGit[ref] = declared[ref]
+	}
+	return desktopsGit{drift: s.driftFor, file: s.declaredIn(projects, authors), authors: authors, inGit: inGit}
+}
+
+// declaredResource is the resource of each kind a project's repo declares
+// of DeskuBe's.
+var declaredResource = map[string]string{
+	model.KindVdiPool.Kind:     desktops.GVRPool.Resource,
+	model.KindVdiInstance.Kind: desktops.GVRInstance.Resource,
+}
+
+// declaredDesktops is each pool and desktop made one by one that projects'
+// repos declare in their own namespaces, where readable lists its kind, by
+// its file: the git half the pull joins to what runs.
+func (s *Server) declaredDesktops(projects []project.ProjectInfo, readable map[desktops.Kind]bool) map[model.ObjectRef]string {
+	lists := func(ns string) bool {
+		return readable[desktops.Kind{Namespace: ns, Resource: desktops.GVRPool.Resource}] ||
+			readable[desktops.Kind{Namespace: ns, Resource: desktops.GVRInstance.Resource}]
+	}
+	out := map[model.ObjectRef]string{}
+	for _, p := range projects {
+		if p.Repo == "" || p.Error != "" || !slices.ContainsFunc(p.Namespaces, lists) {
+			continue
+		}
+		files, err := s.reader.DeclaredFiles(p)
+		if err != nil {
+			continue
+		}
+		for ref, file := range files {
+			resource, ok := declaredResource[ref.Kind]
+			if ok && slices.Contains(p.Namespaces, ref.Namespace) && readable[desktops.Kind{Namespace: ref.Namespace, Resource: resource}] {
+				out[ref] = file
+			}
+		}
+	}
+	return out
 }
 
 // classErrorForReaders stands in for a class's apply error to a reader who
@@ -109,7 +156,9 @@ func (s *Server) desktopsGitFor(ctx context.Context, id auth.Identity, c *cluste
 const classErrorForReaders = "the platform could not apply this class"
 
 // declare sets each class's, pool's and desktop made one by one's file and
-// drift in out. A pooled desktop gets neither: no repo declares it.
+// drift in out, and lists each pool and desktop git declares that does not
+// run, once out is synced. A pooled desktop gets neither: no repo declares
+// it.
 func (g desktopsGit) declare(out *model.Desktops) {
 	for i := range out.Classes {
 		c := &out.Classes[i]
@@ -138,6 +187,19 @@ func (g desktopsGit) declare(out *model.Desktops) {
 			d.Sync, d.Health, d.SyncError = dr.Sync, dr.Health, dr.Message
 		}
 	}
+	if !out.Synced {
+		return
+	}
+	for ref, file := range g.inGit {
+		row := model.DesktopInGit{Resource: declaredResource[ref.Kind], Namespace: ref.Namespace, Name: ref.Name, SourceFile: file}
+		if d, ok := g.drift(ref.Kind, ref.Namespace, ref.Name); ok {
+			row.Sync, row.Health, row.SyncError, row.SyncStalled = d.Sync, d.Health, d.Message, d.Stalled
+		}
+		out.InGit = append(out.InGit, row)
+	}
+	slices.SortFunc(out.InGit, func(a, b model.DesktopInGit) int {
+		return cmp.Or(strings.Compare(a.Namespace, b.Namespace), strings.Compare(a.Resource, b.Resource), strings.Compare(a.Name, b.Name))
+	})
 }
 
 // notRunning refuses a create form's class, pool or desktop of gvr when one

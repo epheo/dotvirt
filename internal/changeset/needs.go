@@ -97,11 +97,14 @@ func (c *Coordinator) DisableDRSNeeds(proj project.ProjectInfo) ([]Access, error
 	return c.needs(proj, entries)
 }
 
-// ResyncNeeds is syncing VM namespace/name from proj's base branch: Argo
-// applying its declared object, a create the authorizer weighs as the update
-// of a running VM, or a delete and a create when its sync options replace it.
-func (c *Coordinator) ResyncNeeds(proj project.ProjectInfo, namespace, name string) ([]Access, error) {
-	path, content, err := c.Manifest(proj, namespace, name, true)
+// ResyncNeeds is syncing the object of kind namespace/name - a VM, a pool or
+// a desktop made one by one - from proj's base branch: Argo applying its
+// declared object, a create the authorizer weighs as the update of a running
+// one, or a delete and a create when its sync options replace it; for a pool
+// or a desktop, what DeskuBe asks of whoever grants what git's version grants
+// beside what runs.
+func (c *Coordinator) ResyncNeeds(proj project.ProjectInfo, kind model.Kind, namespace, name string) ([]Access, error) {
+	path, content, err := c.resyncFile(proj, kind, namespace, name)
 	if err != nil {
 		return nil, err
 	}
@@ -110,9 +113,34 @@ func (c *Coordinator) ResyncNeeds(proj project.ProjectInfo, namespace, name stri
 		return nil, err
 	}
 	for _, o := range objs {
-		if o.kind == model.KindVM && o.ref.Namespace == namespace && o.ref.Name == name {
-			return objectAccess(o, false)
+		if o.kind == kind && o.ref.Namespace == namespace && o.ref.Name == name {
+			need, err := objectAccess(o, false)
+			if err != nil {
+				return nil, err
+			}
+			return append(need, desktopGrants(o, o.body, c.desktops)...), nil
 		}
 	}
-	return nil, fmt.Errorf("%w: VM %s/%s is not in git", model.ErrNotFound, namespace, name)
+	noun := kind.Kind
+	if kind == model.KindVM {
+		noun = "VM"
+	}
+	return nil, fmt.Errorf("%w: %s %s/%s is not in git", model.ErrNotFound, noun, namespace, name)
+}
+
+// resyncFile is the whole file declaring the object of kind namespace/name.
+func (c *Coordinator) resyncFile(proj project.ProjectInfo, kind model.Kind, namespace, name string) (string, []byte, error) {
+	if kind == model.KindVM {
+		return c.Manifest(proj, namespace, name, true)
+	}
+	read, err := c.read(proj)
+	if err != nil {
+		return "", nil, err
+	}
+	path, err := c.locate(read, []model.Kind{kind}, namespace, name)
+	if err != nil {
+		return "", nil, err
+	}
+	content, err := read.FileOnBranch(c.baseBranch, path)
+	return path, content, err
 }

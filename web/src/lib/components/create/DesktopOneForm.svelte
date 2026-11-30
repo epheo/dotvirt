@@ -4,6 +4,7 @@
 	import { allDesktops } from '#lib/desktops.js';
 	import { desktopRefusals } from '#lib/desktopspec.js';
 	import { desktopGitGate } from '#lib/gates.js';
+	import { CHECKING } from '#lib/state/caps.svelte.js';
 	import { action } from '#lib/resource.svelte.js';
 	import { desktops } from '#lib/state/desktops.svelte.js';
 	import { inventory } from '#lib/state/inventory.svelte.js';
@@ -52,18 +53,24 @@
 		if (from === 'image' && image.trim()) req.image = image.trim();
 		return req;
 	});
+	// A name that runs, or that git declares and the cluster does not run yet.
 	const taken = $derived(
 		!!desktops.value &&
-			allDesktops(desktops.value).some((d) => d.namespace === namespace && d.name === name),
+			[
+				...allDesktops(desktops.value),
+				...desktops.value.inGit.filter((r) => r.resource === 'vdiinstances'),
+			].some((d) => d.namespace === namespace && d.name === name),
 	);
 	const gate = $derived(desktopGitGate({ resource: 'desktop', namespace }, 'create'));
 	const missing = $derived.by(() => {
 		const m: string[] = [];
+		// The place, and what holds it back, come first: no other field fixes them.
+		const held = !namespace ? 'Pick a project and namespace' : gate.ok ? '' : gate.why;
+		if (held && held !== CHECKING) m.push(held);
 		if (!name) m.push('Name the desktop');
 		else if (!validName(name)) m.push('The name needs lowercase letters, digits and -');
 		else if (taken) m.push(`${name} is taken in ${namespace}`);
-		if (!namespace) m.push('Pick a project and namespace');
-		else if (!gate.ok) m.push(gate.why);
+		if (held === CHECKING) m.push(held);
 		m.push(...desktopRefusals(request).map((r) => r.why));
 		return m;
 	});

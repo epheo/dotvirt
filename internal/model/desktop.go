@@ -17,12 +17,32 @@ type Desktops struct {
 	// not shown.
 	Desktops []Desktop      `json:"desktops"`
 	Claims   []DesktopClaim `json:"claims"`
+	// InGit are the pools and desktops made one by one that a repo declares
+	// and the cluster does not run, where the caller may list their kind.
+	InGit []DesktopInGit `json:"inGit"`
 	// Unlisted are, for a caller who may list some kind, the kinds it may
 	// not list in each namespace of the request, and the classes when it may
 	// not list them cluster-wide: its own rights, never what exists. A pool's
 	// count beside no desktop then reads as desktops it may not see, not
 	// none.
 	Unlisted []DesktopKind `json:"unlisted"`
+}
+
+// DesktopInGit is a pool, or a desktop made one by one, its project's repo
+// declares that does not run: Argo CD has not applied it yet, or could not.
+// Sync, Health and SyncError are its own Argo CD drift.
+type DesktopInGit struct {
+	Resource   string     `json:"resource"` // vdipools | vdiinstances
+	Namespace  string     `json:"namespace"`
+	Name       string     `json:"name"`
+	SourceFile string     `json:"sourceFile"`
+	Sync       SyncStatus `json:"sync,omitempty"`
+	Health     string     `json:"health,omitempty"`
+	SyncError  string     `json:"syncError,omitempty"`
+	// SyncStalled: Argo CD's last sync failed on the revision declaring it,
+	// which automated sync never tries again: a new merge, or a resync of
+	// it, applies it.
+	SyncStalled bool `json:"syncStalled,omitempty"`
 }
 
 // DesktopKind is one kind in one namespace, "" for the classes.

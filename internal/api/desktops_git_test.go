@@ -149,6 +149,61 @@ func TestDesktopsPullTellsGitWithinTheCallersRights(t *testing.T) {
 	}
 }
 
+// A pool or a desktop git declares and the cluster does not run is a row of
+// its own: its file, and Argo CD's sync, health and apply error for it,
+// stalled where Argo CD gave up on the revision declaring it, to whoever may
+// list its kind there; nothing of it to anyone else.
+func TestDeclaredDesktopsThatDoNotRun(t *testing.T) {
+	const pools = "pools"
+	fc := newFakeCluster(t)
+	fc.readsVMs = func(token, ns string) bool {
+		return (token == tenantToken || token == pools) && slices.Contains(teams, ns)
+	}
+	fc.ssar = func(token string, a *authzv1.ResourceAttributes) bool {
+		if token == pools {
+			return a.Verb == verbList && a.Group == desktops.Group && a.Resource == "vdipools" && a.Namespace == "team-a-dev"
+		}
+		return listsKinds(allKinds, "team-a-dev")(token, a)
+	}
+	d := &planeDraft{declared: deskDeclared()}
+	d.declared[model.ObjectRef{Kind: "VdiInstance", Namespace: "team-a-dev", Name: "de"}] = "team-a-dev/desktops/de.yaml"
+	d.declared[model.ObjectRef{Kind: "VdiPool", Namespace: "team-a-dev", Name: "design"}] = "team-a-dev/desktop-pools/design.yaml"
+	d.declared[model.ObjectRef{Kind: "VdiInstance", Namespace: "team-b-dev", Name: "de"}] = "team-b-dev/desktops/de.yaml"
+	s := desktopsServerWith(t, fc, &desktopsSource{held: true}, d, Config{PlatformRepo: "https://forge/platform.git"})
+	const forbidden = `vdiinstances.vdi.desku.be is forbidden: User "system:serviceaccount:openshift-gitops:dotvirt-p-team-a" cannot create resource "vdiinstances"`
+	app := deskApp("1", append(slices.Clone(deskDrift),
+		deskRes{"VdiInstance", "team-a-dev", "de", "OutOfSync", "Missing", forbidden},
+		deskRes{"VdiInstance", "team-b-dev", "de", "OutOfSync", "Missing", forbidden})...)
+	// Argo CD's last sync failed on the revision it compares: it gave up.
+	status := app["status"].(map[string]any)
+	status["sync"] = map[string]any{"revision": "c1"}
+	status["operationState"].(map[string]any)["syncResult"].(map[string]any)["revision"] = "c1"
+	fc.on(http.MethodGet, applications, unstructuredList("argoproj.io/v1alpha1", "Application", app))
+	_ = fc.watch(applications)
+	s.drift = syncedSnapshot(t, fc)
+
+	got := getDesktops(t, s, tenantToken, "/api/desktops")
+	want := []model.DesktopInGit{
+		{Resource: "vdiinstances", Namespace: "team-a-dev", Name: "de", SourceFile: "team-a-dev/desktops/de.yaml",
+			Sync: model.SyncOutOfSync, Health: "Missing", SyncError: forbidden, SyncStalled: true},
+		{Resource: "vdiinstances", Namespace: "team-a-dev", Name: "kept", SourceFile: "team-a-dev/desktops/kept.yaml"},
+		{Resource: "vdipools", Namespace: "team-a-dev", Name: "design", SourceFile: "team-a-dev/desktop-pools/design.yaml"},
+	}
+	if !slices.Equal(got.InGit, want) {
+		t.Errorf("the tenant's rows in git, not running = %+v, want %+v", got.InGit, want)
+	}
+
+	body := desktopsBody(t, s, pools, "/api/desktops")
+	for _, leak := range []string{"forbidden", "de.yaml", "kept", "team-b-dev/"} {
+		if strings.Contains(body, leak) {
+			t.Errorf("a pool reader's pull carries %q: %s", leak, body)
+		}
+	}
+	if got := getDesktops(t, s, pools, "/api/desktops"); !slices.Equal(got.InGit, want[2:]) {
+		t.Errorf("a pool reader's rows = %+v, want the pool alone", got.InGit)
+	}
+}
+
 // A partial viewer's version moves with what its pull shows of git and of
 // Argo CD: a merge or a drift where it reads, never one where it does not.
 func TestDesktopsVersionMovesOnAMergeAndOnDrift(t *testing.T) {
@@ -181,6 +236,10 @@ func TestDesktopsVersionMovesOnAMergeAndOnDrift(t *testing.T) {
 	moved("a merge removing its desktop's file", true)
 	d.declared[model.ObjectRef{Kind: "VdiInstance", Namespace: "team-a-dev", Name: "lab-2"}] = "team-a-dev/desktops/lab-2.yaml"
 	moved("a file declaring a pool's desktop", false)
+	d.declared[model.ObjectRef{Kind: "VdiPool", Namespace: "team-a-dev", Name: "design"}] = "team-a-dev/desktop-pools/design.yaml"
+	moved("a merge declaring a pool that does not run", true)
+	d.declared[model.ObjectRef{Kind: "VdiPool", Namespace: "team-b-dev", Name: "design"}] = "team-b-dev/desktop-pools/design.yaml"
+	moved("one where the tenant lists nothing", false)
 
 	next := slices.Clone(deskDrift)
 	next[3].health = "Healthy"
@@ -206,8 +265,9 @@ func TestDesktopObjectRoutes(t *testing.T) {
 		},
 		map[string]string{"team-a-dev/desktop-pools/lab.yaml": poolManifest("lab", 4)},
 	)
+	grantPath, grant := desktopsOnFile(t)
 	platform, pc, _ := seedCommits(t, map[string]string{"side.yaml": "x: 1\n"},
-		map[string]string{"desktop-classes/workstation.yaml": classManifest("workstation", 1)},
+		map[string]string{"desktop-classes/workstation.yaml": classManifest("workstation", 1), grantPath: grant},
 		map[string]string{"desktop-classes/workstation.yaml": classManifest("workstation", 2)},
 	)
 
@@ -260,7 +320,7 @@ func TestDesktopObjectRoutes(t *testing.T) {
 	}
 	repos := git.NewRepoSet(t.Context(), "", "", nil, false, nil, time.Hour)
 	kinds := tenancy.Policy{Allowed: []tenancy.GroupKind{{Group: desktops.Group, Kind: "VdiPool"}, {Group: desktops.Group, Kind: "VdiInstance"}}}
-	co := changeset.New(store, repos, nil, nil, nil, nil, "main", "dotvirt/proposed").WithTenantKinds(kinds)
+	co := changeset.New(store, repos, nil, nil, nil, nil, "main", "dotvirt/proposed").WithTenantKinds(kinds).WithPlatformRepo(platform)
 	s := desktopsServerWith(t, fc, &desktopsSource{held: true}, co, Config{BaseBranch: "main", PlatformRepo: platform, TenantKinds: kinds})
 	co.UseAuthorizer(s)
 
@@ -333,8 +393,8 @@ func TestDesktopObjectRoutes(t *testing.T) {
 		}
 	}
 
-	// Adopted where the capture finds it, with the warning a namespace
-	// adoption carries; a pool's desktop never, said only to its readers.
+	// Adopted where the capture finds it, desktops being on there; a pool's
+	// desktop never, said only to its readers.
 	adopt := func(token, path string, status int) model.DraftView {
 		t.Helper()
 		rec := do(s, token, http.MethodPost, path+"/adopt", "")
@@ -349,8 +409,7 @@ func TestDesktopObjectRoutes(t *testing.T) {
 			return it.Resource == resource && it.Name == name && it.Kind == "create"
 		})
 	}
-	if v := adopt(tenantToken, pool("design"), http.StatusOK); !staged(v, "desktoppool", "design") ||
-		!strings.Contains(v.Warning, "team-a-dev: desktop pools apply only where a platform admin has turned desktops on.") {
+	if v := adopt(tenantToken, pool("design"), http.StatusOK); !staged(v, "desktoppool", "design") || v.Warning != "" {
 		t.Errorf("design adopted = %+v", v)
 	}
 	// carol's owner is a grant git never held: DeskuBe asks its writer for
@@ -359,7 +418,7 @@ func TestDesktopObjectRoutes(t *testing.T) {
 	if rec.Code != http.StatusForbidden || !strings.Contains(rec.Body.String(), "you may not create rolebindings in team-a-dev") {
 		t.Errorf("carol adopted by a caller who may not bind = %d %q", rec.Code, rec.Body.String())
 	}
-	if v := adopt(owner, desk("carol"), http.StatusOK); !staged(v, "desktop", "carol") || !strings.Contains(v.Warning, "desktops are not on there") {
+	if v := adopt(owner, desk("carol"), http.StatusOK); !staged(v, "desktop", "carol") || v.Warning != "" {
 		t.Errorf("carol adopted = %+v", v)
 	}
 	if v := adopt(adminToken, class("cad"), http.StatusOK); !staged(v, "desktopclass", "cad") {

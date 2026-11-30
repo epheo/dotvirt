@@ -1,6 +1,7 @@
 package changeset
 
 import (
+	"encoding/json"
 	"errors"
 	"maps"
 	"slices"
@@ -176,6 +177,138 @@ func TestDesktopsWaitOnImpersonation(t *testing.T) {
 	for _, kind := range []string{"VdiClaim", "VdiPairing"} {
 		if err := tenantDeclarable(on, proj, "vdi.desku.be", kind, "alice"); err == nil || strings.Contains(err.Error(), "syncImpersonation") {
 			t.Errorf("%s: %v, want refused whatever Argo syncs as", kind, err)
+		}
+	}
+}
+
+// desktopsOnRig is team-a's repo, declaring pool lab and alice's desktop
+// solo, each changed once since first, by last; the platform repo holds
+// team-a's admin grant and, when on, its desktop grant. rights is the
+// caller's RBAC.
+func desktopsOnRig(t *testing.T, on bool, rights Authorizer) (c *Coordinator, proj project.ProjectInfo, first, last string) {
+	t.Helper()
+	bare, work := seedWork(t, map[string][]byte{
+		"team-a/desktops/solo.yaml":     []byte(soloManifest("", soloSpec)),
+		"team-a/desktop-pools/lab.yaml": []byte(labManifest("", "  className: workstation\n  seats: 2\n")),
+	})
+	first = head(t, work)
+	writeWorkFile(t, work, "team-a/desktops/solo.yaml", []byte(soloManifest("", soloSpec+"  idleTimeout: 1h\n")))
+	writeWorkFile(t, work, "team-a/desktop-pools/lab.yaml", []byte(labManifest("", labSpec)))
+	gitRun(t, work, "commit", "-qam", "solo idles out, lab grows")
+	last = head(t, work)
+	gitRun(t, work, "push", "-q", "origin", "main")
+
+	platform := map[string][]byte{"rbac/team-a.yaml": grantYAML("team-a", "admin", user("alice"))}
+	if on {
+		path, grant, err := netgen.DesktopsManifest(netgen.RoleBindingSpec{Namespace: "team-a", Project: "team-a", Kept: []netgen.Subject{user("alice")}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		platform[path] = grant
+	}
+	c = newTestCoordinator(t, true).WithPlatformRepo(seedBareFiles(t, platform)).WithTenantKinds(tenancy.Policy{Allowed: []tenancy.GroupKind{
+		{Group: "vdi.desku.be", Kind: "VdiPool"}, {Group: "vdi.desku.be", Kind: "VdiInstance"},
+	}})
+	c.UseAuthorizer(rights)
+	return c, project.ProjectInfo{Name: "team-a", Repo: bare}, first, last
+}
+
+// A pool, or a desktop made one by one, goes into git only where desktops
+// are on, through every path that writes one: made, adopted alone or with
+// its namespace, edited, restored, turned on or off in git, and reverted.
+// The refusal names the namespace, the fix and who makes it; once desktops
+// are on, each passes.
+func TestDesktopsAreStagedOnlyWhereTheyAreOn(t *testing.T) {
+	adoptable := func(kind model.Kind, name, yaml string) model.Adoptable {
+		return model.Adoptable{Namespace: "team-a", Name: name, Kind: kind.Kind, Path: kind.RepoPath("team-a", name), Manifest: []byte(yaml)}
+	}
+	carol := adoptable(model.KindVdiInstance, "carol", strings.ReplaceAll(soloManifest("", "  className: workstation\n  owner: carol\n"), "name: solo", "name: carol"))
+	web := adoptable(model.KindVM, "web", "apiVersion: kubevirt.io/v1\nkind: VirtualMachine\nmetadata:\n  name: web\n  namespace: team-a\nspec:\n  runStrategy: Always\n")
+	paths := func(c *Coordinator, proj project.ProjectInfo, first, last string) map[string]func() error {
+		id := auth.Identity{Username: "alice"}
+		staged := func(_ model.DraftView, err error) error { return err }
+		return map[string]func() error{
+			"a new pool": func() error {
+				return staged(c.StageCreate(id, proj, draft.ResourceDesktopPool, json.RawMessage(`{"namespace":"team-a","name":"design","class":"workstation","seats":2}`)))
+			},
+			"a new desktop": func() error {
+				return staged(c.StageCreate(id, proj, draft.ResourceDesktop, json.RawMessage(`{"namespace":"team-a","name":"kiosk","image":"quay.io/deskube/desktop:3","running":true}`)))
+			},
+			"an adopted desktop": func() error { return staged(c.AdoptObject(id, proj, carol)) },
+			"a desktop adopted with its namespace": func() error {
+				return staged(c.AdoptObjects(id, proj, "team-a", []model.Adoptable{carol}))
+			},
+			"an edited pool": func() error {
+				return staged(c.StageUpdateManifest(id, proj, "desktoppool", "team-a", "lab", model.UpdateManifestRequest{YAML: labManifest("", labSpec+"  warm: 1\n")}))
+			},
+			"a restored pool": func() error { return staged(c.RestoreVersion(id, proj, "desktoppool", "team-a", "lab", first)) },
+			"a desktop turned off in git": func() error {
+				return staged(c.StageDesktopRunning(id, proj, "team-a", "solo", false))
+			},
+			"a reverted merge": func() error {
+				_, err := c.Revert(id, proj, last, model.PruneSet{})
+				return err
+			},
+		}
+	}
+
+	off, proj, first, last := desktopsOnRig(t, false, allowAll{})
+	for name, stage := range paths(off, proj, first, last) {
+		err := stage()
+		if !errors.Is(err, ErrDesktopsOff) || !errors.Is(err, model.ErrInvalid) ||
+			!strings.HasSuffix(err.Error(), "desktops are not on for team-a: a platform admin turns them on from the project's Configure tab") {
+			t.Errorf("%s, desktops off: %v, want refused naming the fix", name, err)
+		}
+	}
+	if d, _ := off.store.List("alice", proj.Name); len(d) != 0 {
+		t.Errorf("staged where desktops are off: %+v", d)
+	}
+	// Beside the rest of its namespace, a desktop is left out, and said so.
+	v, err := off.AdoptObjects(auth.Identity{Username: "alice"}, proj, "team-a", []model.Adoptable{carol, web})
+	if err != nil || len(v.Items) != 1 || v.Items[0].Name != "web" ||
+		!strings.Contains(v.Warning, "team-a: desktops are not on there, so its pools and desktops stay outside git until a platform admin turns them on") {
+		t.Errorf("team-a adopted, desktops off: %v %+v", err, v)
+	}
+
+	on, proj, first, last := desktopsOnRig(t, true, allowAll{})
+	for name, stage := range paths(on, proj, first, last) {
+		if err := stage(); err != nil {
+			t.Errorf("%s, desktops on: %v", name, err)
+		}
+	}
+}
+
+// Whether desktops are on is told only past the caller's rights: one who may
+// not write the pool hears that, whatever the platform repo holds.
+func TestDesktopsOffIsToldOnlyToTheirWriters(t *testing.T) {
+	reader := &rbac{deny: func(a Access) bool { return a.Group == "vdi.desku.be" }}
+	c, proj, _, last := desktopsOnRig(t, false, reader)
+	id := auth.Identity{Username: "dave"}
+	_, err := c.StageUpdateManifest(id, proj, "desktoppool", "team-a", "lab", model.UpdateManifestRequest{YAML: labManifest("", labSpec+"  warm: 1\n")})
+	if !errors.Is(err, model.ErrForbidden) || errors.Is(err, ErrDesktopsOff) {
+		t.Errorf("an edit by who may not write pools: %v, want forbidden alone", err)
+	}
+	if _, err := c.Revert(id, proj, last, model.PruneSet{}); !errors.Is(err, model.ErrForbidden) || errors.Is(err, ErrDesktopsOff) {
+		t.Errorf("a revert by who may not write pools: %v, want forbidden alone", err)
+	}
+}
+
+// The Configure tab and the gate read one answer: the namespace's desktop
+// grant in the platform repo.
+func TestDesktopsOnIsTheGrantInGit(t *testing.T) {
+	path, grant, err := netgen.DesktopsManifest(netgen.RoleBindingSpec{Namespace: "web", Project: "shop", Kept: []netgen.Subject{user("alice")}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	c, plat := desktopsCoordinator(t, map[string][]byte{"rbac/web.yaml": grantYAML("web", "admin", user("alice")), path: grant})
+	shop := project.ProjectInfo{Name: "shop", Namespaces: []string{"web", "db"}}
+	for ns, want := range map[string]bool{"web": true, "db": false} {
+		on, err := c.DesktopsOn(plat, ns)
+		if err != nil || on != want {
+			t.Errorf("%s: on=%v %v, want %v", ns, on, err, want)
+		}
+		if tab, _, _ := c.DesktopsNeeds(plat, shop, ns); tab != on {
+			t.Errorf("%s: the Configure tab reads on=%v, the gate %v", ns, tab, on)
 		}
 	}
 }

@@ -1,11 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import type { Desktop, DesktopClaim, DesktopPool, Desktops, Project } from './api';
+import type { Desktop, DesktopClaim, DesktopInGit, DesktopPool, Desktops, Project } from './api';
 import {
 	actingClaim,
 	byProject,
 	count,
 	desktopState,
 	duration,
+	inGitNoun,
+	inGitStep,
 	joinClaims,
 	person,
 	poolState,
@@ -194,6 +196,7 @@ describe('unlisted kinds', () => {
 			pools: [pool(), pool({ namespace: 'batch-prod', name: 'render' })],
 			desktops: [desktop('ops', { namespace: 'db-prod' })],
 			claims: [],
+			inGit: [],
 			unlisted: [
 				{ namespace: 'batch-prod', resource: 'vdiinstances' },
 				{ namespace: 'qa', resource: 'vdiclaims' },
@@ -212,6 +215,46 @@ describe('unlisted kinds', () => {
 			['batch-prod', null],
 		]);
 		expect(team.count).toBe(1);
+	});
+});
+
+describe('in git, not running', () => {
+	const de: DesktopInGit = {
+		resource: 'vdiinstances',
+		namespace: 'qa',
+		name: 'de',
+		sourceFile: 'qa/desktops/de.yaml',
+		sync: 'OutOfSync',
+		health: 'Missing',
+		syncError: 'vdiinstances.vdi.desku.be is forbidden',
+	};
+
+	it('keeps a namespace that holds only what git declares, and counts none of it', () => {
+		const data: Desktops = {
+			synced: true,
+			classes: [],
+			pools: [],
+			desktops: [],
+			claims: [],
+			inGit: [de],
+			unlisted: [],
+		};
+		const projects: Project[] = [{ name: 'team', namespaces: [{ namespace: 'qa', vms: [] }] }];
+		const [team] = byProject(data, projects, rights(data, new Set(['qa'])));
+		expect(team.namespaces).toEqual([
+			expect.objectContaining({ namespace: 'qa', inGit: [de], count: 0 }),
+		]);
+	});
+
+	it('waits on desktops turned on, then on a resync of what Argo CD gave up on', () => {
+		expect(inGitStep({ ...de, syncStalled: true }, true)).toEqual({ step: 'off' });
+		expect(inGitStep({ ...de, syncStalled: true }, false)).toEqual({ step: 'resync' });
+		expect(inGitStep(de, false)).toEqual({ step: 'failed', error: de.syncError });
+		expect(inGitStep({ ...de, sync: undefined, syncError: undefined }, false)).toEqual({
+			step: 'pending',
+		});
+		expect(inGitNoun(de)).toBe('desktop');
+		expect(inGitNoun({ resource: 'vdipools' })).toBe('pool');
 	});
 });
 

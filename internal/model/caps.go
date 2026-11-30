@@ -160,10 +160,14 @@ type NamespaceCaps struct {
 	// false until a tenant repo may declare them: Argo CD applies them as the
 	// project's own account. DesktopsHeld says the caller could author one
 	// here but for that.
-	DesktopPool  ObjectCaps  `json:"desktopPool"`
-	Desktop      ObjectCaps  `json:"desktop"`
-	DesktopsHeld bool        `json:"desktopsHeld,omitempty"`
-	Project      ProjectCaps `json:"project"`
+	DesktopPool  ObjectCaps `json:"desktopPool"`
+	Desktop      ObjectCaps `json:"desktop"`
+	DesktopsHeld bool       `json:"desktopsHeld,omitempty"`
+	// DesktopsOff: desktops are not on here, so both stay false. Told to a
+	// caller who may list rolebindings here, as ProjectCaps.DesktopsOn is,
+	// or who could author one here but for it, as staging one tells them.
+	DesktopsOff bool        `json:"desktopsOff,omitempty"`
+	Project     ProjectCaps `json:"project"`
 }
 
 // ProjectCaps are the actions on a namespace's whole project, over every one

@@ -2,6 +2,7 @@
 	import {
 		desktopRef,
 		desktopState,
+		IN_GIT,
 		joinClaims,
 		sessionLabel,
 		stateLine,
@@ -18,10 +19,12 @@
 	import DesktopHistory from './DesktopHistory.svelte';
 	import DesktopPower from './DesktopPower.svelte';
 	import DesktopsFrame from './DesktopsFrame.svelte';
+	import InGitBody from './InGitBody.svelte';
 	import UnlistedNote from './UnlistedNote.svelte';
 
 	// A desktop made one by one: who it is for, what it runs, how it stands,
-	// its power and why, what git declares of it, and its acts.
+	// its power and why, what git declares of it, and its acts. One git
+	// declares that does not run says what it waits on.
 	let { scope }: { scope: Extract<Scope, { kind: 'desktop' }> } = $props();
 
 	const data = $derived(desktops.value?.synced ? desktops.value : null);
@@ -39,6 +42,12 @@
 	const poolShown = $derived(
 		!!ofPool && !!data?.pools.some((p) => p.namespace === scope.namespace && p.name === ofPool),
 	);
+	// Git declares it and the cluster does not run it.
+	const declared = $derived(
+		desktop || ofPool
+			? undefined
+			: data?.inGit.find((r) => r.resource === 'vdiinstances' && mine(r)),
+	);
 	const row = $derived(desktop && data ? joinClaims([desktop], data.claims)[0] : undefined);
 	const st = $derived(desktop && desktopState(desktop));
 	const cls = $derived(desktop?.class && data?.classes.find((c) => c.name === desktop.class));
@@ -51,6 +60,7 @@
 	);
 
 	const context = $derived.by(() => {
+		if (declared) return `Desktop in ${declared.namespace}`;
 		if (!desktop) return '';
 		const of = desktop.owner ? `Desktop of ${desktop.owner}` : 'Desktop';
 		return desktop.class ? `${of}, class ${desktop.class}` : of;
@@ -66,12 +76,14 @@
 <DesktopsFrame
 	trail={trailForScope(scope, 'Desktops', (p) => desktops.title(p), 'desktops')}
 	title={scope.desktop}
-	status={st && { tone: st.tone, text: st.label }}
+	status={st ? { tone: st.tone, text: st.label } : declared && { tone: 'warn', text: IN_GIT }}
 	{context}
 	actions={row ? acts : undefined}
 >
 	{#snippet children(d)}
-		{#if ofPool}
+		{#if declared}
+			<InGitBody row={declared} project={scope.project} />
+		{:else if ofPool}
 			<p class="text-[13px] text-ink-muted">
 				{scope.desktop} is a desktop of pool
 				{#if poolShown}

@@ -532,10 +532,11 @@ type planeDraft struct {
 
 	releaseStaged, releaseResidue []string
 
-	declared map[model.ObjectRef]string // what DeclaredFiles answers
-	kinds    []schema.GroupKind         // what DeclaredKinds answers, each unplaced
-	placed   []changeset.DeclaredKind   // and these, where they say
-	staged   bool                       // a call staged something: Get shows a draft
+	declared    map[model.ObjectRef]string // what DeclaredFiles answers
+	desktopsOff []string                   // namespaces DesktopsOn reads off
+	kinds       []schema.GroupKind         // what DeclaredKinds answers, each unplaced
+	placed      []changeset.DeclaredKind   // and these, where they say
+	staged      bool                       // a call staged something: Get shows a draft
 }
 
 var stagedView = model.DraftView{Base: "main", Count: 1}
@@ -752,6 +753,11 @@ func (d *planeDraft) PublishNamespaceNeeds(project.ProjectInfo, project.ProjectI
 func (d *planeDraft) DesktopsNeeds(project.ProjectInfo, project.ProjectInfo, string) (bool, []changeset.Access, error) {
 	return false, nil, nil
 }
+
+// DesktopsOn reads desktops on wherever desktopsOff does not name.
+func (d *planeDraft) DesktopsOn(_ project.ProjectInfo, ns string) (bool, error) {
+	return !slices.Contains(d.desktopsOff, ns), nil
+}
 func (d *planeDraft) ReleaseNeeds(project.ProjectInfo, project.ProjectInfo) ([]changeset.Access, []string, error) {
 	return nil, d.releaseResidue, nil
 }
@@ -762,10 +768,10 @@ func (d *planeDraft) DisableDRSNeeds(project.ProjectInfo) ([]changeset.Access, e
 	return nil, nil
 }
 
-// ResyncNeeds is the VM's create carrying its object, as the coordinator
+// ResyncNeeds is the object's create carrying itself, as the coordinator
 // states what Argo applying it does.
-func (d *planeDraft) ResyncNeeds(_ project.ProjectInfo, ns, name string) ([]changeset.Access, error) {
-	return []changeset.Access{{Verb: "create", Group: model.KindVM.Group, Resource: model.KindVM.Plural, Namespace: ns, Name: name, Object: "{}"}}, nil
+func (d *planeDraft) ResyncNeeds(_ project.ProjectInfo, k model.Kind, ns, name string) ([]changeset.Access, error) {
+	return []changeset.Access{{Verb: "create", Group: k.Group, Resource: k.Plural, Namespace: ns, Name: name, Object: "{}"}}, nil
 }
 
 func (d *planeDraft) Discard(auth.Identity, project.ProjectInfo) error {

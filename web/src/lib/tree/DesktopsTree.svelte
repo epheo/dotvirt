@@ -6,6 +6,7 @@
 		byProject,
 		count,
 		desktopState,
+		IN_GIT,
 		poolState,
 		stateLine,
 		type DesktopsNamespace,
@@ -22,9 +23,9 @@
 	import RailMore from './RailMore.svelte';
 
 	// The Desktops tree: All desktops, Desktop classes, then projects,
-	// namespaces, and in each its pools and the desktops made one by one. A
-	// pool's desktops are rows of its page, never rows here. Highlights derive
-	// from the URL.
+	// namespaces, and in each its pools and the desktops made one by one, then
+	// those git declares that do not run. A pool's desktops are rows of its
+	// page, never rows here. Highlights derive from the URL.
 	const scope = $derived(scopeFromPath(page.url.pathname));
 	const data = $derived(desktops.value?.synced ? desktops.value : null);
 	const may = $derived(data ? desktops.may : null);
@@ -41,7 +42,13 @@
 
 	let query = $state('');
 	const nsShown = (ns: DesktopsNamespace) =>
-		matches(query, ns.namespace, ...ns.pools.map((p) => p.name), ...ns.desktops.map((d) => d.name));
+		matches(
+			query,
+			ns.namespace,
+			...ns.pools.map((p) => p.name),
+			...ns.desktops.map((d) => d.name),
+			...ns.inGit.map((r) => r.name),
+		);
 	const shown = $derived(
 		groups
 			.map((g) =>
@@ -221,6 +228,24 @@
 					{#if leaves.more > 0}
 						<RailMore href={nsHref} indent={3}>{fmt(leaves.more)} more desktops</RailMore>
 					{/if}
+					{#each ns.inGit as r (`${r.resource}/${r.name}`)}
+						{@const kind = r.resource === 'vdipools' ? 'pool' : 'desktop'}
+						<TreeRow
+							indent={3}
+							active={at(kind, r.namespace, r.name)}
+							href={kind === 'pool'
+								? hrefForScope({ kind, project: g.project, namespace: r.namespace, pool: r.name })
+								: hrefForScope({
+										kind,
+										project: g.project,
+										namespace: r.namespace,
+										desktop: r.name,
+									})}
+						>
+							{#snippet icon()}<StatusDot tone="warn" title={IN_GIT} />{/snippet}
+							<span class="truncate text-side-dim italic">{r.name}</span>
+						</TreeRow>
+					{/each}
 					{#each ns.unlisted.filter((r) => KIND_LINE[r]) as r (r)}
 						<div class="py-1 pl-12 text-xs text-side-dim italic">{KIND_LINE[r]}</div>
 					{/each}

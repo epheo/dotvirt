@@ -11,6 +11,7 @@ import {
 	clusterGate,
 	DESKTOPS_HELD,
 	desktopCreateGate,
+	desktopsOffWhy,
 	desktopGate,
 	desktopGitGate,
 	desktopsGate,
@@ -91,6 +92,16 @@ describe('desktopGitGate', () => {
 		expect(desktopGitGate(pool)).toEqual({ ok: false, why: DESKTOPS_HELD });
 		expect(desktopGitGate(pool, 'update')).toEqual({ ok: false, why: DESKTOPS_HELD });
 	});
+
+	it('says desktops are off where they are, and who turns them on', async () => {
+		await answer({
+			namespace: { namespace: 'web', desktopPool: own(false), desktopsOff: true },
+		});
+		const why =
+			"Desktops are not on in web: a platform admin turns them on from the project's Configure tab.";
+		expect(desktopsOffWhy('web')).toBe(why);
+		expect(desktopGitGate(pool, 'create')).toEqual({ ok: false, why });
+	});
 });
 
 describe('desktopCreateGate', () => {
@@ -104,6 +115,7 @@ describe('desktopCreateGate', () => {
 			ok: true,
 			why: '',
 			namespace: 'db',
+			off: [],
 		});
 		expect(desktopCreateGate('desktop', ['web', 'db']).why).toBe(
 			'You may not create desktops in web.',
@@ -120,6 +132,21 @@ describe('desktopCreateGate', () => {
 		await flush();
 		expect(desktopCreateGate('desktoppool', ['web', 'db']).why).toBe(DESKTOPS_HELD);
 		expect(desktopCreateGate('desktoppool', []).ok).toBe(false);
+	});
+
+	it('names every namespace desktops are off in, where they are off in each', async () => {
+		api.api.capabilities.mockImplementation(async (ns: string) => ({
+			namespace: { namespace: ns, desktopPool: own(false), desktopsOff: true },
+		}));
+		caps.invalidate();
+		desktopCreateGate('desktoppool', ['web', 'db']);
+		await flush();
+		expect(desktopCreateGate('desktoppool', ['web', 'db'])).toEqual({
+			ok: false,
+			why: "Desktops are not on in web, db: a platform admin turns them on from the project's Configure tab.",
+			namespace: '',
+			off: ['web', 'db'],
+		});
 	});
 });
 

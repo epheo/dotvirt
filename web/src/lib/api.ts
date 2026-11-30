@@ -605,6 +605,13 @@ export const api = {
 	// staged as a VM's power is.
 	desktopRunning: (namespace: string, name: string, running: boolean) =>
 		post<DraftView>(`/api/objects/desktop/${enc(namespace)}/${enc(name)}/running`, { running }),
+	// Syncs a pool or a desktop made one by one alone from git, as a VM's
+	// resync does: what applies it once Argo CD gave up on its revision.
+	resyncObject: (resource: string, namespace: string, name: string) =>
+		post<{ application: string; revision: string }>(
+			`/api/objects/${enc(resource)}/${enc(namespace)}/${enc(name)}/resync`,
+			{},
+		),
 	// The VM page's history and restore, for every other declared object.
 	objectHistory: (resource: string, namespace: string, name: string) =>
 		get<gen.Commit[]>(`/api/objects/${enc(resource)}/${enc(namespace)}/${enc(name)}/history`),
