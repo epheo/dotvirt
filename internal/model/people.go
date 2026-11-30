@@ -7,8 +7,8 @@ type People struct {
 	// project's namespaces, each namespace's told only to a caller who may
 	// list its role bindings, as kubectl would show them.
 	Project []Person `json:"project"`
-	// Unseen are the project's namespaces whose grants the caller may not
-	// list.
+	// Unseen are the project's namespaces shown to the caller whose grants
+	// it may not list. One hidden from it is never named.
 	Unseen []string `json:"unseen,omitempty"`
 	// Users and Groups: the cluster serves that kind (OpenShift's
 	// user.openshift.io) and the caller may list it, so a search finds it.

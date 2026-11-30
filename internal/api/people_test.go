@@ -37,9 +37,10 @@ const (
 // group and a grant to a user naming a ServiceAccount; in team-a-prod an
 // operators group. A grant in team-b-dev names bob. served says the cluster
 // serves OpenShift's users and groups: alice (Alice Martin), user-00 to
-// user-24, and the groups team-a-viewers (3) and ops (1). lister may list
-// team-a-dev's role bindings alone; searcher every namespace's, and the
-// users and groups; outsider sees team-a-dev and may list none of them.
+// user-24, and the groups team-a-viewers (3) and ops (1). Every caller sees
+// team-a-dev alone. lister may list team-a-dev's role bindings alone,
+// prodlister team-a-prod's alone; searcher every namespace's, and the users
+// and groups; outsider may list none of them.
 func peopleServer(t *testing.T, served bool) (*Server, *fakeCluster) {
 	t.Helper()
 	sa := netgen.ServiceAccountSubject("openshift-gitops", "dotvirt-p-team-a")
@@ -70,6 +71,8 @@ func peopleServer(t *testing.T, served bool) (*Server, *fakeCluster) {
 		switch {
 		case token == "lister":
 			return bindings && a.Namespace == "team-a-dev"
+		case token == "prodlister":
+			return bindings && a.Namespace == "team-a-prod"
 		case strings.HasPrefix(token, "searcher"):
 			return bindings || people
 		}
@@ -142,32 +145,43 @@ func peopleListed(fc *fakeCluster, path string) int {
 // who may list groups gets each one's member count from its own list.
 func TestPeopleAreWhomTheProjectGrantsInGit(t *testing.T) {
 	s, fc := peopleServer(t, true)
+	// Every caller sees team-a-dev alone: team-a-prod is never named to one.
 	people := func(token string) model.People {
 		t.Helper()
 		rec := do(s, token, http.MethodGet, "/api/people?namespace=team-a-dev", "")
 		wantStatus(t, rec, http.StatusOK)
+		if strings.Contains(rec.Body.String(), "team-a-prod") {
+			t.Errorf("%s was told of a namespace hidden from it: %s", token, rec.Body.String())
+		}
 		return decodeBody[model.People](t, rec)
 	}
 	viewers := model.Person{Kind: "Group", Name: "team-a-viewers", Roles: []string{"view"}}
 	alice := model.Person{Kind: "User", Name: "alice", Roles: []string{"admin", "dotvirt-tenant-desktops"}}
+	ops := model.Person{Kind: "Group", Name: "ops", Roles: []string{"edit"}}
 
 	got := people("lister")
 	if want := []model.Person{viewers, alice}; !peopleEqual(got.Project, want) {
 		t.Errorf("lister's project = %+v, want %+v", got.Project, want)
 	}
-	if !slices.Equal(got.Unseen, []string{"team-a-prod"}) || got.Users || got.Groups {
-		t.Errorf("lister = unseen %v, users %v, groups %v; want team-a-prod unseen, no search", got.Unseen, got.Users, got.Groups)
+	if len(got.Unseen) != 0 || got.Users || got.Groups {
+		t.Errorf("lister = unseen %v, users %v, groups %v; want none unseen, no search", got.Unseen, got.Users, got.Groups)
 	}
 	if peopleListed(fc, usersPath)+peopleListed(fc, groupsPath) != 0 || slices.ContainsFunc(fc.seen(), func(c string) bool { return strings.Contains(c, "rolebindings") }) {
 		t.Errorf("reading who the project grants reached the cluster: %v", fc.seen())
 	}
 
-	if got := people("outsider"); len(got.Project) != 0 || !slices.Equal(got.Unseen, []string{"team-a-dev", "team-a-prod"}) {
-		t.Errorf("outsider = %+v, want nothing it may not list", got)
+	if got := people("outsider"); len(got.Project) != 0 || !slices.Equal(got.Unseen, []string{"team-a-dev"}) {
+		t.Errorf("outsider = %+v, want nothing it may not list, team-a-dev unseen", got)
+	}
+
+	// The role bindings of a namespace hidden from the caller still count
+	// where it may list them, unnamed.
+	if got := people("prodlister"); !peopleEqual(got.Project, []model.Person{ops}) || !slices.Equal(got.Unseen, []string{"team-a-dev"}) {
+		t.Errorf("prodlister = %+v, want ops and team-a-dev unseen", got)
 	}
 
 	got = people("searcher")
-	ops := model.Person{Kind: "Group", Name: "ops", Roles: []string{"edit"}, Members: new(1)}
+	ops.Members = new(1)
 	viewers.Members = new(3)
 	if want := []model.Person{ops, viewers, alice}; !peopleEqual(got.Project, want) || len(got.Unseen) != 0 || !got.Users || !got.Groups {
 		t.Errorf("searcher = %+v, want %+v and the search", got, want)
