@@ -14,6 +14,7 @@ export type Task = {
 	url: string;
 	ok?: boolean; // for 'action'/'migration' rows: success
 	desktop?: boolean; // for 'action' rows: name is a desktop, not a VM
+	pool?: boolean; // for 'action' rows: name is a desktop pool
 	at?: number; // for 'action' rows: timestamp (keeps keys unique)
 	active?: boolean; // for 'migration' rows: still moving
 };
@@ -89,6 +90,7 @@ export function buildTasks(
 			url: '',
 			ok: t.ok,
 			desktop: t.desktop,
+			pool: t.pool,
 			at: Date.parse(t.at),
 		});
 	}

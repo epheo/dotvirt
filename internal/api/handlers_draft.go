@@ -293,6 +293,11 @@ func (s *Server) handleResync(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	// The feed records the attempt under this name.
+	if err := validate.RequireObjectName("VM name", name); err != nil {
+		fail(w, err)
+		return
+	}
 	result, err := s.draft.Resync(r.Context(), sc.id, sc.proj, model.KindVM, ns, name)
 	s.recordTask("Resync", ns, name, sc.id.Username, err == nil)
 	respond(w, result, s.withheld(r.Context(), sc, err))

@@ -1107,11 +1107,13 @@ export interface TaskEntry {
   kind: string; // "op" | "merge"
   verb: string;
   namespace?: string; // empty for node-scoped ops
-  name?: string; // VM, desktop or node name
+  name?: string; // VM, desktop, pool or node name
   /**
-   * Desktop marks an op on a desktop; any other op in a namespace acts on a VM.
+   * Desktop marks an op on a desktop, Pool one on a pool; any other op in a
+   * namespace acts on a VM.
    */
   desktop?: boolean;
+  pool?: boolean;
   project?: string;
   prNumber?: number /* int */;
   prURL?: string;
