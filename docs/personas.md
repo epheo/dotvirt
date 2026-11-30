@@ -99,7 +99,8 @@ It stages one RoleBinding in the platform repo, beside the namespace's admin gra
 | --- | --- | --- |
 | `<ns>-desktops` | `dotvirt-tenant-desktops` | the admin grant's subjects, the project's sync account among them |
 
-Turn desktops on before any pool or desktop is staged in the namespace: until git holds that grant, the project's account may not apply one, so dotvirt refuses to stage it, and its form says so first.
+Turn desktops on before any pool or desktop is staged in the namespace: until git holds that grant, the project's account may not apply one, so dotvirt refuses to stage it.
+A new pool's or desktop's form does not place one there: where its namespace is picked, it says desktops are off, with the one click that stages turning them on for whoever may, else who can, then whether that is staged or proposed, linking the PR.
 That is told to whoever may list the namespace's role bindings, or could make a pool or a desktop there.
 Classes need no such step: the platform repo's account writes them cluster-wide.
 

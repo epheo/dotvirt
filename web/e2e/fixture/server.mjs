@@ -1177,6 +1177,8 @@ async function handleAPI(req, res, url) {
 			);
 		const denied = s.proposalDenied?.[`${m[1]}#${m[2]}`];
 		if (denied) return sendText(res, 403, denied);
+		const scenarioItems = s.proposalItems?.[`${m[1]}#${m[2]}`];
+		if (scenarioItems) return sendJSON(res, 200, { proposal: pr, items: scenarioItems });
 		const items = {
 			41: {
 				kind: 'edit',

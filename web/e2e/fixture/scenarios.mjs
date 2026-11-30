@@ -2644,12 +2644,89 @@ const desktopsoff = {
 	},
 	desktops: { ...deskubeGit, inGit: inGit() },
 };
+// The same, once the caller proposed turning desktops on in web-prod: its
+// own platform PR #79 carries the grant.
+const desktopsoffproposed = {
+	...desktopsoff,
+	name: 'desktopsoffproposed',
+	inventory: {
+		...desktopsoff.inventory,
+		proposals: [
+			...(desktopsoff.inventory.proposals ?? []),
+			{
+				project: 'platform',
+				prNumber: 79,
+				prURL: 'https://forge.example/dotvirt/platform/pulls/79',
+				title: 'Turn desktops on in web-prod',
+				branch: 'dotvirt/proposed/admin/platform-7c7c',
+				by: 'admin',
+				mine: true,
+			},
+		],
+	},
+	proposalItems: {
+		'platform#79': [
+			{
+				kind: 'create',
+				resource: 'rolebinding',
+				namespace: 'web-prod',
+				name: 'web-prod-desktops',
+				changes: [],
+			},
+		],
+	},
+	capabilities: { ...desktopsoff.capabilities, cluster: { platformRead: true } },
+};
+// A project admin where desktops are off in web-prod: told so, as it may
+// list its role bindings, and who turns them on.
+const desktopsoffadmin = {
+	...desktopsoff,
+	name: 'desktopsoffadmin',
+	capabilities: {
+		'web-prod': { ...desktopsoff.capabilities['web-prod'], project: {} },
+	},
+};
 // Desktops on in web-prod since, and Argo CD gave up on de before: a resync
 // applies it.
 const desktopsstalled = {
 	...desktopsgit,
 	name: 'desktopsstalled',
 	desktops: { ...deskubeGit, inGit: inGit() },
+};
+// de once it runs, as hetznet reported it: its pod crash loops, while
+// UnpairPending and UpdatePending read False because all is well.
+const desktopscrash = {
+	...desktopsgit,
+	name: 'desktopscrash',
+	desktops: {
+		...deskubeGit,
+		desktops: [
+			...deskubeGit.desktops,
+			desk('web-prod', 'de', {
+				class: undefined,
+				image: 'quay.io/example/desktop:3',
+				running: true,
+				phase: 'Failed',
+				session: undefined,
+				...gitOf('web-prod/desktops/de.yaml'),
+				conditions: [
+					{ type: 'UnpairPending', status: 'False', reason: 'NoFormerClients' },
+					{ type: 'SeccompFiltered', status: 'True', reason: 'RuntimeDefault' },
+					{ type: 'UpdatePending', status: 'False', reason: 'UpToDate' },
+					{
+						type: 'PodReady',
+						status: 'False',
+						reason: 'CrashLoopBackOff',
+						message:
+							'back-off 5m0s restarting failed container=desktop pod=de-74d5989bf5-69vfd_default(75429a32-4dd2-49d6-b716-1659023f724b)',
+					},
+					{ type: 'NetworkReady', status: 'True', reason: 'Address' },
+					{ type: 'StreamingReady', status: 'False', reason: 'PodNotReady' },
+					{ type: 'Ready', status: 'False', reason: 'Aggregate' },
+				],
+			}),
+		],
+	},
 };
 // The same, to a project viewer, who may resync nothing.
 const desktopsstalledviewer = {
@@ -2875,6 +2952,9 @@ export const scenarios = {
 	desktopsgitheld,
 	desktopsunbound,
 	desktopsoff,
+	desktopsoffproposed,
+	desktopsoffadmin,
+	desktopscrash,
 	desktopsstalled,
 	desktopsstalledviewer,
 	desktopspower,

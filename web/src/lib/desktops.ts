@@ -157,6 +157,32 @@ export interface State {
 export const readyOf = (conditions?: DesktopCondition[]) =>
 	conditions?.find((c) => c.type === 'Ready');
 
+// The parts DeskuBe's Ready aggregates, whose False is a failure, in the
+// order one causes the next: no pod, no address, no stream. UnpairPending and
+// UpdatePending read False when all is well, and SeccompFiltered says how the
+// desktop runs: none of them is why it fails.
+const READY_PARTS = ['PodReady', 'NetworkReady', 'StreamingReady'];
+// Ready's reason when it only sums up its parts.
+const AGGREGATE = ['Aggregate', 'Unknown'];
+
+// failingCondition reports whether c says the desktop fails: Ready, or a part
+// of it, False.
+export const failingCondition = (c: DesktopCondition): boolean =>
+	c.status === 'False' && (c.type === 'Ready' || READY_PARTS.includes(c.type));
+
+// failure is the condition that says why a desktop fails: the part Ready
+// names by its own reason, with that part's message, or Ready itself; where
+// Ready only sums its parts up, the first part that is False.
+export function failure(conditions?: DesktopCondition[]): DesktopCondition | undefined {
+	const parts = READY_PARTS.flatMap(
+		(t) => conditions?.filter((c) => c.type === t && c.status === 'False') ?? [],
+	);
+	const ready = readyOf(conditions);
+	if (ready?.status === 'False' && ready.reason && !AGGREGATE.includes(ready.reason))
+		return parts.find((c) => c.reason === ready.reason) ?? ready;
+	return parts[0];
+}
+
 // Why a condition is False, in words.
 export const why = (c: DesktopCondition, cls?: string): string =>
 	c.reason === 'ClassNotFound' && cls ? `class ${cls} does not exist` : c.message || c.reason || '';
@@ -182,8 +208,7 @@ export function desktopState(d: Desktop): State {
 	const ready = readyOf(d.conditions);
 	if (ready?.status === 'False' && ready.reason === 'ClassNotFound')
 		return { tone: 'danger', label: 'Class missing', missingClass: d.class, note };
-	const failing =
-		d.phase === 'Failed' ? d.conditions?.find((c) => c.status === 'False') : undefined;
+	const failing = d.phase === 'Failed' ? failure(d.conditions) : undefined;
 	return {
 		tone: desktopTone(d.phase),
 		label: d.phase || 'Not read yet',

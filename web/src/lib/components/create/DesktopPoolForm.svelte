@@ -4,7 +4,7 @@
 	import { api, type DesktopAssignment, type DesktopPoolCreate } from '#lib/api.js';
 	import { POOL_NAME_HINT, poolRefusals } from '#lib/desktopspec.js';
 	import { plural } from '#lib/format.js';
-	import { desktopGitGate } from '#lib/gates.js';
+	import { desktopGitGate, desktopPlaceHeld, desktopsOffPlace } from '#lib/gates.js';
 	import { CHECKING } from '#lib/state/caps.svelte.js';
 	import { action } from '#lib/resource.svelte.js';
 	import { rowList } from '#lib/rowlist.svelte.js';
@@ -14,6 +14,7 @@
 	import Button from '../Button.svelte';
 	import Consequence from '../Consequence.svelte';
 	import DesktopClassField from './DesktopClassField.svelte';
+	import DesktopsOffNotice from './DesktopsOffNotice.svelte';
 	import PlacePicker from './PlacePicker.svelte';
 	import SheetBody from './SheetBody.svelte';
 	import SheetFooter from './SheetFooter.svelte';
@@ -82,7 +83,7 @@
 	const missing = $derived.by(() => {
 		const m: string[] = [];
 		// The place, and what holds it back, come first: no other field fixes them.
-		const held = !namespace ? 'Pick a project and namespace' : gate.ok ? '' : gate.why;
+		const held = desktopPlaceHeld(namespace, gate);
 		if (held && held !== CHECKING) m.push(held);
 		if (!name) m.push('Name the pool');
 		else if (taken) m.push(`${name} is taken in ${namespace}`);
@@ -127,9 +128,16 @@
 			</div>
 			<div class="flex min-w-0 flex-col gap-1.5">
 				<label class={LABEL} for="dp-where">Project and namespace</label>
-				<PlacePicker id="dp-where" bind:value={namespace} namespaces={places} first={opener} />
+				<PlacePicker
+					id="dp-where"
+					bind:value={namespace}
+					namespaces={places}
+					first={opener}
+					held={desktopsOffPlace}
+				/>
 			</div>
 		</div>
+		<DesktopsOffNotice {namespace} />
 
 		<div class="grid grid-cols-1 gap-4 sm:grid-cols-3">
 			<DesktopClassField id="dp-class" bind:value={cls} />

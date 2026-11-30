@@ -175,7 +175,19 @@ export const DESKTOPS_HELD =
 // account could not apply it. Told where the server tells it, with who acts.
 export const DESKTOPS_OFF_FIX = "a platform admin turns them on from the project's Configure tab.";
 export const desktopsOffWhy = (namespace: string) =>
-	`Desktops are not on in ${namespace}: ${DESKTOPS_OFF_FIX}`;
+	`Desktops are off in ${namespace}: ${DESKTOPS_OFF_FIX}`;
+// What holds a new pool or desktop back from namespace, for its form's
+// submit, gate being the create's there. Where desktops are off the form's
+// notice carries the fix, so the submit asks only for another place.
+export function desktopPlaceHeld(namespace: string, gate: Gate): string {
+	if (!namespace) return 'Pick a project and namespace';
+	if (gate.ok) return '';
+	return caps.ns(namespace)?.desktopsOff ? 'Pick a namespace where desktops are on' : gate.why;
+}
+// A namespace a new pool or desktop cannot be placed in, as far as answers
+// already read say: a list of places reads none of its own.
+export const desktopsOffPlace = (namespace: string) =>
+	caps.known(namespace)?.desktopsOff ? 'desktops off' : '';
 
 // A pool's or a desktop's verdict on one of the object routes' writes, adopt
 // by default, said apart where only the sync account's setup, or desktops
@@ -212,7 +224,7 @@ export function desktopCreateGate(
 		: whys.includes(DESKTOPS_HELD)
 			? DESKTOPS_HELD
 			: off.length === whys.length && off.length
-				? `Desktops are not on in ${off.join(', ')}: ${DESKTOPS_OFF_FIX}`
+				? `Desktops are off in ${off.join(', ')}: ${DESKTOPS_OFF_FIX}`
 				: (whys[0] ?? '');
 	return { ok: false, why, namespace: '', off };
 }

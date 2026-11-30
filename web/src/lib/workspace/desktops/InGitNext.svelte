@@ -48,12 +48,12 @@
 
 {#if step.step === 'off' && compact}
 	<span>
-		Desktops are not on here.
+		Desktops are off here.
 		{#if turnOn}<a class={LINK} href={configure}>Turn them on</a>{/if}
 	</span>
 {:else if step.step === 'off'}
 	<span>
-		Desktops are not on in {row.namespace}:
+		Desktops are off in {row.namespace}:
 		{#if turnOn}
 			turn them on from <a class={LINK} href={configure}>the project's Configure tab</a>.
 		{:else}

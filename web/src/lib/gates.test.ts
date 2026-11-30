@@ -98,7 +98,7 @@ describe('desktopGitGate', () => {
 			namespace: { namespace: 'web', desktopPool: own(false), desktopsOff: true },
 		});
 		const why =
-			"Desktops are not on in web: a platform admin turns them on from the project's Configure tab.";
+			"Desktops are off in web: a platform admin turns them on from the project's Configure tab.";
 		expect(desktopsOffWhy('web')).toBe(why);
 		expect(desktopGitGate(pool, 'create')).toEqual({ ok: false, why });
 	});
@@ -143,7 +143,7 @@ describe('desktopCreateGate', () => {
 		await flush();
 		expect(desktopCreateGate('desktoppool', ['web', 'db'])).toEqual({
 			ok: false,
-			why: "Desktops are not on in web, db: a platform admin turns them on from the project's Configure tab.",
+			why: "Desktops are off in web, db: a platform admin turns them on from the project's Configure tab.",
 			namespace: '',
 			off: ['web', 'db'],
 		});

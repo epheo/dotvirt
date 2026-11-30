@@ -2,6 +2,7 @@
 	import {
 		desktopRef,
 		desktopState,
+		failingCondition,
 		IN_GIT,
 		joinClaims,
 		sessionLabel,
@@ -180,7 +181,7 @@
 							{#each desktop.conditions as c (c.type)}
 								<div class={ROW}>
 									<dt class="text-ink-muted">{c.type}</dt>
-									<dd class={c.status === 'False' ? 'text-warn-ink' : ''}>
+									<dd class={failingCondition(c) ? 'text-warn-ink' : ''}>
 										{c.status === 'True'
 											? 'Yes'
 											: c.status === 'False'
