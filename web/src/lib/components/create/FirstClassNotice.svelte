@@ -3,8 +3,11 @@
 	import type { ClassOffer } from '#lib/classoffer.svelte.js';
 	import { clusterObjectGate } from '#lib/gates.js';
 	import {
+		FirstDesktopClassCPU,
 		FirstDesktopClassIdle,
 		FirstDesktopClassImage,
+		FirstDesktopClassMemory,
+		FirstDesktopClassMemoryLimit,
 		FirstDesktopClassName,
 		FirstDesktopClassNestedSandboxes,
 	} from '#lib/model.gen.js';
@@ -27,6 +30,10 @@
 				image: FirstDesktopClassImage,
 				idleTimeout: FirstDesktopClassIdle,
 				nestedSandboxes: FirstDesktopClassNestedSandboxes,
+				resources: {
+					requests: { cpu: FirstDesktopClassCPU, memory: FirstDesktopClassMemory },
+					limits: { memory: FirstDesktopClassMemoryLimit },
+				},
 			});
 			ui.toastStaged(`Class ${FirstDesktopClassName} staged in the platform draft.`);
 		});
@@ -41,9 +48,10 @@
 				Add {FirstDesktopClassName}
 			</Button>
 			<span class="basis-full text-xs">
-				DeskuBe's own: <span class="font-mono break-all">{FirstDesktopClassImage}</span>, with the
-				nested sandboxes its Chromium needs, stopping after {FirstDesktopClassIdle} idle, staged in the
-				platform draft.
+				DeskuBe's own: <span class="font-mono break-all">{FirstDesktopClassImage}</span>, each
+				desktop asking {FirstDesktopClassCPU} CPU and {FirstDesktopClassMemory} of memory, at most
+				{FirstDesktopClassMemoryLimit}, with the nested sandboxes its Chromium needs, stopping after
+				{FirstDesktopClassIdle} idle, staged in the platform draft.
 			</span>
 		{:else}
 			<span>No desktop class yet: a platform admin adds one from Desktops, Classes.</span>

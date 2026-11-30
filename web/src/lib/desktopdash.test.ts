@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import type { Desktop, DesktopClaim, DesktopPool, Desktops } from './api';
+import type { Desktop, DesktopClaim, DesktopPod, DesktopPool, DesktopSize, Desktops } from './api';
 import {
 	activity,
 	attention,
+	desktopSize,
 	glance,
 	healthLines,
 	homesSoon,
@@ -12,6 +13,7 @@ import {
 	served,
 	sessionsNow,
 	sizeLine,
+	sizeUnset,
 	streamLines,
 	unlinked,
 	updatesWaiting,
@@ -191,6 +193,15 @@ describe('sessions and the portal', () => {
 		expect(sessionsNow(d).map((s) => s.row.desktop.name)).toEqual(['old', 'new', 'idle']);
 		expect(activity(d.desktops[2], NOW)).toBe('idle 52 min');
 		expect(activity(d.desktops[0], NOW)).toBe('active');
+		expect(activity(d.desktops[3], NOW)).toBe('no session yet');
+	});
+
+	it('says no session yet of a desktop whose lastActive dates its getting Ready', () => {
+		const fresh = desktop('qa-desk2', { session: 'free', lastActive: ago(0), noSessionYet: true });
+		expect(activity(fresh, NOW)).toBe('no session yet');
+		const d = pull({ desktops: [{ ...fresh, owner: 'erin' }] });
+		expect(sessionsNow(d).map((s) => activity(s.row.desktop, NOW))).toEqual(['no session yet']);
+		expect(activity({ ...fresh, noSessionYet: false }, NOW)).toBe('idle 0 s');
 	});
 
 	it('tells the namespaces the portal links from the desktops alone', () => {
@@ -272,5 +283,40 @@ describe('words', () => {
 			'An update waits for the session to end.',
 			'Linked by the portal.',
 		]);
+	});
+
+	it("says a desktop's size as its desktop container sets it, never the bridge's", () => {
+		const GiB = 2 ** 30;
+		const pod = (requests: DesktopSize, limits: DesktopSize): DesktopPod => ({
+			restarts: 0,
+			requests,
+			limits,
+		});
+		const office = desktop('a', { class: 'office' });
+		const cls = { name: 'office', image: 'quay.io/x:1' };
+		const sized = pod(
+			{ cpu: 2, memory: 4 * GiB, gpu: { 'nvidia.com/gpu': 1 } },
+			{ memory: 4 * GiB, gpu: { 'nvidia.com/gpu': 1 } },
+		);
+		expect(desktopSize(office, sized, cls)).toBe(
+			'Requests 2 CPU, 4.0 GiB, 1 nvidia.com/gpu; limits 4.0 GiB',
+		);
+		expect(desktopSize(office, pod({ cpu: 2 }, {}), cls)).toBe('Requests 2 CPU; no limit');
+		expect(sizeUnset(office, sized)).toBe('');
+
+		// A class with no resources: its pod holds the bridge's share alone.
+		const bare = pod({}, {});
+		expect(desktopSize(office, bare, cls)).toBe('Not set by its class');
+		expect(sizeUnset(office, bare)).toBe('size not set by its class');
+		expect(desktopSize(desktop('b'), bare)).toBe('Not set in its manifest');
+		expect(sizeUnset(desktop('b'), bare)).toBe('size not set in its manifest');
+
+		// No pod read: what it, else its class, asks; never a guess.
+		expect(sizeUnset(office, undefined)).toBe('');
+		expect(desktopSize(office, undefined, { ...cls, size: { cpu: 2, memory: 4 * GiB } })).toBe(
+			'2 CPU, 4.0 GiB',
+		);
+		expect(desktopSize(office, undefined, cls)).toBe('Not set by its class');
+		expect(desktopSize(office, undefined, undefined)).toBe("Its class's");
 	});
 });

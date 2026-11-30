@@ -179,6 +179,10 @@ type Desktop struct {
 	// Empty while a session runs: DeskuBe rewrites it every probe then, and
 	// each rewrite would move every reader's frame.
 	LastActive string `json:"lastActive,omitempty"`
+	// NoSessionYet: Ready, and no session seen since it got so. Its
+	// LastActive is then unset, or still the time it got Ready, which is no
+	// use of it.
+	NoSessionYet bool `json:"noSessionYet,omitempty"`
 	// Stream is what Sunshine logged of the session's stream, nil while
 	// none runs.
 	Stream *DesktopStream `json:"stream,omitempty"`
@@ -257,16 +261,18 @@ type DesktopUsage struct {
 	// (PodsUnlisted).
 	Pod          *DesktopPod `json:"pod,omitempty"`
 	PodsUnlisted bool        `json:"podsUnlisted,omitempty"`
-	// CPU is cores and Memory bytes in use now, Total the pod's limit, else
-	// its request; Home is the home volume's bytes used of its capacity.
-	// Each is nil without a sample.
+	// CPU is cores and Memory bytes its desktop container uses now, Total
+	// that container's limit, else its request, 0 for neither; Home is the
+	// home volume's bytes used of its capacity. Each is nil without a sample.
 	CPU         *UsageMetric  `json:"cpu,omitempty"`
 	Memory      *UsageMetric  `json:"memory,omitempty"`
 	Home        *UsageMetric  `json:"home,omitempty"`
 	Unavailable MetricsReason `json:"unavailable,omitempty"`
 }
 
-// DesktopPod is the pod a desktop runs in.
+// DesktopPod is the pod a desktop runs in. Requests and Limits are its
+// desktop container's alone: the web bridge beside it asks a share of its
+// own, which is no size of the desktop's.
 type DesktopPod struct {
 	Node     string      `json:"node,omitempty"`
 	Started  string      `json:"started,omitempty"`
@@ -366,17 +372,32 @@ type DesktopClassCreate struct {
 	// own, each desktop in a user namespace of its own (DeskuBe's
 	// spec.nestedSandboxes).
 	NestedSandboxes bool `json:"nestedSandboxes,omitempty"`
+	// Resources is its desktops' spec.resources, written as the class is
+	// made: no form edits it, so an edit leaves git's.
+	Resources *DesktopResources `json:"resources,omitempty"`
+}
+
+// DesktopResources is a desktop container's requests and limits, each a
+// quantity by resource name, as Kubernetes writes them ("2", "4Gi").
+type DesktopResources struct {
+	Requests map[string]string `json:"requests,omitempty"`
+	Limits   map[string]string `json:"limits,omitempty"`
 }
 
 const (
-	// FirstDesktopClassName, its idle timeout and nested sandboxes are the
-	// class a form offers in one click where none exists: DeskuBe's own, as
-	// its README's Classes section and config/samples/vdi_v1alpha1_vdiclass.yaml
+	// FirstDesktopClassName, its idle timeout, size and nested sandboxes are
+	// the class a form offers in one click where none exists: DeskuBe's own,
+	// as its README's Classes section and config/samples/vdi_v1alpha1_vdiclass.yaml
 	// declare it. Its nested sandboxes are what its image's Chromium needs,
 	// as DeskuBe and the deskube-images README say.
 	FirstDesktopClassName            = "desktop"
 	FirstDesktopClassIdle            = "1h"
 	FirstDesktopClassNestedSandboxes = true
+	FirstDesktopClassCPU             = "2"
+	FirstDesktopClassMemory          = "4Gi"
+	// No CPU limit: DeskuBe requests CPU rather than caps it, as a throttled
+	// desktop stutters.
+	FirstDesktopClassMemoryLimit = "4Gi"
 )
 
 // FirstDesktopClassImage is DeskuBe's default desktop image, the one place

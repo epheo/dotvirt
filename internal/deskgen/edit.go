@@ -52,14 +52,19 @@ func Read(k model.Kind, doc []byte, namespace, name string) (any, error) {
 		out = model.DesktopCreate{Namespace: namespace, Name: name, Class: d.Spec.Class, Image: d.Spec.Image, Owner: d.Spec.Owner,
 			Running: d.Spec.Running == nil || *d.Spec.Running}
 	case model.KindVdiClass:
+		// Not its resources, which no form edits: a quantity git writes as a
+		// number would refuse the whole form.
 		var d struct {
-			Spec model.DesktopClassCreate `json:"spec"`
+			Spec struct {
+				Image           string `json:"image"`
+				IdleTimeout     string `json:"idleTimeout"`
+				NestedSandboxes bool   `json:"nestedSandboxes"`
+			} `json:"spec"`
 		}
 		if err := yaml.Unmarshal(doc, &d); err != nil {
 			return nil, err
 		}
-		d.Spec.Name = name
-		out = d.Spec
+		out = model.DesktopClassCreate{Name: name, Image: d.Spec.Image, IdleTimeout: d.Spec.IdleTimeout, NestedSandboxes: d.Spec.NestedSandboxes}
 	default:
 		return nil, fmt.Errorf("no form edits a %s", k.Kind)
 	}

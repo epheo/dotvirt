@@ -2436,6 +2436,26 @@ const desktops = {
 	people: deskPeople,
 	clusterPeople,
 };
+// carol-dev, of class office which sets no size, got Ready and was never
+// used: its pod holds the web bridge's share alone, never its size.
+const desktopsunsized = {
+	...desktops,
+	name: 'desktopsunsized',
+	desktops: {
+		...deskube,
+		desktops: deskube.desktops.map((d) =>
+			d.name === 'carol-dev' ? { ...d, lastActive: iso(0), noSessionYet: true } : d,
+		),
+	},
+	deskUsage: {
+		'web-prod/carol-dev': {
+			updated: Math.floor(now().getTime() / 1000),
+			pod: { node: 'worker-1', started: iso(1), restarts: 0, requests: {}, limits: {} },
+			cpu: { used: 0.02 },
+			memory: { used: 81 * 2 ** 20 },
+		},
+	},
+};
 // A project persona: pools and claims where it may list them, never desktops
 // nor classes; in db-prod it may list nothing.
 const unlisted = (namespace, ...resources) =>
@@ -2575,7 +2595,8 @@ const desktopsunserved = {
 // What the Desktops overview and pages read: design is full with bob and
 // carol waiting, gina's home goes in 2 days and her update waits for her
 // session; qa-desk's image needs what class office does not set; eng-gpu's
-// sync failed; brave streams on a GPU; batch-prod is on and not served.
+// sync failed; brave streams on a GPU; render-1 got Ready 20 min ago and was
+// never used; batch-prod is on and not served.
 const GiB = 2 ** 30;
 const ahead = (days) => new Date(now().getTime() + days * 86_400_000).toISOString();
 const linked = (ns, name) => [`https://desktops.example/desktops/${ns}/${name}`];
@@ -2703,7 +2724,12 @@ const dash = {
 			sourceFile: 'web-prod/desktops/qa-desk.yaml',
 			sync: 'Synced',
 		}),
-		desk('batch-prod', 'render-1', { class: 'gpu', owner: 'frank' }),
+		desk('batch-prod', 'render-1', {
+			class: 'gpu',
+			owner: 'frank',
+			lastActive: iso(20),
+			noSessionYet: true,
+		}),
 	],
 	claims: [
 		dashClaim('web-prod', 'design-alice', { pool: 'design', desktop: 'design-1' }),
@@ -3321,6 +3347,7 @@ const replicatedquota = {
 
 export const scenarios = {
 	desktops,
+	desktopsunsized,
 	desktopsviewer,
 	desktopsunread,
 	desktopsrefused,

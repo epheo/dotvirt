@@ -111,12 +111,17 @@ func DesktopManifest(s model.DesktopCreate) (path string, content []byte, err er
 	return render(DesktopForm(s))
 }
 
-// ClassManifest renders a new class, cluster-wide.
+// ClassManifest renders a new class, cluster-wide, its resources with it:
+// no form edits those, so they stay out of its Form.
 func ClassManifest(s model.DesktopClassCreate) (path string, content []byte, err error) {
 	if err := validate.RequireDNS1123("name", s.Name); err != nil {
 		return "", nil, err
 	}
-	return render(ClassForm(s))
+	f := ClassForm(s)
+	if r := s.Resources; r != nil && len(r.Requests)+len(r.Limits) > 0 {
+		f.Set["resources"] = r
+	}
+	return render(f)
 }
 
 func placed(namespace, name string) error {

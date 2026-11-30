@@ -61,8 +61,8 @@ test('the overview says what needs a person, each with its one click', async ({ 
 	await expect(sessions).toHaveText([
 		/^alice\s*design-1\s*design\s*2h \d+m\s*active\s*1920x1080, CPU encoder$/,
 		/^epheo\s*brave\s*one by one\s*\d+m\s*active\s*2560x1440, GPU encoder$/,
-		/^frank\s*render-1/,
 		/^gina\s*design-2\s*design\s*-\s*idle \d+ min/,
+		/^frank\s*render-1\s*one by one\s*-\s*no session yet/,
 		/^dave\s*eng-gpu-1/,
 	]);
 	await expect(
@@ -128,7 +128,7 @@ test("a desktop's page says its session, stream, use and home, never its screen"
 		/Used\s*12\.0 GiB\s*of 50\.0 GiB\s*Kept until the desktop is deleted\./,
 	);
 	await expect(main.getByRole('region', { name: 'Desktop', exact: true })).toContainText(
-		/Size\s*4 CPU, 8\.0 GiB, 1 nvidia\.com\/gpu\s*Runs on\s*worker-1, up \d+m, 0 restarts/,
+		/Size\s*Requests 4 CPU, 8\.0 GiB, 1 nvidia\.com\/gpu; limits 4 CPU, 8\.0 GiB\s*Runs on\s*worker-1, up \d+m, 0 restarts/,
 	);
 	await expect(main.getByRole('region', { name: 'Events' })).toContainText(
 		'Started container desktop',
@@ -148,5 +148,23 @@ test("a desktop's page says its session, stream, use and home, never its screen"
 	);
 	await expect(main.getByRole('region', { name: 'Home' })).toContainText(
 		/Deleted with its claim in 2 days, unless used before\./,
+	);
+});
+
+test('a desktop never used says so, and its class setting no size, never the bridge share', async ({
+	page,
+}) => {
+	await setScenario(page, 'desktopsunsized');
+	await login(page);
+	await page.goto('/desktops/team-web/web-prod/desktop/carol-dev');
+	const main = page.locator('main');
+	await expect(main.getByRole('region', { name: 'Session' })).toContainText(
+		/Activity\s*no session yet/,
+	);
+	await expect(main.getByRole('region', { name: 'Usage' })).toContainText(
+		/CPU now\s*0\.02 cores, size not set by its class.*Memory now\s*81\.0 MiB, size not set by its class/,
+	);
+	await expect(main.getByRole('region', { name: 'Desktop', exact: true })).toContainText(
+		/Size\s*Not set by its class\s*Runs on/,
 	);
 });

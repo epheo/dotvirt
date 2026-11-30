@@ -61,8 +61,9 @@ func TestCapacityCountsRequestsAndExtendedResources(t *testing.T) {
 	}
 }
 
-// A desktop's usage sums its pod's containers, matched by the Deployment's
-// pod names; its home is its own claim's volume.
+// A desktop's usage is its desktop container's, never the web bridge's
+// beside it, in pods matched by the Deployment's pod names; its home is its
+// own claim's volume.
 func TestDesktopUsageReadsItsPodAndHome(t *testing.T) {
 	srv, asked := vectorServer(t, map[string]string{
 		"container_cpu_usage_seconds_total":   `[{"metric":{},"value":[100,"1.25"]}]`,
@@ -80,6 +81,9 @@ func TestDesktopUsageReadsItsPodAndHome(t *testing.T) {
 	for _, q := range asked() {
 		if strings.Contains(q, "container_") && !strings.Contains(q, `pod=~"brave\\.1-[a-z0-9]+-[a-z0-9]+"`) {
 			t.Errorf("a pod query matches other pods: %s", q)
+		}
+		if strings.Contains(q, "container_") && !strings.Contains(q, `,container="desktop"}`) {
+			t.Errorf("a pod query reads other containers: %s", q)
 		}
 		if strings.Contains(q, "kubelet_volume") && !strings.Contains(q, `persistentvolumeclaim="brave.1-home"`) {
 			t.Errorf("a home query reads another volume: %s", q)

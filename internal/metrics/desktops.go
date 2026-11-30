@@ -56,18 +56,23 @@ func desktopPods(name string) string { return fmt.Sprintf(`pod=~%q`, podPattern(
 // names it.
 func homeClaim(name string) string { return name + "-home" }
 
-// DesktopUsage is what desktop ns/name uses now: its pod's CPU and memory,
-// and its home's bytes. Each value absent without a sample: a stopped
-// desktop has no pod, and a home no kubelet mounts has no volume stats.
-// Read as who, pinned to ns for a caller who may not query wide; cached
-// like a VM's usage.
+// desktopContainer is the container DeskuBe runs a desktop in: its use is
+// weighed against that container's own size, which the web bridge beside it
+// is no part of.
+const desktopContainer = "desktop"
+
+// DesktopUsage is what desktop ns/name uses now: its desktop container's CPU
+// and memory, and its home's bytes. Each value absent without a sample: a
+// stopped desktop has no pod, and a home no kubelet mounts has no volume
+// stats. Read as who, pinned to ns for a caller who may not query wide;
+// cached like a VM's usage.
 func (c *Client) DesktopUsage(ctx context.Context, who Caller, ns, name string) (model.DesktopUsage, error) {
 	if gap := c.unserved(who, 1); gap != "" {
 		return model.DesktopUsage{Updated: time.Now().Unix(), Unavailable: gap}, nil
 	}
 	return cached(ctx, c, c.desktopUsage, who, vmTTL, ns+"/"+name, func(ctx context.Context) (model.DesktopUsage, outcome) {
 		r, at := c.read(who.Token), who.in(ns)
-		pod := fmt.Sprintf(`namespace=%q,%s,container!="",container!="POD"`, ns, desktopPods(name))
+		pod := fmt.Sprintf(`namespace=%q,%s,container=%q`, ns, desktopPods(name), desktopContainer)
 		home := fmt.Sprintf(`{namespace=%q,persistentvolumeclaim=%q}`, ns, homeClaim(name))
 		var cpu, mem, used, capacity []labeledValue
 		parallel(

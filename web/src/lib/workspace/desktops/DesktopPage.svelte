@@ -3,10 +3,11 @@
 	import { api, type DesktopUsage, type Event } from '#lib/api.js';
 	import {
 		activity,
+		desktopSize,
 		gpuOf,
 		healthLines,
 		idleStop,
-		sizeLine,
+		sizeUnset,
 		streamLines,
 		within,
 	} from '#lib/desktopdash.js';
@@ -110,10 +111,6 @@
 	const u = $derived(usage.data);
 	const gap = $derived(u ? metricsGap(u.unavailable) : '');
 	const pod = $derived(u?.pod);
-	// What its pod requests, else what it asks for itself, else its class.
-	const size = $derived(
-		pod?.requests.cpu || pod?.requests.memory ? pod.requests : (desktop?.size ?? cls?.size),
-	);
 
 	const context = $derived.by(() => {
 		if (declared) return `Desktop in ${declared.namespace}`;
@@ -141,12 +138,14 @@
 	{#if row}<DesktopActions {row} />{/if}
 {/snippet}
 
-{#snippet meter(label: string, used: number, total: number, fmt: (v: number) => string)}
+{#snippet meter(label: string, used: number, total: number, fmt: (v: number) => string, unset = '')}
 	<div>
 		<div class="flex justify-between text-xs">
 			<span class="text-ink-muted">{label}</span>
 			<span class="text-ink-soft">
-				{fmt(used)}{#if total}<span class="text-ink-faint">{` of ${fmt(total)}`}</span>{/if}
+				{fmt(used)}{#if total || unset}<span class="text-ink-faint">
+						{total ? ` of ${fmt(total)}` : `, ${unset}`}
+					</span>{/if}
 			</span>
 		</div>
 		{#if total}
@@ -293,17 +292,20 @@
 						{:else if u}
 							<MetricsGap reason={u.unavailable} />
 							{#if u.cpu || u.memory}
+								{@const unset = sizeUnset(desktop, pod)}
 								{#if u.cpu}{@render meter(
 										'CPU now',
 										u.cpu.used,
 										u.cpu.total ?? 0,
 										(v) => `${cores(v)} cores`,
+										unset,
 									)}{/if}
 								{#if u.memory}{@render meter(
 										'Memory now',
 										u.memory.used,
 										u.memory.total ?? 0,
 										bytes,
+										unset,
 									)}{/if}
 							{:else}
 								<p class="text-ink-muted">
@@ -390,7 +392,7 @@
 						</div>
 						<div class={ROW}>
 							<dt class="text-ink-muted">Size</dt>
-							<dd>{sizeLine(size) || 'Not set'}</dd>
+							<dd>{desktopSize(desktop, pod, cls)}</dd>
 						</div>
 						<div class={ROW}>
 							<dt class="text-ink-muted">Runs on</dt>

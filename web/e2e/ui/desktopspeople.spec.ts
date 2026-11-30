@@ -186,6 +186,7 @@ test("with no class yet, a class author adds DeskuBe's own in one click", async 
 		image: FirstDesktopClassImage,
 		idleTimeout: '1h',
 		nestedSandboxes: true,
+		resources: { requests: { cpu: '2', memory: '4Gi' }, limits: { memory: '4Gi' } },
 	});
 	await expect(s.getByLabel('Class', { exact: true })).toHaveValue('desktop');
 	await expect(
