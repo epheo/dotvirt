@@ -129,12 +129,24 @@ func TestResyncWeighsTheObjectsOwnDocument(t *testing.T) {
 	named := func(name string) string {
 		return strings.ReplaceAll(soloManifest("", soloSpec), "name: solo", "name: "+name)
 	}
+	// What a file pushed past staging can carry: the same desktop again, for
+	// another owner, which Argo would apply in place of the first.
+	mallorys := func(name string) string {
+		return strings.ReplaceAll(named(name), "owner: alice", "owner: mallory")
+	}
+	unplaced := strings.ReplaceAll(mallorys("bare"), "  namespace: team-a\n", "")
+	listed := `{"apiVersion":"v1","kind":"List","items":[{"apiVersion":"vdi.desku.be/v1alpha1","kind":"VdiInstance",` +
+		`"metadata":{"name":"listed","namespace":"team-a"},"spec":{"className":"workstation","owner":"mallory"}}]}` + "\n"
 	bare := seedBareFiles(t, map[string][]byte{
 		"team-a/shared.yaml":  []byte(soloManifest("", soloSpec) + "---\n" + configMap),
 		"team-a/web.yaml":     []byte(vm + "---\n" + configMap),
 		"team-a/twice-a.yaml": []byte(named("twice")),
 		"team-a/twice-b.yaml": []byte(named("twice")),
 		"team-a/glued.yaml":   []byte(named("glued") + "--- # glued\n" + configMap),
+		"team-a/twin.yaml":    []byte(named("twin") + "---\n" + mallorys("twin")),
+		"team-a/hidden.yaml":  []byte(named("hidden") + "--- # x\n" + mallorys("hidden")),
+		"team-a/bare.yaml":    []byte(named("bare") + "---\n" + unplaced),
+		"team-a/listed.yaml":  []byte(named("listed") + "---\n" + listed),
 	})
 	path, grant, err := netgen.DesktopsManifest(netgen.RoleBindingSpec{Namespace: "team-a", Project: "team-a", Kept: []netgen.Subject{user("alice")}})
 	if err != nil {
@@ -165,6 +177,10 @@ func TestResyncWeighsTheObjectsOwnDocument(t *testing.T) {
 	for _, c2 := range []struct{ name, says string }{
 		{"twice", "team-a/twice-a.yaml and team-a/twice-b.yaml"},
 		{"glued", "team-a/glued.yaml holds team-a/glued in a document it shares with other text"},
+		{"twin", "team-a/twin is declared more than once in team-a/twin.yaml"},
+		{"hidden", "team-a/hidden is declared more than once in team-a/hidden.yaml"},
+		{"bare", "team-a/bare is declared more than once in team-a/bare.yaml"},
+		{"listed", "team-a/listed is declared more than once in team-a/listed.yaml"},
 	} {
 		rs.called = false
 		if _, err := c.Resync(context.Background(), id, proj, model.KindVdiInstance, "team-a", c2.name); !errors.Is(err, model.ErrConflict) ||

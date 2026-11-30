@@ -753,6 +753,57 @@ func argoObjects(path string, content []byte) ([]object, error) {
 	return objs, nil
 }
 
+// argoDeclares is each body Argo reads in content as kind namespace/name:
+// decoded as argoObjects decodes, documents of any kind, a List's items
+// unpacked as Argo unpacks them. A document without a namespace counts
+// wherever its namespace falls: Argo places it in the Application's
+// destination, which the file does not say.
+func argoDeclares(content []byte, kind model.Kind, namespace, name string) ([]map[string]any, error) {
+	var out []map[string]any
+	var match func(body map[string]any)
+	match = func(body map[string]any) {
+		if items, ok := body["items"].([]any); ok {
+			for _, it := range items {
+				if item, ok := it.(map[string]any); ok {
+					match(item)
+				}
+			}
+			return
+		}
+		apiVersion, _ := body["apiVersion"].(string)
+		group, _, ok := strings.Cut(apiVersion, "/")
+		if !ok {
+			group = ""
+		}
+		meta, _ := body["metadata"].(map[string]any)
+		n, _ := meta["name"].(string)
+		ns, _ := meta["namespace"].(string)
+		if group == kind.Group && body["kind"] == kind.Kind && n == name && (kind.ClusterScoped || ns == "" || ns == namespace) {
+			out = append(out, body)
+		}
+	}
+	dec := utilyaml.NewYAMLOrJSONDecoder(bytes.NewReader(content), 4096)
+	for {
+		var ext runtime.RawExtension
+		err := dec.Decode(&ext)
+		if errors.Is(err, io.EOF) {
+			return out, nil
+		}
+		if err != nil {
+			return nil, fmt.Errorf("does not parse: %v", err)
+		}
+		raw := bytes.TrimSpace(ext.Raw)
+		if len(raw) == 0 || bytes.Equal(raw, []byte("null")) {
+			continue
+		}
+		var body map[string]any
+		if err := json.Unmarshal(raw, &body); err != nil {
+			return nil, fmt.Errorf("holds a document that is not an object")
+		}
+		match(body)
+	}
+}
+
 // objectOf is one decoded document as an object of a managed kind.
 func objectOf(path string, body map[string]any) (object, error) {
 	if _, ok := body["items"]; ok {

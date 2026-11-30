@@ -3,6 +3,7 @@ package changeset
 import (
 	"encoding/json"
 	"fmt"
+	"reflect"
 	"strings"
 
 	"github.com/epheo/dotvirt/internal/model"
@@ -120,7 +121,9 @@ func (c *Coordinator) ResyncNeeds(proj project.ProjectInfo, kind model.Kind, nam
 
 // resyncObject is the object of kind namespace/name as its own document in
 // git declares it, read as Argo reads it. Refused: an object several files
-// declare, and one no separator sets apart from other text in its file.
+// declare, or its file twice as Argo reads the whole of it (Argo applies the
+// last, not the one weighed), and one no separator sets apart from other text
+// in its file.
 func (c *Coordinator) resyncObject(proj project.ProjectInfo, kind model.Kind, namespace, name string) (object, error) {
 	read, err := c.read(proj)
 	if err != nil {
@@ -146,6 +149,14 @@ func (c *Coordinator) resyncObject(proj project.ProjectInfo, kind model.Kind, na
 	if err != nil {
 		return object{}, err
 	}
+	twice := fmt.Errorf("%w: %s/%s is declared more than once in %s as Argo reads it; keep one declaration in git", model.ErrConflict, namespace, name, path)
+	applied, err := argoDeclares(content, kind, namespace, name)
+	if err != nil {
+		return object{}, fmt.Errorf("%w: %s %v; change it in git", model.ErrConflict, path, err)
+	}
+	if len(applied) != 1 {
+		return object{}, twice
+	}
 	doc, ok := ownDocument(path, content, GroupRef{ObjectRef: ref, Group: kind.Group})
 	if !ok {
 		return object{}, fmt.Errorf("%w: %s holds %s in a document it shares with other text; set it apart with a document separator in git",
@@ -157,6 +168,9 @@ func (c *Coordinator) resyncObject(proj project.ProjectInfo, kind model.Kind, na
 	}
 	if len(objs) != 1 || objs[0].kind != kind || objs[0].ref != ref {
 		return object{}, fmt.Errorf("%w: %s's document of %s/%s does not read as one %s; change it in git", model.ErrConflict, path, namespace, name, kind.Kind)
+	}
+	if !reflect.DeepEqual(applied[0], objs[0].body) {
+		return object{}, twice
 	}
 	return objs[0], nil
 }
