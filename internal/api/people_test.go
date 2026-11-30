@@ -194,6 +194,28 @@ func TestPeopleAreWhomTheProjectGrantsInGit(t *testing.T) {
 	wantStatus(t, do(s, "lister", http.MethodGet, "/api/people", ""), http.StatusBadRequest)
 }
 
+// The capabilities never name a project namespace hidden from the caller:
+// whether it may list role bindings there or not, team-a-prod goes unsaid,
+// and team-a-dev is told as the caller would see it.
+func TestDesktopsCapsNameNoHiddenNamespace(t *testing.T) {
+	s, _ := peopleServer(t, false)
+	for token, want := range map[string]model.ProjectCaps{
+		"outsider":   {DesktopsUnseen: []string{"team-a-dev"}},
+		"lister":     {DesktopsOn: []string{"team-a-dev"}},
+		"prodlister": {DesktopsUnseen: []string{"team-a-dev"}},
+	} {
+		rec := do(s, token, http.MethodGet, "/api/capabilities?namespace=team-a-dev", "")
+		wantStatus(t, rec, http.StatusOK)
+		if strings.Contains(rec.Body.String(), "team-a-prod") {
+			t.Errorf("%s was told of a namespace hidden from it: %s", token, rec.Body.String())
+		}
+		got := decodeBody[model.Capabilities](t, rec).Namespace.Project
+		if !slices.Equal(got.DesktopsUnseen, want.DesktopsUnseen) || !slices.Equal(got.DesktopsOn, want.DesktopsOn) {
+			t.Errorf("%s: unseen %v, on %v; want %v, %v", token, got.DesktopsUnseen, got.DesktopsOn, want.DesktopsUnseen, want.DesktopsOn)
+		}
+	}
+}
+
 func peopleEqual(a, b []model.Person) bool {
 	x, _ := json.Marshal(a)
 	y, _ := json.Marshal(b)
