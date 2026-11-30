@@ -272,6 +272,11 @@ export interface NamespaceCaps {
    * or who could author one here but for it, as staging one tells them.
    */
   desktopsOff?: boolean;
+  /**
+   * DesktopsUnknown: whether desktops are on here could not be read, so
+   * both stay false. Told to a caller who could author one here but for it.
+   */
+  desktopsUnknown?: boolean;
   project: ProjectCaps;
 }
 /**
@@ -1130,11 +1135,13 @@ export interface TaskEntry {
   kind: string; // "op" | "merge"
   verb: string;
   namespace?: string; // empty for node-scoped ops
-  name?: string; // VM, desktop or node name
+  name?: string; // VM, desktop, pool or node name
   /**
-   * Desktop marks an op on a desktop; any other op in a namespace acts on a VM.
+   * Desktop marks an op on a desktop, Pool one on a pool; any other op in a
+   * namespace acts on a VM.
    */
   desktop?: boolean;
+  pool?: boolean;
   project?: string;
   prNumber?: number /* int */;
   prURL?: string;

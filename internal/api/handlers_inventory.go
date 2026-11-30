@@ -11,6 +11,7 @@ import (
 
 	"github.com/epheo/dotvirt/internal/auth"
 	"github.com/epheo/dotvirt/internal/cluster"
+	"github.com/epheo/dotvirt/internal/desktops"
 	"github.com/epheo/dotvirt/internal/eventbus"
 	"github.com/epheo/dotvirt/internal/inventory"
 	"github.com/epheo/dotvirt/internal/model"
@@ -258,14 +259,18 @@ func (s *Server) readerPlatformView(ctx context.Context, v callerView, ps *model
 const projectErrorForPartialViewers = "this project's repo failed to apply; someone who can read all of it can see why"
 
 // projectSyncView is a tenant project's rollup for one caller: the rows it is
-// shown (shownRows). The apply error can name what it may not, so it turns
-// generic once a row is dropped or the caller does not read the whole repo
-// (narrow), who gets no applied revision either.
+// shown (shownRows), a pool's or a desktop's message as the desktops pull
+// tells it (desktopRows). The apply error can name what it may not, so it
+// turns generic once a row is dropped or its message replaced, or the caller
+// does not read the whole repo (narrow), who gets no applied revision either.
 func (s *Server) projectSyncView(ctx context.Context, v callerView, p project.ProjectInfo, ps model.ProjectSync, narrow bool) *model.ProjectSync {
 	out := ps
 	out.Unhealthy = s.shownRows(ctx, v, ps.Unhealthy)
+	// shownRows copies the rows: desktopRows rewrites them, and the
+	// snapshot's are shared by every caller.
+	replaced := s.desktopRows(ctx, v, out.Unhealthy)
 	out.Hold = s.EmptyHold(p)
-	if out.SyncError != "" && (len(out.Unhealthy) < len(ps.Unhealthy) || narrow) {
+	if out.SyncError != "" && (len(out.Unhealthy) < len(ps.Unhealthy) || replaced || narrow) {
 		out.SyncError = projectErrorForPartialViewers
 	}
 	// The revision moves with every merge Argo applies; a narrow caller's
@@ -274,6 +279,26 @@ func (s *Server) projectSyncView(ctx context.Context, v callerView, p project.Pr
 		out.Revision = ""
 	}
 	return &out
+}
+
+// desktopRows replaces, in rows the caller is shown, the message of each pool
+// or desktop where it is not told whether desktops are on: Argo CD's refusal
+// of the project's account says it. replaced reports whether any was.
+func (s *Server) desktopRows(ctx context.Context, v callerView, rows []model.ObjectHealth) (replaced bool) {
+	told := map[string]bool{}
+	for i := range rows {
+		o := &rows[i]
+		if o.Group != desktops.Group || o.Message == "" {
+			continue
+		}
+		if _, ok := told[o.Namespace]; !ok {
+			told[o.Namespace] = o.Namespace != "" && s.tellsDesktopsOff(ctx, v.id, v.c, o.Namespace)
+		}
+		if !told[o.Namespace] {
+			o.Message, replaced = desktopErrorForReaders, true
+		}
+	}
+	return replaced
 }
 
 // shownRows is what of a rollup's rows the caller would read in Kubernetes:

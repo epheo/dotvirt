@@ -14,6 +14,7 @@ import (
 	"github.com/epheo/dotvirt/internal/model"
 	"github.com/epheo/dotvirt/internal/project"
 	"github.com/epheo/dotvirt/internal/tasks"
+	"github.com/epheo/dotvirt/internal/validate"
 )
 
 // The object routes act on one git-declared object of the network family, or
@@ -28,9 +29,14 @@ import (
 // identity, and the tier resolved from its scope in the kind table. verbs are
 // the write's, any of which opens it; none is a read, for which a
 // cluster-scoped object needs the authority to author its kind and to list
-// it, and a tenant one only the namespace's visibility.
+// it, and a tenant one only the namespace's visibility. A name no object can
+// carry goes no further: a route may record it.
 func (s *Server) objectScope(w http.ResponseWriter, r *http.Request, verbs ...string) (sc scope, resource, ns, name string, ok bool) {
 	resource, ns, name = r.PathValue("resource"), r.PathValue("namespace"), r.PathValue("name")
+	if err := validate.RequireObjectName("name", name); err != nil {
+		fail(w, err)
+		return sc, "", "", "", false
+	}
 	res, known := model.LookupResource(resource)
 	if !known || !res.NetworkFamily && !res.Adopted {
 		fail(w, invalid(fmt.Errorf("object routes do not take %s", model.ResourceNoun(resource))))
@@ -281,10 +287,8 @@ func (s *Server) handleObjectResync(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	result, err := s.draft.Resync(r.Context(), sc.id, sc.proj, k, ns, name)
-	// The feed names a desktop or a VM by its act; it has no word for a pool.
-	if k == model.KindVdiInstance {
-		s.recordOp(tasks.Op{Verb: "Resync", Namespace: ns, Name: name, Desktop: true, By: sc.id.Username, OK: err == nil})
-	}
+	s.recordOp(tasks.Op{Verb: "Resync", Namespace: ns, Name: name, Desktop: k == model.KindVdiInstance, Pool: k == model.KindVdiPool,
+		By: sc.id.Username, OK: err == nil})
 	respond(w, result, s.withheld(r.Context(), sc, err))
 }
 

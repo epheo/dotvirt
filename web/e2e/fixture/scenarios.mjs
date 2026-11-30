@@ -2838,11 +2838,15 @@ const desktopscrash = {
 		],
 	},
 };
-// The same, to a project viewer, who may resync nothing.
+// The same, to a project viewer, who may resync nothing, and reads only that
+// Argo CD failed: its reason can say whether desktops are on.
 const desktopsstalledviewer = {
 	...desktopsgitviewer,
 	name: 'desktopsstalledviewer',
-	desktops: { ...desktopsgitviewer.desktops, inGit: inGit() },
+	desktops: {
+		...desktopsgitviewer.desktops,
+		inGit: inGit({ syncError: 'Argo CD could not apply it; a project admin can read why' }),
+	},
 };
 
 // Desktops made one by one in git, each powered otherwise: carol-dev on, on

@@ -96,6 +96,9 @@ func (s *Server) listsAnyDesktopKind(v callerView, namespaces []string) bool {
 // readable shows. A pool's file and a desktop's go to whoever reads it, as the
 // object routes read its own document to them; a class's to who may create
 // classes, the readers of its object routes, who alone read its apply error.
+// A pool's or a desktop's apply error goes to who is told whether desktops
+// are on in its namespace: Argo CD's refusal of the project's account says
+// it, and names that account.
 type desktopsGit struct {
 	drift   func(kind, namespace, name string) (argo.Drift, bool)
 	file    func(kind, namespace, name string) string
@@ -104,6 +107,9 @@ type desktopsGit struct {
 	// declare where readable lists its kind, and the cluster does not run,
 	// by its file.
 	inGit map[model.ObjectRef]string
+	// told is, by namespace where readable lists a pool or a desktop,
+	// whether the caller reads their apply errors there.
+	told map[string]bool
 }
 
 func (s *Server) desktopsGitFor(ctx context.Context, id auth.Identity, c *cluster.Client, projects []project.ProjectInfo, readable map[desktops.Kind]bool) desktopsGit {
@@ -114,7 +120,41 @@ func (s *Server) desktopsGitFor(ctx context.Context, id auth.Identity, c *cluste
 	for _, ref := range s.desktops.NotRunning(slices.Collect(maps.Keys(declared))) {
 		inGit[ref] = declared[ref]
 	}
-	return desktopsGit{drift: s.driftFor, file: s.declaredIn(projects, authors), authors: authors, inGit: inGit}
+	told := map[string]bool{}
+	for k := range readable {
+		if k.Namespace == "" || k.Resource == desktops.GVRClaim.Resource {
+			continue
+		}
+		if _, ok := told[k.Namespace]; !ok {
+			told[k.Namespace] = s.tellsDesktopsOff(ctx, id, c, k.Namespace)
+		}
+	}
+	return desktopsGit{drift: s.driftFor, file: s.declaredIn(projects, authors), authors: authors, inGit: inGit, told: told}
+}
+
+// tellsDesktopsOff reports whether the caller is told whether desktops are
+// on in ns, as NamespaceCaps.DesktopsOff is: who may list its rolebindings,
+// or create or update a pool or a desktop there. A failed review tells none.
+func (s *Server) tellsDesktopsOff(ctx context.Context, id auth.Identity, c *cluster.Client, ns string) bool {
+	acts := []action{kindAction(verbList, model.KindRB, ns)}
+	for _, k := range []model.Kind{model.KindVdiPool, model.KindVdiInstance} {
+		acts = append(acts, kindAction(verbCreate, k, ns), kindAction(verbUpdate, k, ns))
+	}
+	ok, _ := s.anyAllowed(ctx, id, c, acts)
+	return ok
+}
+
+// desktopErrorForReaders stands in for a pool's or a desktop's apply error to
+// a reader not told whether desktops are on there.
+const desktopErrorForReaders = "Argo CD could not apply it; a project admin can read why"
+
+// applyError is Argo CD's apply error of a pool or a desktop in ns as the
+// caller reads it.
+func (g desktopsGit) applyError(ns, message string) string {
+	if message == "" || g.told[ns] {
+		return message
+	}
+	return desktopErrorForReaders
 }
 
 // declaredResource is the resource of each kind a project's repo declares
@@ -174,7 +214,7 @@ func (g desktopsGit) declare(out *model.Desktops) {
 		p := &out.Pools[i]
 		p.SourceFile = g.file(model.KindVdiPool.Kind, p.Namespace, p.Name)
 		if d, ok := g.drift(model.KindVdiPool.Kind, p.Namespace, p.Name); ok {
-			p.Sync, p.Health, p.SyncError = d.Sync, d.Health, d.Message
+			p.Sync, p.Health, p.SyncError = d.Sync, d.Health, g.applyError(p.Namespace, d.Message)
 		}
 	}
 	for i := range out.Desktops {
@@ -184,7 +224,7 @@ func (g desktopsGit) declare(out *model.Desktops) {
 		}
 		d.SourceFile = g.file(model.KindVdiInstance.Kind, d.Namespace, d.Name)
 		if dr, ok := g.drift(model.KindVdiInstance.Kind, d.Namespace, d.Name); ok {
-			d.Sync, d.Health, d.SyncError = dr.Sync, dr.Health, dr.Message
+			d.Sync, d.Health, d.SyncError = dr.Sync, dr.Health, g.applyError(d.Namespace, dr.Message)
 		}
 	}
 	if !out.Synced {
@@ -193,7 +233,7 @@ func (g desktopsGit) declare(out *model.Desktops) {
 	for ref, file := range g.inGit {
 		row := model.DesktopInGit{Resource: declaredResource[ref.Kind], Namespace: ref.Namespace, Name: ref.Name, SourceFile: file}
 		if d, ok := g.drift(ref.Kind, ref.Namespace, ref.Name); ok {
-			row.Sync, row.Health, row.SyncError, row.SyncStalled = d.Sync, d.Health, d.Message, d.Stalled
+			row.Sync, row.Health, row.SyncError, row.SyncStalled = d.Sync, d.Health, g.applyError(ref.Namespace, d.Message), d.Stalled
 		}
 		out.InGit = append(out.InGit, row)
 	}

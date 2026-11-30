@@ -166,8 +166,11 @@ type NamespaceCaps struct {
 	// DesktopsOff: desktops are not on here, so both stay false. Told to a
 	// caller who may list rolebindings here, as ProjectCaps.DesktopsOn is,
 	// or who could author one here but for it, as staging one tells them.
-	DesktopsOff bool        `json:"desktopsOff,omitempty"`
-	Project     ProjectCaps `json:"project"`
+	DesktopsOff bool `json:"desktopsOff,omitempty"`
+	// DesktopsUnknown: whether desktops are on here could not be read, so
+	// both stay false. Told to a caller who could author one here but for it.
+	DesktopsUnknown bool        `json:"desktopsUnknown,omitempty"`
+	Project         ProjectCaps `json:"project"`
 }
 
 // ProjectCaps are the actions on a namespace's whole project, over every one

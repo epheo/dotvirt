@@ -93,6 +93,16 @@ describe('desktopGitGate', () => {
 		expect(desktopGitGate(pool, 'update')).toEqual({ ok: false, why: DESKTOPS_HELD });
 	});
 
+	it('says the platform repo could not be read, never that the caller may not', async () => {
+		await answer({
+			namespace: { namespace: 'web', desktopPool: own(false), desktopsUnknown: true },
+		});
+		expect(desktopGitGate(pool, 'create')).toEqual({
+			ok: false,
+			why: 'Whether desktops are on in web could not be read. Try again in a moment.',
+		});
+	});
+
 	it('says desktops are off where they are, and who turns them on', async () => {
 		await answer({
 			namespace: { namespace: 'web', desktopPool: own(false), desktopsOff: true },

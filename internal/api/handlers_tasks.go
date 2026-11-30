@@ -192,8 +192,11 @@ func (sc taskScope) op(o tasks.Op) (project string, ok bool) {
 	}
 	project = sc.nsProject[o.Namespace]
 	ref := ssarVM
-	if o.Desktop {
+	switch {
+	case o.Desktop:
 		ref = ssarDesktops
+	case o.Pool:
+		ref = ssarDesktopPools
 	}
 	return project, project != "" && (sc.lists == nil || sc.lists(ref, o.Namespace))
 }
@@ -219,7 +222,7 @@ func scopeTasks(ops []tasks.Op, merges []tasks.Merge, sc taskScope) []model.Task
 			continue
 		}
 		out = append(out, model.TaskEntry{
-			Kind: "op", Verb: o.Verb, Namespace: o.Namespace, Name: o.Name, Desktop: o.Desktop,
+			Kind: "op", Verb: o.Verb, Namespace: o.Namespace, Name: o.Name, Desktop: o.Desktop, Pool: o.Pool,
 			Project: proj, By: o.By, OK: o.OK, At: o.At.UTC().Format(time.RFC3339),
 		})
 	}

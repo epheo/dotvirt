@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -17,6 +18,7 @@ import (
 	"github.com/epheo/dotvirt/internal/git"
 	"github.com/epheo/dotvirt/internal/model"
 	"github.com/epheo/dotvirt/internal/netgen"
+	"github.com/epheo/dotvirt/internal/tasks"
 	"github.com/epheo/dotvirt/pkg/tenancy"
 )
 
@@ -334,8 +336,8 @@ func TestDesktopsWaitToBeTurnedOn(t *testing.T) {
 // syncRecorder records each sync asked of Argo CD.
 type syncRecorder struct{ synced []string }
 
-func (r *syncRecorder) Resync(_ context.Context, _ string, k model.Kind, ns, name string) (model.ResyncResult, error) {
-	r.synced = append(r.synced, k.Kind+" "+ns+"/"+name)
+func (r *syncRecorder) Resync(_ context.Context, _, project string, k model.Kind, ns, name string) (model.ResyncResult, error) {
+	r.synced = append(r.synced, project+" "+k.Kind+" "+ns+"/"+name)
 	return model.ResyncResult{Application: "team-a"}, nil
 }
 
@@ -346,9 +348,10 @@ func TestDeclaredDesktopsResyncAlone(t *testing.T) {
 	for _, on := range []bool{false, true} {
 		rs := &syncRecorder{}
 		s := deskServer(t, desktopKinds, on, rs)
+		s.tasks = tasks.New(s.bus)
 		rec := do(s, "admin", http.MethodPost, "/api/objects/desktoppool/team-a-dev/eng/resync", "")
 		switch {
-		case on && (rec.Code != http.StatusOK || !slices.Equal(rs.synced, []string{"VdiPool team-a-dev/eng"})):
+		case on && (rec.Code != http.StatusOK || !slices.Equal(rs.synced, []string{"team-a VdiPool team-a-dev/eng"})):
 			t.Errorf("desktops on: %d %q, synced %v", rec.Code, rec.Body.String(), rs.synced)
 		case !on && (rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), desktopsOffSays) || len(rs.synced) != 0):
 			t.Errorf("desktops off: %d %q, synced %v", rec.Code, rec.Body.String(), rs.synced)
@@ -357,8 +360,21 @@ func TestDeclaredDesktopsResyncAlone(t *testing.T) {
 		wantStatus(t, do(s, "viewer", http.MethodPost, "/api/objects/desktoppool/team-a-dev/eng/resync", ""), http.StatusForbidden)
 		wantStatus(t, do(s, "admin", http.MethodPost, "/api/objects/desktoppool/team-a-dev/ghost/resync", ""), http.StatusNotFound)
 		wantStatus(t, do(s, "admin", http.MethodPost, "/api/objects/network/team-a-dev/eng/resync", ""), http.StatusBadRequest)
+		wantStatus(t, do(s, "admin", http.MethodPost, "/api/objects/desktoppool/team-a-dev/Not%20A%20Name/resync", ""), http.StatusBadRequest)
 		if len(rs.synced) != 0 {
 			t.Errorf("desktops on=%v: refused syncs reached Argo CD: %v", on, rs.synced)
+		}
+		// Every attempt on a pool is recorded, as dotvirt's account acts on
+		// it; a name no object can carry never is.
+		var pools []string
+		for _, o := range s.tasks.Ops() {
+			if !o.Pool || o.Desktop || o.Verb != "Resync" {
+				t.Errorf("desktops on=%v: feed op %+v, want pool resyncs alone", on, o)
+			}
+			pools = append(pools, o.Name+" "+strconv.FormatBool(o.OK))
+		}
+		if want := []string{"ghost false", "eng " + strconv.FormatBool(on)}; !slices.Equal(pools, want) {
+			t.Errorf("desktops on=%v: feed %v, want %v", on, pools, want)
 		}
 	}
 }

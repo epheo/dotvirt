@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"net/http"
 	"strings"
 
@@ -275,6 +276,7 @@ func (s *Server) namespaceCaps(ctx context.Context, sc scope, ns string) model.N
 		out.DesktopsHeld = out.DesktopsHeld || undeclarable[i] && authors
 	}
 	out.DesktopsOff = off && offKnown && (could || listsGrants)
+	out.DesktopsUnknown = !offKnown && could
 	out.RepoRead = s.readsRepo(ctx, sc, ns) == nil
 	out.Project.RepoRead = s.readsRepo(ctx, sc, "") == nil
 	out.Project.TemplateEdit, _ = s.projectAuthor(ctx, sc.id, sc.cluster, sc.proj.Namespaces)
@@ -288,14 +290,19 @@ func (s *Server) namespaceCaps(ctx context.Context, sc scope, ns string) model.N
 
 // desktopsOff reports whether desktops are not on in ns, as the gate reads
 // it. known is false where the platform repo could not say: that offers no
-// pool or desktop, and says nothing. Nothing is weighed without a platform
-// repo, nor where the cluster serves neither kind.
+// pool or desktop, and says only that it could not be read, the cause logged.
+// Nothing is weighed without a platform repo, nor where the cluster serves
+// neither kind.
 func (s *Server) desktopsOff(ns string, un map[model.Kind]bool) (off, known bool) {
 	if s.cfg.PlatformRepo == "" || un[model.KindVdiPool] && un[model.KindVdiInstance] {
 		return false, true
 	}
 	on, err := s.draft.DesktopsOn(s.platformProject(), ns)
-	return !on, err == nil
+	if err != nil {
+		log.Printf("api: desktops: whether they are on in %s: %v", ns, err)
+		return true, false
+	}
+	return !on, true
 }
 
 // desktopsCaps answers the desktops route over each namespace of project full

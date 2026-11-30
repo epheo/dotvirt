@@ -245,7 +245,7 @@ func (liveOff) Ready() bool                       { return true }
 
 type resyncOK struct{}
 
-func (resyncOK) Resync(context.Context, string, model.Kind, string, string) (model.ResyncResult, error) {
+func (resyncOK) Resync(context.Context, string, string, model.Kind, string, string) (model.ResyncResult, error) {
 	return model.ResyncResult{Application: "app"}, nil
 }
 
