@@ -178,7 +178,7 @@ export const desktopsOffWhy = (namespace: string) =>
 	`Desktops are off in ${namespace}: ${DESKTOPS_OFF_FIX}`;
 // The platform repo could not say whether they are on: nothing is offered,
 // and nothing is said to be refused.
-export const desktopsUnknownWhy = (namespace: string) =>
+const desktopsUnknownWhy = (namespace: string) =>
 	`Whether desktops are on in ${namespace} could not be read. Try again in a moment.`;
 // What holds a new pool or desktop back from namespace, for its form's
 // submit, gate being the create's there. Where desktops are off the form's
