@@ -75,9 +75,9 @@ test("a pool's desktops are rows of its page, never adopted", async ({ page }) =
 	const rows = page.locator('main').getByRole('table', { name: 'Desktops of eng' });
 	await expect(rows.locator('tbody tr')).toHaveCount(3);
 	await expect(rows.getByRole('button', { name: 'Adopt into git' })).toHaveCount(0);
-	// A pool's desktop opens no page that could offer it.
+	// A pool's desktop's page offers none either: no repo declares it.
 	await page.goto('/desktops/team-web/web-prod/desktop/eng-7hq2k');
-	await expect(page.locator('main').getByText(/is a desktop of pool/)).toBeVisible();
+	await expect(page.locator('main').getByText(/^Desktop of pool eng/)).toBeVisible();
 	await expect(page.getByRole('button', { name: 'Adopt into git' })).toHaveCount(0);
 });
 

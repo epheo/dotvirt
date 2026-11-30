@@ -244,6 +244,19 @@ const OWN_DOCUMENTS = {
 			subjects: [{ kind: 'Group', name: 'engineers' }],
 		},
 	},
+	'objects/desktoppool/web-prod/design': {
+		file: 'web-prod/desktoppools/design.yaml',
+		own: 'apiVersion: vdi.desku.be/v1alpha1\nkind: VdiPool\nmetadata:\n  name: design\n  namespace: web-prod\nspec:\n  className: office\n  seats: 2\n  releaseAfter: 720h\n',
+		rest: '',
+		spec: {
+			namespace: 'web-prod',
+			name: 'design',
+			class: 'office',
+			seats: 2,
+			releaseAfter: '720h',
+			subjects: [{ kind: 'Group', name: 'designers' }],
+		},
+	},
 	'objects/desktoppool/web-prod/lab': {
 		file: 'web-prod/desktop-pools/lab.yaml',
 		own: 'apiVersion: vdi.desku.be/v1alpha1\nkind: VdiPool\nmetadata:\n  name: lab\n  namespace: web-prod\nspec:\n  className: gpu-lab\n  seats: 2\n  assignment: Shared\n',
@@ -796,6 +809,32 @@ async function handleAPI(req, res, url) {
 		const none = { synced: true, classes: [], pools: [], desktops: [], claims: [], unlisted: [] };
 		return sendJSON(res, 200, { inGit: [], ...(s.desktops ?? none) });
 	}
+	// A desktop's pod, usage and Events, a pool's homes: the scenario's, else
+	// what a server without cluster monitoring answers.
+	let dm = path.match(/^\/api\/desktops\/([^/]+)\/([^/]+)\/(usage|events)$/);
+	if (dm && req.method === 'GET') {
+		const [, ns, name, what] = dm;
+		if (!findDesktop(s, ns, name)) return sendText(res, 404, `not found: desktop ${ns}/${name}`);
+		const updated = Math.floor(Date.now() / 1000);
+		if (what === 'events') return sendJSON(res, 200, s.deskEvents?.[`${ns}/${name}`] ?? []);
+		return sendJSON(
+			res,
+			200,
+			s.deskUsage?.[`${ns}/${name}`] ?? { updated, unavailable: 'unconfigured' },
+		);
+	}
+	dm = path.match(/^\/api\/desktoppools\/([^/]+)\/([^/]+)\/homes$/);
+	if (dm && req.method === 'GET') {
+		const [, ns, name] = dm;
+		if (!s.desktops?.pools.some((p) => p.namespace === ns && p.name === name))
+			return sendText(res, 404, `not found: desktop pool ${ns}/${name}`);
+		const updated = Math.floor(Date.now() / 1000);
+		return sendJSON(
+			res,
+			200,
+			s.deskHomes?.[`${ns}/${name}`] ?? { updated, homes: {}, unavailable: 'unconfigured' },
+		);
+	}
 	if (path === '/api/people' || path === '/api/people/search') return handlePeople(res, url, s);
 	if (path === '/api/storage/replication') return sendJSON(res, 200, s.replication);
 	if (path === '/api/storage/protection') return sendJSON(res, 200, s.protection ?? []);
@@ -1120,7 +1159,11 @@ async function handleAPI(req, res, url) {
 				400,
 				`invalid request: desktops are not on for ${ns}: a platform admin turns them on from the project's Configure tab`,
 			);
-		const row = s.desktops?.inGit?.find((r) => r.namespace === ns && r.name === name);
+		const row =
+			s.desktops?.inGit?.find((r) => r.namespace === ns && r.name === name) ??
+			[...(s.desktops?.pools ?? []), ...(s.desktops?.desktops ?? [])].find(
+				(r) => r.namespace === ns && r.name === name && r.syncError,
+			);
 		if (!row) return sendText(res, 404, `not found: ${ns}/${name} not on main`);
 		row.syncStalled = false;
 		s.inventory.desktopsVersion = (s.inventory.desktopsVersion ?? 0) + 1;

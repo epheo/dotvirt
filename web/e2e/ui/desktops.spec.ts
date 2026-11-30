@@ -40,6 +40,7 @@ test("the tree walks projects to pools; a pool's desktops are rows of its page o
 	await page.goto('/desktops');
 	const tree = rail(page).locator('nav ~ div a');
 	await expect(tree).toHaveText([
+		'Overview',
 		'All desktops 5',
 		'Desktop classes 2',
 		'team-web 4',
@@ -73,8 +74,8 @@ test("the tree walks projects to pools; a pool's desktops are rows of its page o
 	await expect(rows.nth(1)).toContainText('bob');
 	await expect(rows.nth(1)).toContainText('Stopped');
 	await expect(rows.nth(2)).toContainText('Warm');
-	// A pool's desktop opens no page of its own.
-	await expect(rows.getByRole('link')).toHaveCount(0);
+	// Each desktop opens its page, a pool's too.
+	await expect(rows.getByRole('link')).toHaveCount(3);
 	// Walking the section reads the desktops once: only the watermark pulls again.
 	expect(pulls).toBe(1);
 });
@@ -96,12 +97,15 @@ test("a pool's seats never overlap, and its rules read in words", async ({ page 
 	await expect(part('Seats without a desktop')).toContainText('1');
 	await expect(seats.getByText('Ready', { exact: true })).toHaveCount(0);
 
-	const rules = main.getByRole('region', { name: 'Pool', exact: true });
-	await expect(rules).toContainText('Group engineers');
+	const rules = main.getByRole('region', { name: 'Rules', exact: true });
+	await expect(main.getByRole('region', { name: 'Who may claim' })).toContainText(
+		'Group engineers',
+	);
 	await expect(rules).toContainText('Stopped after 1 h without a session');
 	await expect(rules).toContainText('Claim, desktop and home deleted after 30 d without a session');
-	await expect(rules).toContainText(/Ready\s*Yes$/);
-	await expect(rules).not.toContainText('ClassFound');
+	const health = main.getByRole('region', { name: 'Health', exact: true });
+	await expect(health).toContainText(/Ready\s*Yes/);
+	await expect(health).not.toContainText('ClassFound');
 });
 
 test('a closed pool says so whatever its Ready, and its claims wait for it', async ({ page }) => {
@@ -113,7 +117,7 @@ test('a closed pool says so whatever its Ready, and its claims wait for it', asy
 	await expect(main.getByText(/^Closed: claims without a desktop wait/)).toBeVisible();
 	await expect(main.getByText(/claims wait until the pool is reopened/)).toBeVisible();
 	await expect(main.getByText(/raise the seats/)).toHaveCount(0);
-	const rules = main.getByRole('region', { name: 'Pool', exact: true });
+	const rules = main.getByRole('region', { name: 'Rules', exact: true });
 	await expect(rules).toContainText('None, closed');
 	await expect(rules).toContainText('Yes: claims without a desktop wait');
 	await expect(rules).toContainText(/Idle timeout\s*The class's/);
@@ -132,7 +136,7 @@ test('a kind the caller may not list says so, never an empty table', async ({ pa
 		main.getByText('Desktops here are not shown to you: a project admin can let you read them.'),
 	).toBeVisible();
 	await expect(main.getByRole('table', { name: 'Desktops of render' })).toHaveCount(0);
-	await expect(main.getByRole('region', { name: 'Desktops', exact: true })).not.toContainText(
+	await expect(main.getByRole('region', { name: 'Who holds a seat' })).not.toContainText(
 		'0 desktops',
 	);
 	// Seats that read short of a release are no fault.
@@ -154,11 +158,11 @@ test('a project persona reads its pools; desktops and classes are not shown, nev
 }) => {
 	await setScenario(page, 'desktopsviewer');
 	await login(page);
-	await page.goto('/desktops');
+	await page.goto('/desktops?tab=desktops');
 	const main = page.locator('main');
 	const tree = rail(page).locator('nav ~ div a');
-	await expect(tree.nth(0)).toHaveText('All desktops');
-	await expect(tree.nth(1)).toHaveText('Desktop classes');
+	await expect(tree.nth(1)).toHaveText('All desktops');
+	await expect(tree.nth(2)).toHaveText('Desktop classes');
 	await expect(main.getByRole('link', { name: 'All desktops', exact: true })).toBeVisible();
 	// The page's context, and its pools in place of the desktops.
 	await expect(main.getByText('3 pools', { exact: true })).toHaveCount(2);
@@ -206,7 +210,7 @@ test("none shown is none in the caller's projects only where it lists every one"
 		await route.fulfill({ json: { ...body, pools: [], desktops: [], claims: [], unlisted } });
 	});
 	await login(page);
-	await page.goto('/desktops');
+	await page.goto('/desktops?tab=desktops');
 	const main = page.locator('main');
 	await expect(main.getByText('No desktop shown to you yet.')).toBeVisible();
 	await expect(rail(page).getByText('No desktop shown to you yet.')).toBeVisible();
@@ -248,7 +252,7 @@ test('a project gaining a repo reads as it did until its desktops are read', asy
 test('a pool whose class is missing says so and what to do', async ({ page }) => {
 	await setScenario(page, 'desktops');
 	await login(page);
-	await page.goto('/desktops');
+	await page.goto('/desktops?tab=desktops');
 	const main = page.locator('main');
 	await expect(main.getByText('1 pool without a class')).toBeVisible();
 	await main.getByRole('link', { name: 'lab', exact: true }).first().click();
@@ -264,7 +268,7 @@ test('a pool whose class is missing says so and what to do', async ({ page }) =>
 	const seats = main.getByRole('region', { name: 'Seats' });
 	await expect(seats.getByTitle(/^Desktops a client streams from/)).toContainText('0');
 	await expect(seats.getByTitle('Claims with no seat yet')).toContainText('1');
-	await expect(main.getByRole('region', { name: 'Pool', exact: true })).toContainText(
+	await expect(main.getByRole('region', { name: 'Health', exact: true })).toContainText(
 		'No: class gpu-lab does not exist',
 	);
 	await expect(main.getByText('None is made until its class exists.')).toBeVisible();
@@ -281,10 +285,12 @@ test('a desktop made one by one has its page; the classes are a root tab', async
 	await expect(main.getByText('Desktop of carol, class office')).toBeVisible();
 	await expect(main.getByText('quay.io/example/desktop-office:1.4')).toBeVisible();
 
-	// A pool's desktop is a row of its pool, never a page.
+	// A pool's desktop has its page too, its pool named.
 	await page.goto('/desktops/team-web/web-prod/desktop/eng-7hq2k');
-	await expect(main.getByText(/is a desktop of pool/)).toBeVisible();
-	await expect(main.getByRole('region', { name: 'Desktop', exact: true })).toHaveCount(0);
+	await expect(main.getByText('Desktop of pool eng, held by alice, class office')).toBeVisible();
+	await expect(main.getByRole('region', { name: 'Desktop', exact: true })).toContainText(
+		/Pool\s*eng/,
+	);
 
 	await rail(page)
 		.getByRole('link', { name: /^Desktop classes/ })
@@ -306,7 +312,7 @@ test('beside a VM page the Desktops tree stays live', async ({ page }) => {
 	await setScenario(page, 'desktops');
 	await login(page);
 	await page.goto('/desktops');
-	const all = rail(page).locator('nav ~ div a').first();
+	const all = rail(page).locator('nav ~ div a').nth(1);
 	await expect(all).toHaveText('All desktops 5');
 	await page.keyboard.press('Control+k');
 	await page.getByLabel('Search inventory').fill('web-1');

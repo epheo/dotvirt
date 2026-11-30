@@ -167,6 +167,7 @@ export function storageHref(
 
 // The Desktops root's tabs; its other pages are one view each.
 export const DESKTOPS_TABS = [
+	{ id: 'overview', label: 'Overview' },
 	{ id: 'desktops', label: 'All desktops' },
 	{ id: 'classes', label: 'Desktop classes' },
 ];

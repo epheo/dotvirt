@@ -58,12 +58,24 @@ test('networking and security surfaces are accessible', async ({ page }) => {
 test('desktops surfaces are accessible', async ({ page }) => {
 	await setScenario(page, 'desktops');
 	await login(page);
-	await page.goto('/desktops');
+	await page.goto('/desktops?tab=desktops');
 	await expect(page.getByRole('table', { name: 'All desktops' })).toBeVisible();
 	await checkA11y(page, 'all desktops');
 	await page.emulateMedia({ colorScheme: 'dark' });
 	await checkA11y(page, 'all desktops (dark)');
 	await page.emulateMedia({ colorScheme: 'light' });
+
+	await setScenario(page, 'desktopsdash');
+	await page.goto('/desktops');
+	await expect(page.getByRole('table', { name: 'Pools and seats' })).toBeVisible();
+	await checkA11y(page, 'desktops overview');
+	await page.emulateMedia({ colorScheme: 'dark' });
+	await checkA11y(page, 'desktops overview (dark)');
+	await page.emulateMedia({ colorScheme: 'light' });
+	await page.goto('/desktops/team-web/web-prod/desktop/brave');
+	await expect(page.getByRole('region', { name: 'Stream' })).toBeVisible();
+	await checkA11y(page, 'a desktop in session');
+	await setScenario(page, 'desktops');
 
 	await page.goto('/desktops/team-web/web-prod/pool/lab');
 	await expect(page.getByText(/^Class gpu-lab does not exist/)).toBeVisible();

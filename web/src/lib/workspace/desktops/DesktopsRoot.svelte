@@ -18,18 +18,20 @@
 	import SyncBadge from '#lib/components/SyncBadge.svelte';
 	import DesktopTable from './DesktopTable.svelte';
 	import DesktopsFrame from './DesktopsFrame.svelte';
+	import DesktopsOverview from './DesktopsOverview.svelte';
 	import GitActions from './GitActions.svelte';
 	import InGitTable from './InGitTable.svelte';
 	import MissingClasses from './MissingClasses.svelte';
 	import PoolTable from './PoolTable.svelte';
 	import UnlistedNote from './UnlistedNote.svelte';
 
-	// The Desktops root: every desktop the caller may see, or its pools where
-	// it may list no desktop, and the classes they are made from. A kind
-	// counts only where the caller may list it: a 0 there would read as none.
+	// The Desktops root: the overview first, then every desktop the caller may
+	// see, or its pools where it may list no desktop, and the classes they are
+	// made from. A kind counts only where the caller may list it: a 0 there
+	// would read as none.
 	const tab = $derived.by(() => {
 		const t = page.url.searchParams.get('tab');
-		return DESKTOPS_TABS.find((x) => x.id === t)?.id ?? 'desktops';
+		return DESKTOPS_TABS.find((x) => x.id === t)?.id ?? 'overview';
 	});
 	const data = $derived(desktops.value?.synced ? desktops.value : null);
 	const may = $derived(data ? desktops.may : null);
@@ -43,13 +45,15 @@
 		DESKTOPS_TABS.map((t) => ({
 			...t,
 			count:
-				t.id === 'classes'
-					? may?.classes
-						? data?.classes.length
-						: undefined
-					: listsDesktops
-						? all.length
-						: undefined,
+				t.id === 'overview'
+					? undefined
+					: t.id === 'classes'
+						? may?.classes
+							? data?.classes.length
+							: undefined
+						: listsDesktops
+							? all.length
+							: undefined,
 		})),
 	);
 	const context = $derived(
@@ -94,7 +98,9 @@
 	{tab}
 >
 	{#snippet children(d)}
-		{#if tab === 'classes'}
+		{#if tab === 'overview' && may}
+			<DesktopsOverview data={d} {may} />
+		{:else if tab === 'classes'}
 			{#if !may?.classes}
 				<UnlistedNote
 					lines={['Desktop classes are not shown to you: a platform admin can let you read them.']}

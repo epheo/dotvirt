@@ -454,6 +454,14 @@ export const api = {
 	// hands since.
 	desktopRestart: (namespace: string, name: string, uid: string, owner: string) =>
 		post<void>(`/api/desktops/${enc(namespace)}/${enc(name)}/restart`, { uid, owner }),
+	// A desktop's pod, its use now and its home, and its Events; a pool's
+	// homes. Read as the caller when its page opens, never by the overview.
+	desktopUsage: (namespace: string, name: string) =>
+		get<gen.DesktopUsage>(`/api/desktops/${enc(namespace)}/${enc(name)}/usage`),
+	desktopEvents: (namespace: string, name: string) =>
+		get<gen.Event[]>(`/api/desktops/${enc(namespace)}/${enc(name)}/events`),
+	desktopHomes: (namespace: string, pool: string) =>
+		get<gen.DesktopHomes>(`/api/desktoppools/${enc(namespace)}/${enc(pool)}/homes`),
 	// The acts on one desktop in namespace, and on claim, the claim holding it.
 	desktopCapabilities: (namespace: string, desktop: string, claim = '') =>
 		get<gen.Capabilities>(`/api/capabilities${qs({ desktops: namespace, desktop, claim })}`),

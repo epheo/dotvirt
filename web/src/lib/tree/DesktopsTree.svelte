@@ -22,10 +22,10 @@
 	import RailFilter from './RailFilter.svelte';
 	import RailMore from './RailMore.svelte';
 
-	// The Desktops tree: All desktops, Desktop classes, then projects,
-	// namespaces, and in each its pools and the desktops made one by one, then
-	// those git declares that do not run. A pool's desktops are rows of its
-	// page, never rows here. Highlights derive from the URL.
+	// The Desktops tree: Overview, All desktops, Desktop classes, then
+	// projects, namespaces, and in each its pools and the desktops made one by
+	// one, then those git declares that do not run. A pool's desktops are rows
+	// of its page, never rows here. Highlights derive from the URL.
 	const scope = $derived(scopeFromPath(page.url.pathname));
 	const data = $derived(desktops.value?.synced ? desktops.value : null);
 	const may = $derived(data ? desktops.may : null);
@@ -36,9 +36,12 @@
 	const counted = $derived(may?.anywhere('vdiinstances') ?? false);
 	const small = $derived(total <= SMALL_FLEET);
 	const fmt = (n: number) => n.toLocaleString('en-US');
-	const onClasses = $derived(
-		page.url.pathname === '/desktops' && page.url.searchParams.get('tab') === 'classes',
-	);
+	// The root's tab in view, null off the root.
+	const rootTab = $derived.by(() => {
+		if (page.url.pathname !== '/desktops') return null;
+		const q = page.url.searchParams;
+		return q.get('tab') ?? (q.has('class') ? 'classes' : 'overview');
+	});
 
 	let query = $state('');
 	const nsShown = (ns: DesktopsNamespace) =>
@@ -97,17 +100,20 @@
 <div class="flex flex-col gap-0.5 px-2.5 pb-3 text-[13px] select-none">
 	<RailFilter bind:value={query} label="Filter desktops" placeholder="Filter pools and desktops" />
 
-	<!-- A row keeps the tab in view (keepTab), so All desktops names its tab to leave the classes. -->
+	<!-- A row keeps the tab in view (keepTab), so each root row names its tab. -->
 	<TreeRow
-		active={page.url.pathname === '/desktops' && !onClasses}
-		href={onClasses ? '/desktops?tab=desktops' : '/desktops'}
+		active={rootTab === 'overview'}
+		href={rootTab && rootTab !== 'overview' ? '/desktops?tab=overview' : '/desktops'}
 	>
+		<span class="truncate text-side-ink">Overview</span>
+	</TreeRow>
+	<TreeRow active={rootTab === 'desktops'} href="/desktops?tab=desktops">
 		<span class="truncate text-side-ink">All desktops</span>
 		{#snippet trailing()}{#if counted}<span class="text-xs text-side-dim">
 					{fmt(total)}
 				</span>{/if}{/snippet}
 	</TreeRow>
-	<TreeRow active={onClasses} href="/desktops?tab=classes">
+	<TreeRow active={rootTab === 'classes'} href="/desktops?tab=classes">
 		<span class="truncate text-side-ink">Desktop classes</span>
 		{#snippet trailing()}{#if data && may?.classes}<span class="text-xs text-side-dim">
 					{fmt(data.classes.length)}

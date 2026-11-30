@@ -151,7 +151,11 @@
 						<td class="py-1.5 pr-3 text-ink-soft">{e.message}</td>
 						{#if !showVM}
 							<td class="py-1.5 pr-3 whitespace-nowrap text-ink-muted">
-								{e.object === 'VirtualMachineInstance' ? 'VMI' : 'VM'}
+								{e.object === 'VirtualMachineInstance'
+									? 'VMI'
+									: e.object === 'VirtualMachine'
+										? 'VM'
+										: e.object}
 							</td>
 						{/if}
 						<td class="py-1.5 whitespace-nowrap text-ink-muted">
