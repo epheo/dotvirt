@@ -699,9 +699,10 @@ func decodeInstance(u *unstructured.Unstructured) (model.Desktop, bool) {
 	}, true
 }
 
-// webLinks is those of links that are absolute http or https URLs: the
-// console renders each as an href, and one of another scheme (javascript:)
-// would run in the console's origin.
+// webLinks is those of links that are absolute http or https URLs, sorted,
+// each once: the console renders each as an href, where one of another
+// scheme (javascript:) would run in the console's origin, and keys its views
+// by URL.
 func webLinks(links []string) []string {
 	var out []string
 	for _, l := range links {
@@ -709,7 +710,8 @@ func webLinks(links []string) []string {
 			out = append(out, l)
 		}
 	}
-	return out
+	slices.Sort(out)
+	return slices.Compact(out)
 }
 
 // PoolLabels are what a pool reads its own desktops, and who holds each, by.

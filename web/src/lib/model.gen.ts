@@ -652,7 +652,7 @@ export interface Desktop {
   /**
    * Links are where a browser opens it, one per door serving its namespace
    * (<publicURL>/desktops/<namespace>/<name>), as DeskuBe's status.links
-   * holds them: http and https URLs alone.
+   * holds them: http and https URLs alone, sorted, each once.
    */
   links?: string[];
   /**

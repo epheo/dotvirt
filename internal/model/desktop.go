@@ -161,7 +161,7 @@ type Desktop struct {
 	Conditions []DesktopCondition `json:"conditions,omitempty"`
 	// Links are where a browser opens it, one per door serving its namespace
 	// (<publicURL>/desktops/<namespace>/<name>), as DeskuBe's status.links
-	// holds them: http and https URLs alone.
+	// holds them: http and https URLs alone, sorted, each once.
 	Links []string `json:"links,omitempty"`
 	// SourceFile, Sync, Health and SyncError read as a pool's, on a desktop
 	// made one by one only.
