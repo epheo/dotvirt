@@ -33,7 +33,8 @@ const (
 // desktops on in team-a-dev, through the real coordinator over src. tenant
 // may do anything to pools, desktops and claims in team-a-dev and bind no
 // one; owner may do anything there; viewer lists them; classes may write
-// and list classes, and list pools and desktops in team-a-dev alone.
+// and list classes, and list pools and desktops in team-a-dev alone;
+// deleter may delete and list classes, and create none.
 func manageServer(t *testing.T, on bool, src *desktopsSource) *Server {
 	t.Helper()
 	tenant, _, _ := seedCommits(t, map[string]string{"team-a-dev/side.yaml": "x: 1\n"}, map[string]string{
@@ -63,6 +64,8 @@ func manageServer(t *testing.T, on bool, src *desktopsSource) *Server {
 		case "classes":
 			return a.Group == desktops.Group && (a.Resource == "vdiclasses" && a.Namespace == "" ||
 				a.Verb == verbList && a.Namespace == "team-a-dev" && (a.Resource == "vdipools" || a.Resource == "vdiinstances"))
+		case "deleter":
+			return a.Group == desktops.Group && a.Resource == "vdiclasses" && a.Namespace == "" && (a.Verb == verbDelete || a.Verb == verbList)
 		}
 		return false
 	}
@@ -176,8 +179,14 @@ func TestDesktopRemovalTellsWhatDeletingTakes(t *testing.T) {
 		t.Errorf("workstation to an admin = %+v", got)
 	}
 	got = removal("classes", classPath)
-	if !got.Unlisted || !slices.Equal(got.Desktops, in("team-a-dev")) || !slices.Equal(got.Pools, []model.DesktopUse{use("team-a-dev", "lab", "")}) {
-		t.Errorf("workstation to who lists team-a-dev alone = %+v, want its rows and others unlisted", got)
+	if !got.Unlisted || !slices.Equal(got.Desktops, in("team-a-dev")) || !slices.Equal(got.Pools, []model.DesktopUse{use("team-a-dev", "lab", "")}) ||
+		got.SourceFile != "desktop-classes/workstation.yaml" {
+		t.Errorf("workstation to who lists team-a-dev alone = %+v, want its rows, its file, and others unlisted", got)
+	}
+	// A class's file goes to its authors alone, as the desktops pull tells it.
+	got = removal("deleter", classPath)
+	if got.SourceFile != "" || len(got.Desktops) != 0 || len(got.Pools) != 0 || !got.Unlisted {
+		t.Errorf("workstation to who may delete and list classes, and create none = %+v, want no file and no rows", got)
 	}
 	wantStatus(t, do(s, "viewer", http.MethodGet, soloPath+"/removal", ""), http.StatusForbidden)
 	rec := do(s, tenantToken, http.MethodGet, "/api/objects/desktop/team-a-dev/lab-1/removal", "")

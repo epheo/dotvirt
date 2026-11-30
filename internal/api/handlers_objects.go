@@ -171,9 +171,10 @@ func (s *Server) handleObjectDelete(w http.ResponseWriter, r *http.Request) {
 
 // handleObjectRemoval tells whoever may delete a declared pool, desktop made
 // one by one or class what deleting it takes (model.DesktopRemoval): git's
-// facts where the caller may list the kind, the pool's held seats where it
-// may list pools there, and of the desktops and pools naming a class those
-// it may list. It reads git's index and the snapshot, never the cluster.
+// facts where the caller may list the kind, a class's file to its authors
+// alone as the desktops pull tells it, the pool's held seats where it may
+// list pools there, and of the desktops and pools naming a class those it
+// may list. It reads git's index and the snapshot, never the cluster.
 func (s *Server) handleObjectRemoval(w http.ResponseWriter, r *http.Request) {
 	switch draft.Resource(r.PathValue("resource")) {
 	case draft.ResourceDesktop, draft.ResourceDesktopPool, draft.ResourceDesktopClass:
@@ -194,7 +195,11 @@ func (s *Server) handleObjectRemoval(w http.ResponseWriter, r *http.Request) {
 	res, _ := model.LookupResource(resource)
 	k := res.Kinds[0]
 	scope := model.ObjectNamespace(ns)
-	if s.capable(ctx, sc.id, sc.cluster, kindAction(verbList, k, scope)) {
+	told := s.capable(ctx, sc.id, sc.cluster, kindAction(verbList, k, scope))
+	if told && draft.Resource(resource) == draft.ResourceDesktopClass {
+		told = s.capable(ctx, sc.id, sc.cluster, kindAction(verbCreate, k, ""))
+	}
+	if told {
 		spec, err := s.reader.ObjectSpec(sc.proj, resource, []model.Kind{k}, ns, name, s.readsWholeRepo(ctx, sc))
 		if err != nil {
 			fail(w, err)
