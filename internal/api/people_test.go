@@ -276,7 +276,7 @@ func TestFirstClassStagesDeskuBesOwn(t *testing.T) {
 	wantStatus(t, do(s, "author", http.MethodPost, "/api/desktopclasses", string(body)), http.StatusForbidden)
 	rec := do(s, "classes", http.MethodPost, "/api/desktopclasses", string(body))
 	wantStatus(t, rec, http.StatusOK)
-	want := "apiVersion: vdi.desku.be/v1alpha1\nkind: VdiClass\nmetadata:\n  name: desktop\nspec:\n  idleTimeout: 1h\n  image: ghcr.io/epheo/deskube-desktop:main\n  nestedSandboxes: true\n"
+	want := "apiVersion: vdi.desku.be/v1alpha1\nkind: VdiClass\nmetadata:\n  name: desktop\nspec:\n  idleTimeout: 1h\n  image: " + model.FirstDesktopClassImage + "\n  nestedSandboxes: true\n"
 	v := decodeBody[model.DraftView](t, rec)
 	if !slices.ContainsFunc(v.Items, func(it model.DraftItem) bool { return it.Kind == "create" && it.YAML == want }) {
 		t.Fatalf("staged %+v, want the class:\n%s", v.Items, want)

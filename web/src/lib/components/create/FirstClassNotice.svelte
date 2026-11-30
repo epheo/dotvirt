@@ -41,9 +41,9 @@
 				Add {FirstDesktopClassName}
 			</Button>
 			<span class="basis-full text-xs">
-				DeskuBe's own: <span class="font-mono">{FirstDesktopClassImage}</span>, with the nested
-				sandboxes its Chromium needs, stopping after {FirstDesktopClassIdle} idle, staged in the platform
-				draft.
+				DeskuBe's own: <span class="font-mono break-all">{FirstDesktopClassImage}</span>, with the
+				nested sandboxes its Chromium needs, stopping after {FirstDesktopClassIdle} idle, staged in the
+				platform draft.
 			</span>
 		{:else}
 			<span>No desktop class yet: a platform admin adds one from Desktops, Classes.</span>

@@ -237,13 +237,17 @@ type DesktopClassCreate struct {
 }
 
 const (
-	// FirstDesktopClassName, its image and idle timeout are the class a form
-	// offers in one click where none exists: DeskuBe's own, as its README's
-	// Classes section and config/samples/vdi_v1alpha1_vdiclass.yaml declare
-	// it. dotvirt names no image of its own. Its nested sandboxes are what
-	// that image's Chromium needs, as the deskube-images README says.
+	// FirstDesktopClassName, its idle timeout and nested sandboxes are the
+	// class a form offers in one click where none exists: DeskuBe's own, as
+	// its README's Classes section and config/samples/vdi_v1alpha1_vdiclass.yaml
+	// declare it. Its nested sandboxes are what its image's Chromium needs,
+	// as DeskuBe and the deskube-images README say.
 	FirstDesktopClassName            = "desktop"
-	FirstDesktopClassImage           = "ghcr.io/epheo/deskube-desktop:main"
 	FirstDesktopClassIdle            = "1h"
 	FirstDesktopClassNestedSandboxes = true
 )
+
+// FirstDesktopClassImage is DeskuBe's default desktop image, the one place
+// dotvirt names it, pinned by digest. From DeskuBe 0.2.0 on it follows the
+// "Desktop images tested with this release" of DeskuBe's release notes.
+const FirstDesktopClassImage = "ghcr.io/epheo/deskube-desktop:sha-68b8792@sha256:0c04f573e565ddf9bbd39caee8d55f1f428dacc0b4659a1419d1bed4326df644"

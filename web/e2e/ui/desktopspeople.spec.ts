@@ -1,5 +1,6 @@
 import { expect, login, setScenario, test } from './fx';
 import type { Page, Request } from '@playwright/test';
+import { FirstDesktopClassImage } from '../../src/lib/model.gen';
 
 // Who may claim a pool, and a desktop's owner, are picked: whom the project
 // grants in git first, then the cluster's users and groups as a name is
@@ -182,7 +183,7 @@ test("with no class yet, a class author adds DeskuBe's own in one click", async 
 	await s.getByRole('button', { name: 'Add desktop' }).click();
 	expect((await body).postDataJSON()).toEqual({
 		name: 'desktop',
-		image: 'ghcr.io/epheo/deskube-desktop:main',
+		image: FirstDesktopClassImage,
 		idleTimeout: '1h',
 		nestedSandboxes: true,
 	});
@@ -195,6 +196,20 @@ test("with no class yet, a class author adds DeskuBe's own in one click", async 
 		'/changes?project=platform&item=desktopclass%3Acluster%2Fdesktop',
 	);
 	await expect(s.getByRole('status')).toHaveText('Pick who may claim one');
+});
+
+test('whoever may not list the classes types one, told whom to ask', async ({ page }) => {
+	await setScenario(page, 'desktopsclassesunread');
+	await login(page);
+	const s = await newPool(page);
+	await expect(
+		s.getByText(
+			'A class a platform admin offers, by name. Ask a platform admin for the class names.',
+		),
+	).toBeVisible();
+	await expect(s.getByText(/No desktop class yet/)).toHaveCount(0);
+	await s.getByLabel('Class', { exact: true }).fill('office');
+	await expect(s.getByLabel('Class', { exact: true })).toHaveValue('office');
 });
 
 test('with no class yet, whoever may not add one is told who can', async ({ page }) => {

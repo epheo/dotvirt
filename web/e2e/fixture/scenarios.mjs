@@ -2656,7 +2656,7 @@ const desktopsneeds = {
 			),
 			desk('web-prod', 'brave-dev', {
 				class: undefined,
-				image: 'ghcr.io/epheo/deskube-brave:main',
+				image: 'quay.io/example/desktop-brave:1',
 				owner: 'dana',
 				...gitOf('web-prod/desktops/brave-dev.yaml'),
 				conditions: [needsUnmet('nestedSandboxes')],
@@ -2675,6 +2675,17 @@ const desktopsnoclass = {
 	...desktopsgit,
 	name: 'desktopsnoclass',
 	desktops: { ...deskubeGit, classes: [] },
+};
+// A project admin who may not list the classes, cluster-scoped as they are.
+const desktopsclassesunread = {
+	...desktopsgit,
+	name: 'desktopsclassesunread',
+	desktops: {
+		...deskubeGit,
+		classes: [],
+		unlisted: [...deskubeGit.unlisted, { namespace: '', resource: 'vdiclasses' }],
+	},
+	capabilities: { cluster: { desktopClass: { create: false, update: false, delete: false } } },
 };
 // No class yet, to a project admin who may not add one.
 const desktopsnoclasstenant = {
@@ -3069,6 +3080,7 @@ export const scenarios = {
 	desktopsneeds,
 	desktopsneedsviewer,
 	desktopsnoclass,
+	desktopsclassesunread,
 	desktopsnoclasstenant,
 	desktopsguardstale,
 	desktopsoff,

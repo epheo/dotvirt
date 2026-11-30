@@ -244,7 +244,7 @@ const OWN_DOCUMENTS = {
 	},
 	'objects/desktop/web-prod/brave-dev': {
 		file: 'web-prod/desktops/brave-dev.yaml',
-		own: 'apiVersion: vdi.desku.be/v1alpha1\nkind: VdiInstance\nmetadata:\n  name: brave-dev\n  namespace: web-prod\nspec:\n  image: ghcr.io/epheo/deskube-brave:main\n  owner: dana\n  running: true\n',
+		own: 'apiVersion: vdi.desku.be/v1alpha1\nkind: VdiInstance\nmetadata:\n  name: brave-dev\n  namespace: web-prod\nspec:\n  image: quay.io/example/desktop-brave:1\n  owner: dana\n  running: true\n',
 		rest: '',
 	},
 	'objects/networkpolicy/web-prod/allow-https': {

@@ -39,7 +39,9 @@
 			autocomplete="off"
 			spellcheck="false"
 		/>
-		<span class={HELP}>A class a platform admin offers, by name.</span>
+		<span class={HELP}>
+			A class a platform admin offers, by name. Ask a platform admin for the class names.
+		</span>
 	{:else if offer.none}
 		<select {id} class={FIELD} disabled>
 			<option value="">No class yet</option>

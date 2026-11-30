@@ -30,7 +30,7 @@ test('a desktop made of an image alone opens its own manifest', async ({ page })
 	await expect(main.getByText('Its image needs what its manifest does not set.')).toBeVisible();
 	await main.getByRole('button', { name: 'Edit its manifest' }).click();
 	await expect(page.getByRole('dialog').getByLabel('Manifest')).toHaveValue(
-		/image: ghcr.io\/epheo\/deskube-brave:main/,
+		/image: quay.io\/example\/desktop-brave:1/,
 	);
 });
 
