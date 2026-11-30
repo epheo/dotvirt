@@ -2087,8 +2087,8 @@ export interface People {
    */
   project: Person[];
   /**
-   * Unseen are the project's namespaces whose grants the caller may not
-   * list.
+   * Unseen are the project's namespaces shown to the caller whose grants
+   * it may not list. One hidden from it is never named.
    */
   unseen?: string[];
   /**

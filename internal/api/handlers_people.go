@@ -65,12 +65,15 @@ func (s *Server) handlePeople(w http.ResponseWriter, r *http.Request) {
 	for i, n := range full.Namespaces {
 		acts[i] = kindAction(verbList, model.KindRB, n)
 	}
+	// A namespace hidden from the caller is never named: its grants count
+	// where it lists their role bindings, and nothing is said where not.
 	var seen []string
 	for i, lists := range s.capableAll(ctx, id, c, acts) {
-		if lists {
-			seen = append(seen, full.Namespaces[i])
-		} else {
-			out.Unseen = append(out.Unseen, full.Namespaces[i])
+		switch n := full.Namespaces[i]; {
+		case lists:
+			seen = append(seen, n)
+		case slices.Contains(sc.proj.Namespaces, n):
+			out.Unseen = append(out.Unseen, n)
 		}
 	}
 	if len(seen) > 0 {
