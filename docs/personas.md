@@ -90,6 +90,8 @@ Desktops need DeskuBe v0.1.0 or later, which a cluster admin installs from its r
 
     oc apply -f https://github.com/epheo/deskube/releases/download/v0.1.0/install.yaml
 
+Never `oc delete -f` it, and keep its CRDs out of what Argo CD prunes: deleting them deletes every desktop and pool, homes included.
+
 Where the cluster serves DeskuBe, a platform admin turns desktops on per project namespace, from the project's Configure tab.
 It stages one RoleBinding in the platform repo, beside the namespace's admin grant, which re-renders it:
 
