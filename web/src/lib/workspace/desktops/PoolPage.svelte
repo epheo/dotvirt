@@ -257,8 +257,9 @@
 								{#if cls}<a
 										class={LINK}
 										href="/desktops?tab=classes&class={encodeURIComponent(pool.class)}"
-										>{pool.class}</a
-									>{:else}{pool.class}{/if}
+									>
+										{pool.class}
+									</a>{:else}{pool.class}{/if}
 							</dd>
 						</div>
 						<div class={ROW}>
@@ -347,8 +348,10 @@
 								<dt class="text-ink-muted">Desktops</dt>
 								<dd>
 									{readyDesks} of {plural(desks.length, 'desktop')} ready{#if failing}<span
-											class="text-danger-ink">, {failing} failed</span
-										>{/if}
+											class="text-danger-ink"
+										>
+											, {failing} failed
+										</span>{/if}
 								</dd>
 							</div>
 							{#if waits}

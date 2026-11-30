@@ -197,8 +197,10 @@
 											project,
 											namespace: x.namespace,
 											desktop: x.name,
-										})}>{x.name}</a
-									>{:else}{x.name}{/if}
+										})}
+									>
+										{x.name}
+									</a>{:else}{x.name}{/if}
 							</li>
 						{/each}
 					</ul>

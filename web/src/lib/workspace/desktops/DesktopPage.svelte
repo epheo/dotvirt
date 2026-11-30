@@ -145,9 +145,9 @@
 	<div>
 		<div class="flex justify-between text-xs">
 			<span class="text-ink-muted">{label}</span>
-			<span class="text-ink-soft"
-				>{fmt(used)}{#if total}<span class="text-ink-faint">{` of ${fmt(total)}`}</span>{/if}</span
-			>
+			<span class="text-ink-soft">
+				{fmt(used)}{#if total}<span class="text-ink-faint">{` of ${fmt(total)}`}</span>{/if}
+			</span>
 		</div>
 		{#if total}
 			<div class={BAR}>
@@ -265,9 +265,9 @@
 					</ul>
 					{#if desktop.conditions?.length}
 						<details class="mt-3 text-[13px]">
-							<summary class="cursor-pointer text-accent-ink"
-								>Every condition DeskuBe reports</summary
-							>
+							<summary class="cursor-pointer text-accent-ink">
+								Every condition DeskuBe reports
+							</summary>
 							<dl class="mt-2">
 								{#each desktop.conditions as c (c.type)}
 									<div class={ROW}>
@@ -373,8 +373,10 @@
 							<dd class="font-mono text-xs">
 								{#if cls}<a
 										class={LINK}
-										href="/desktops?tab=classes&class={encodeURIComponent(cls.name)}">{cls.name}</a
-									>{:else}{desktop.class || '-'}{/if}
+										href="/desktops?tab=classes&class={encodeURIComponent(cls.name)}"
+									>
+										{cls.name}
+									</a>{:else}{desktop.class || '-'}{/if}
 							</dd>
 						</div>
 						<div class={ROW}>
@@ -394,14 +396,15 @@
 							<dt class="text-ink-muted">Runs on</dt>
 							<dd>
 								{#if pod?.node}
-									<a class={LINK} href="/hosts/{encodeURIComponent(pod.node)}">{pod.node}</a
-									>{#if pod.started}, up {duration(pod.started)}{/if}, {plural(
+									<a class={LINK} href="/hosts/{encodeURIComponent(pod.node)}">
+										{pod.node}
+									</a>{#if pod.started}, up {duration(pod.started)}{/if}, {plural(
 										pod.restarts,
 										'restart',
 									)}
-								{:else if u?.podsUnlisted}<span class="text-ink-faint"
-										>Pods here are not shown to you</span
-									>
+								{:else if u?.podsUnlisted}<span class="text-ink-faint">
+										Pods here are not shown to you
+									</span>
 								{:else}<span class="text-ink-faint">No node now</span>{/if}
 							</dd>
 						</div>

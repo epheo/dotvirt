@@ -69,8 +69,10 @@
 				<p>
 					Room for
 					{#each room as r, i (r.name)}{i ? (i === room.length - 1 ? ' and ' : ', ') : ''}<strong
-							class="font-medium">{r.n} more</strong
+							class="font-medium"
 						>
+							{r.n} more
+						</strong>
 						of class {r.name}{/each}.
 				</p>
 			{:else}

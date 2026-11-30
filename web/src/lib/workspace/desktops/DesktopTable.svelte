@@ -134,8 +134,10 @@
 						</td>
 						<td class={TD}>
 							{sessionLabel(d.session)}{#if d.session === 'busy' && d.sessionSince}<span
-									class="text-ink-muted">, {duration(d.sessionSince)}</span
-								>{/if}
+									class="text-ink-muted"
+								>
+									, {duration(d.sessionSince)}
+								</span>{/if}
 						</td>
 						<td class={TD}>{d.running ? 'Yes' : 'No'}</td>
 						<td class={TD}>
@@ -145,9 +147,9 @@
 						{#if held}
 							{@const home = homes?.[d.name]}
 							<td class={TD}>
-								{#if home}{bytes(home.used)}{#if home.total}<span class="text-ink-muted"
-											>{` of ${bytes(home.total)}`}</span
-										>{/if}
+								{#if home}{bytes(home.used)}{#if home.total}<span class="text-ink-muted">
+											{` of ${bytes(home.total)}`}
+										</span>{/if}
 								{:else}<span class="text-ink-faint">-</span>{/if}
 							</td>
 							<td class={TD}>
