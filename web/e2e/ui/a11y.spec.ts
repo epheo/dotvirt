@@ -93,12 +93,14 @@ test('the desktop create sheet is accessible, its refusals said', async ({ page 
 	await page.goto('/desktops/team-web/web-prod');
 	await page.locator('main').getByRole('button', { name: 'New pool' }).click();
 	const sheet = page.getByRole('dialog');
-	await sheet.getByRole('button', { name: 'Add who may claim' }).click();
 	await sheet.getByLabel('Warm', { exact: true }).fill('3');
 	await expect(sheet.getByText(/Warm cannot exceed seats/).first()).toBeVisible();
-	await checkA11y(page, 'pool sheet');
+	await sheet.getByLabel('Who may claim one', { exact: true }).click();
+	await sheet.getByRole('button', { name: 'Add group designers' }).click();
+	await expect(sheet.getByRole('button', { name: 'Remove designers' })).toBeVisible();
+	await checkA11y(page, 'pool sheet, its people picker open');
 	await sheet.locator('input[name="desktop-kind"][value="desktop"]').check();
-	await expect(sheet.getByLabel('Owner (optional)')).toBeVisible();
+	await expect(sheet.getByLabel('Owner', { exact: true })).toBeVisible();
 	await checkA11y(page, 'desktop sheet');
 	await sheet.locator('input[name="desktop-kind"][value="class"]').check();
 	await page.evaluate(() => (document.documentElement.dataset.theme = 'dark'));

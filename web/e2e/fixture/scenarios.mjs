@@ -2403,12 +2403,38 @@ const deskube = {
 	],
 	unlisted: [{ namespace: 'batch-prod', resource: 'vdiinstances' }],
 };
+// Whom team-web grants in the platform repo, and the cluster's users and
+// groups, which this caller may search.
+const deskPeople = {
+	default: {
+		project: [
+			{ kind: 'Group', name: 'designers', roles: ['edit'], members: 4 },
+			{ kind: 'Group', name: 'web-admins', roles: ['admin'], members: 2 },
+			{ kind: 'User', name: 'alice', roles: ['admin'] },
+			{ kind: 'User', name: 'dana', roles: ['edit'] },
+		],
+		users: true,
+		groups: true,
+	},
+};
+const clusterPeople = [
+	{ kind: 'User', name: 'alice', fullName: 'Alice Martin' },
+	{ kind: 'User', name: 'carla', fullName: 'Carla Diaz' },
+	{ kind: 'User', name: 'carol', fullName: 'Carol Chen' },
+	{ kind: 'User', name: 'dana', fullName: 'Dana Ruiz' },
+	{ kind: 'User', name: 'oscar', fullName: 'Oscar Carver' },
+	{ kind: 'Group', name: 'cad-team', members: 3 },
+	{ kind: 'Group', name: 'designers', members: 4 },
+	{ kind: 'Group', name: 'ops', members: 1 },
+];
 const desktops = {
 	...base,
 	name: 'desktops',
 	modules: { desktops: true },
 	inventory: { ...base.inventory, desktopsVersion: 1 },
 	desktops: deskube,
+	people: deskPeople,
+	clusterPeople,
 };
 // A project persona: pools and claims where it may list them, never desktops
 // nor classes; in db-prod it may list nothing.
@@ -2604,6 +2630,101 @@ const desktopsgitheld = {
 // A caller who writes pools and desktops in web-prod and may bind no one
 // there: a new owner or new subjects ask what it lacks.
 const desktopsunbound = { ...desktopsgit, name: 'desktopsunbound', desktopsUnbound: ['web-prod'] };
+// A cluster that keeps no user or group objects: whom the project grants is
+// still read from git, and any other name is typed.
+const desktopspeoplefree = {
+	...desktopsgit,
+	name: 'desktopspeoplefree',
+	people: { default: { ...deskPeople.default, users: false, groups: false } },
+};
+// Images that need a class field nothing they are made of sets: carol-dev's
+// class office, and brave-dev, made of an image alone.
+const needsUnmet = (fields) => ({
+	type: 'PodReady',
+	status: 'False',
+	reason: 'ImageNeedsUnmet',
+	message: `the image needs ${fields}, which its class does not set`,
+});
+const desktopsneeds = {
+	...desktopsgit,
+	name: 'desktopsneeds',
+	desktops: {
+		...deskubeGit,
+		desktops: [
+			...deskubeGit.desktops.map((d) =>
+				d.name === 'carol-dev' ? { ...d, conditions: [needsUnmet('nestedSandboxes')] } : d,
+			),
+			desk('web-prod', 'brave-dev', {
+				class: undefined,
+				image: 'quay.io/example/desktop-brave:1',
+				owner: 'dana',
+				...gitOf('web-prod/desktops/brave-dev.yaml'),
+				conditions: [needsUnmet('nestedSandboxes')],
+			}),
+		],
+	},
+};
+// The same, to a project viewer.
+const desktopsneedsviewer = {
+	...desktopsgitviewer,
+	name: 'desktopsneedsviewer',
+	desktops: { ...desktopsneeds.desktops, classes: desktopsgitviewer.desktops.classes },
+};
+// No class yet, to a class author.
+const desktopsnoclass = {
+	...desktopsgit,
+	name: 'desktopsnoclass',
+	desktops: { ...deskubeGit, classes: [] },
+};
+// A project admin who may not list the classes, cluster-scoped as they are.
+const desktopsclassesunread = {
+	...desktopsgit,
+	name: 'desktopsclassesunread',
+	desktops: {
+		...deskubeGit,
+		classes: [],
+		unlisted: [...deskubeGit.unlisted, { namespace: '', resource: 'vdiclasses' }],
+	},
+	capabilities: { cluster: { desktopClass: { create: false, update: false, delete: false } } },
+};
+// No class yet, to a project admin who may not add one.
+const desktopsnoclasstenant = {
+	...desktopsnoclass,
+	name: 'desktopsnoclasstenant',
+	capabilities: { cluster: { desktopClass: { create: false, update: false, delete: false } } },
+};
+// A cluster admin on an install whose desktops guard is out of date, so
+// Argo CD applies no desktop as the project's own account.
+const desktopsguardstale = {
+	...desktopsgitheld,
+	name: 'desktopsguardstale',
+	capabilities: { ...desktopsgitheld.capabilities, cluster: { adminObjects: true } },
+	adminObjects: {
+		operator: 'system:serviceaccount:dotvirt-operator:dotvirt-operator-controller',
+		namespace: 'dotvirt',
+		argoNamespace: 'openshift-gitops',
+		argoController: 'openshift-gitops-argocd-application-controller',
+		images: [],
+		desktopsGuard: 'Outdated',
+		objects: [
+			{
+				purpose: "Bounds Argo CD's application controllers",
+				kind: 'ValidatingAdmissionPolicy',
+				name: 'dotvirt-argo-desktops',
+				state: 'Outdated',
+				detail: 'ValidatingAdmissionPolicy dotvirt-argo-desktops was rendered by another version',
+				object: guardObject('ValidatingAdmissionPolicy', 'dotvirt-argo-desktops'),
+			},
+			{
+				purpose: 'Enforces dotvirt-argo-desktops',
+				kind: 'ValidatingAdmissionPolicyBinding',
+				name: 'dotvirt-argo-desktops',
+				state: 'Installed',
+				object: guardObject('ValidatingAdmissionPolicyBinding', 'dotvirt-argo-desktops'),
+			},
+		],
+	},
+};
 
 // de, a desktop git declares in web-prod that Argo CD could not create, and
 // design, a pool it has not applied yet.
@@ -2955,6 +3076,13 @@ export const scenarios = {
 	desktopsgitviewer,
 	desktopsgitheld,
 	desktopsunbound,
+	desktopspeoplefree,
+	desktopsneeds,
+	desktopsneedsviewer,
+	desktopsnoclass,
+	desktopsclassesunread,
+	desktopsnoclasstenant,
+	desktopsguardstale,
 	desktopsoff,
 	desktopsoffproposed,
 	desktopsoffadmin,

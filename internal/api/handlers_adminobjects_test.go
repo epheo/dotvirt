@@ -269,13 +269,20 @@ func TestAdminObjectsInstallTheConsolesRender(t *testing.T) {
 			t.Errorf("before install: %+v", o)
 		}
 	}
+	if listed.DesktopsGuard != string(adminobjects.NotInstalled) {
+		t.Errorf("desktops guard before install = %q, want NotInstalled", listed.DesktopsGuard)
+	}
 
 	rec = do(s, adminToken, http.MethodPost, "/api/admin-objects", "")
 	wantStatus(t, rec, http.StatusOK)
-	for _, o := range decodeBody[model.AdminObjects](t, rec).Objects {
+	installed := decodeBody[model.AdminObjects](t, rec)
+	for _, o := range installed.Objects {
 		if o.State != string(adminobjects.Installed) {
 			t.Errorf("after install: %s %s is %s (%s)", o.Kind, o.Name, o.State, o.Detail)
 		}
+	}
+	if installed.DesktopsGuard != string(adminobjects.Installed) {
+		t.Errorf("desktops guard after install = %q, want Installed", installed.DesktopsGuard)
 	}
 	got := seen()
 	if _, ok := got["ClusterRoleBinding/rogue"]; ok {

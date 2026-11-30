@@ -457,6 +457,16 @@ export const api = {
 	// The acts on one desktop in namespace, and on claim, the claim holding it.
 	desktopCapabilities: (namespace: string, desktop: string, claim = '') =>
 		get<gen.Capabilities>(`/api/capabilities${qs({ desktops: namespace, desktop, claim })}`),
+	// Whom namespace's project grants in git, and which kinds the cluster
+	// search finds: no cluster read beyond cached reviews.
+	people: (namespace: string) => get<gen.People>(`/api/people${qs({ namespace })}`),
+	// The cluster's users and groups of kinds whose name holds q, read under
+	// the caller's own token.
+	peopleSearch: (q: string, kinds: string[]) => {
+		const p = new URLSearchParams({ q });
+		for (const k of kinds) p.append('kind', k);
+		return get<gen.PeopleFound>(`/api/people/search?${p}`);
+	},
 	// Where every copy lives: answers only a caller who may list r-drbd's kinds.
 	replication: () => get<gen.Replication>('/api/storage/replication'),
 	// The standing of the caller's replicated disks, with no host named.

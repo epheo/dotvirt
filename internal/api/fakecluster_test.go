@@ -760,6 +760,12 @@ func (d *planeDraft) DesktopsNeeds(project.ProjectInfo, project.ProjectInfo, str
 func (d *planeDraft) DesktopsOn(_ project.ProjectInfo, ns string) (bool, error) {
 	return !slices.Contains(d.desktopsOff, ns), d.desktopsErr
 }
+
+// Grants declares none: a test of who a project grants runs a real
+// coordinator (people_test.go).
+func (d *planeDraft) Grants(project.ProjectInfo, []string) ([]changeset.Grant, error) {
+	return nil, nil
+}
 func (d *planeDraft) ReleaseNeeds(project.ProjectInfo, project.ProjectInfo) ([]changeset.Access, []string, error) {
 	return nil, d.releaseResidue, nil
 }

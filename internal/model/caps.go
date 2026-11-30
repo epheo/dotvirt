@@ -267,6 +267,10 @@ type AdminObjects struct {
 	ArgoController string        `json:"argoController"`
 	Images         []string      `json:"images"`
 	Objects        []AdminObject `json:"objects"`
+	// DesktopsGuard is the state of the guard's policy keeping Argo CD's
+	// controllers from writing desktops, the worse of it and its binding's:
+	// until Installed, no repo declares a pool or a desktop.
+	DesktopsGuard string `json:"desktopsGuard,omitempty"`
 }
 
 // AdminObject is one of them, as read under the caller's token.

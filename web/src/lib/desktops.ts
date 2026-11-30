@@ -150,9 +150,16 @@ export interface State {
 	missingClass?: string;
 	// What DeskuBe said of one not ready for another reason.
 	message?: string;
+	// What DeskuBe says its image needs that its class, or its own manifest
+	// without a class, does not set.
+	imageNeeds?: string;
 	// Said beside the label: a restart asked for and not rolled out yet.
 	note?: string;
 }
+
+// DeskuBe's reason on PodReady when the image needs a class field left unset,
+// its message naming the fields.
+const IMAGE_NEEDS_UNMET = 'ImageNeedsUnmet';
 
 export const readyOf = (conditions?: DesktopCondition[]) =>
 	conditions?.find((c) => c.type === 'Ready');
@@ -208,6 +215,11 @@ export function desktopState(d: Desktop): State {
 	const ready = readyOf(d.conditions);
 	if (ready?.status === 'False' && ready.reason === 'ClassNotFound')
 		return { tone: 'danger', label: 'Class missing', missingClass: d.class, note };
+	// Its pod starts and its stream stays black, whatever the phase says.
+	const needs = d.conditions?.find(
+		(c) => c.type === 'PodReady' && c.status === 'False' && c.reason === IMAGE_NEEDS_UNMET,
+	);
+	if (needs) return { tone: 'danger', label: d.phase || 'Not ready', imageNeeds: why(needs), note };
 	const failing = d.phase === 'Failed' ? failure(d.conditions) : undefined;
 	return {
 		tone: desktopTone(d.phase),

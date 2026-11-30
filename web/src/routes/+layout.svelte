@@ -21,6 +21,7 @@
 	import { templates } from '#lib/state/templates.svelte.js';
 	import { inventory } from '#lib/state/inventory.svelte.js';
 	import { reviewCache } from '#lib/state/reviewCache.svelte.js';
+	import { adminObjects } from '#lib/state/adminobjects.svelte.js';
 	import { desktops } from '#lib/state/desktops.svelte.js';
 	import { gateways } from '#lib/state/gateways.svelte.js';
 	import { replication } from '#lib/state/replication.svelte.js';
@@ -92,6 +93,7 @@
 			replication.reset();
 			gateways.reset();
 			desktops.reset();
+			adminObjects.reset();
 			caps.reset();
 			modules.value = null;
 			tray.reset();

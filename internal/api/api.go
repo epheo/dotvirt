@@ -188,6 +188,9 @@ type Draft interface {
 	// desktops on in ns: the one answer the gate refuses a pool or a desktop
 	// by.
 	DesktopsOn(commitProj project.ProjectInfo, ns string) (bool, error)
+	// Grants are the RoleBindings commitProj, the platform repo, declares in
+	// namespaces: who a project already grants, read from git alone.
+	Grants(commitProj project.ProjectInfo, namespaces []string) ([]changeset.Grant, error)
 	ReleaseNeeds(commitProj, target project.ProjectInfo) (need []changeset.Access, residue []string, err error)
 	EnableDRSNeeds(proj project.ProjectInfo, spec json.RawMessage) ([]changeset.Access, error)
 	DisableDRSNeeds(proj project.ProjectInfo) ([]changeset.Access, error)
@@ -288,6 +291,7 @@ type Server struct {
 	kindFill      *ttlcache.Cache[*kindIndex]       // single-flights its refresh
 	proposals     *ttlcache.Cache[[]model.Proposal] // per-project open-PR set; written by the refresher, read on broadcast
 	options       *ttlcache.Cache[model.Options]    // shared wizard catalog (SA-read, identical for all)
+	people        *ttlcache.Cache[[]model.Person]   // per-(identity, kind) list of the cluster's users or groups
 	storage       *ttlcache.Cache[[]cluster.SheetClass]
 	metrics       *metrics.Client // Prometheus/Thanos for the Performance tab; nil disables it
 	tasks         *tasks.Feed     // recent-activity feed (ops + merged PRs); nil disables it
@@ -383,6 +387,7 @@ func NewServer(d Deps) *Server {
 		proposals:     ttlcache.New[[]model.Proposal](proposalsCacheTTL),
 		options:       ttlcache.New[model.Options](optionsTTL),
 		storage:       ttlcache.New[[]cluster.SheetClass](storageTTL),
+		people:        ttlcache.New[[]model.Person](peopleTTL),
 		metrics:       d.Metrics,
 		tasks:         d.Tasks,
 		forge:         d.Forge,

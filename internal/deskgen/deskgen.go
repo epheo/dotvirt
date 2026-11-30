@@ -68,6 +68,9 @@ func ClassManifest(s model.DesktopClassCreate) (path string, content []byte, err
 	if s.IdleTimeout != "" {
 		spec["idleTimeout"] = s.IdleTimeout
 	}
+	if s.NestedSandboxes {
+		spec["nestedSandboxes"] = true
+	}
 	return manifest(model.KindVdiClass, "", s.Name, spec)
 }
 

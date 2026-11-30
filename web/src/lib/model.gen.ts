@@ -415,6 +415,12 @@ export interface AdminObjects {
   argoController: string;
   images: string[];
   objects: AdminObject[];
+  /**
+   * DesktopsGuard is the state of the guard's policy keeping Argo CD's
+   * controllers from writing desktops, the worse of it and its binding's:
+   * until Installed, no repo declares a pool or a desktop.
+   */
+  desktopsGuard?: string;
 }
 /**
  * AdminObject is one of them, as read under the caller's token.
@@ -731,7 +737,29 @@ export interface DesktopClassCreate {
   name: string;
   image: string;
   idleTimeout?: string;
+  /**
+   * NestedSandboxes lets programs in its desktops build sandboxes of their
+   * own, each desktop in a user namespace of its own (DeskuBe's
+   * spec.nestedSandboxes).
+   */
+  nestedSandboxes?: boolean;
 }
+/**
+ * FirstDesktopClassName, its idle timeout and nested sandboxes are the
+ * class a form offers in one click where none exists: DeskuBe's own, as
+ * its README's Classes section and config/samples/vdi_v1alpha1_vdiclass.yaml
+ * declare it. Its nested sandboxes are what its image's Chromium needs,
+ * as DeskuBe and the deskube-images README say.
+ */
+export const FirstDesktopClassName = "desktop";
+export const FirstDesktopClassIdle = "1h";
+export const FirstDesktopClassNestedSandboxes = true;
+/**
+ * FirstDesktopClassImage is DeskuBe's default desktop image, the one place
+ * dotvirt names it, pinned by digest. From DeskuBe 0.2.0 on it follows the
+ * "Desktop images tested with this release" of DeskuBe's release notes.
+ */
+export const FirstDesktopClassImage = "ghcr.io/epheo/deskube-desktop:sha-68b8792@sha256:0c04f573e565ddf9bbd39caee8d55f1f428dacc0b4659a1419d1bed4326df644";
 
 //////////
 // source: draft.go
@@ -1979,6 +2007,65 @@ export interface StorageClass {
   name: string;
   default?: boolean; // the cluster's default class annotation
 }
+
+//////////
+// source: people.go
+
+/**
+ * People is GET /api/people?namespace=: who a pool's or a desktop's form
+ * offers, picked rather than typed.
+ */
+export interface People {
+  /**
+   * Project are the users and groups the platform repo grants in the
+   * project's namespaces, each namespace's told only to a caller who may
+   * list its role bindings, as kubectl would show them.
+   */
+  project: Person[];
+  /**
+   * Unseen are the project's namespaces shown to the caller whose grants
+   * it may not list. One hidden from it is never named.
+   */
+  unseen?: string[];
+  /**
+   * Users and Groups: the cluster serves that kind (OpenShift's
+   * user.openshift.io) and the caller may list it, so a search finds it.
+   * Elsewhere a name is typed, and nothing checks it.
+   */
+  users: boolean;
+  groups: boolean;
+}
+/**
+ * Person is one User or Group.
+ */
+export interface Person {
+  kind: string; // User | Group
+  name: string;
+  /**
+   * FullName is a user's, where the cluster keeps one.
+   */
+  fullName?: string;
+  /**
+   * Roles are those the project grants it, the widest first.
+   */
+  roles?: string[];
+  /**
+   * Members is a group's member count, where the caller may list groups.
+   */
+  members?: number /* int */;
+}
+/**
+ * PeopleFound is GET /api/people/search?q=&kind=: the users and groups whose
+ * name holds q, at most PeopleCap of them, More saying others match too.
+ */
+export interface PeopleFound {
+  found: Person[];
+  more?: boolean;
+}
+/**
+ * PeopleCap is the most a search answers.
+ */
+export const PeopleCap = 20;
 
 //////////
 // source: policy.go

@@ -237,6 +237,16 @@ const OWN_DOCUMENTS = {
 		own: 'apiVersion: vdi.desku.be/v1alpha1\nkind: VdiPool\nmetadata:\n  name: eng\n  namespace: web-prod\nspec:\n  className: office\n  seats: 4\n',
 		rest: '',
 	},
+	'objects/desktopclass/cluster/office': {
+		file: 'desktop-classes/office.yaml',
+		own: 'apiVersion: vdi.desku.be/v1alpha1\nkind: VdiClass\nmetadata:\n  name: office\nspec:\n  image: quay.io/example/desktop-office:1.4\n',
+		rest: '',
+	},
+	'objects/desktop/web-prod/brave-dev': {
+		file: 'web-prod/desktops/brave-dev.yaml',
+		own: 'apiVersion: vdi.desku.be/v1alpha1\nkind: VdiInstance\nmetadata:\n  name: brave-dev\n  namespace: web-prod\nspec:\n  image: quay.io/example/desktop-brave:1\n  owner: dana\n  running: true\n',
+		rest: '',
+	},
 	'objects/networkpolicy/web-prod/allow-https': {
 		file: 'policies/allow-https.yaml',
 		own: allowHTTPS(443),
@@ -709,10 +719,12 @@ async function handleAPI(req, res, url) {
 				'forbidden: installing what the install needs takes a cluster admin',
 			);
 		// Install applies the render; a stale object stays, to remove by hand.
-		if (req.method === 'POST')
+		if (req.method === 'POST') {
 			s.adminObjects.objects = s.adminObjects.objects.map((o) =>
 				o.state === 'Stale' ? o : { ...o, state: 'Installed', detail: '' },
 			);
+			if (s.adminObjects.desktopsGuard) s.adminObjects.desktopsGuard = 'Installed';
+		}
 		return sendJSON(res, 200, s.adminObjects);
 	}
 	if (path === '/api/inventory') return sendJSON(res, 200, s.inventory);
@@ -739,6 +751,7 @@ async function handleAPI(req, res, url) {
 		const none = { synced: true, classes: [], pools: [], desktops: [], claims: [], unlisted: [] };
 		return sendJSON(res, 200, { inGit: [], ...(s.desktops ?? none) });
 	}
+	if (path === '/api/people' || path === '/api/people/search') return handlePeople(res, url, s);
 	if (path === '/api/storage/replication') return sendJSON(res, 200, s.replication);
 	if (path === '/api/storage/protection') return sendJSON(res, 200, s.protection ?? []);
 	if (path === '/api/networks') return sendJSON(res, 200, s.networks);
@@ -1414,6 +1427,41 @@ async function handleRepair(req, res, path, url, s) {
 		return true;
 	}
 	return false;
+}
+
+// Whom a namespace's project grants (GET /api/people), and the cluster's
+// users and groups (GET /api/people/search), as the Go routes answer them:
+// the scenario's people says what the project grants and which kinds the
+// caller may search; a search refuses any other kind, and finds by name or
+// full name, the exact name first, then one starting with what was typed,
+// at most 20.
+function handlePeople(res, url, s) {
+	const none = { project: [], users: false, groups: false };
+	const people = (ns) => s.people?.[ns] ?? s.people?.default ?? none;
+	if (url.pathname === '/api/people') {
+		const ns = url.searchParams.get('namespace');
+		if (!ns) return sendText(res, 400, 'invalid request: name the namespace');
+		if (!projectOf(ns)) return sendText(res, 404, 'namespace not found in any visible project');
+		return sendJSON(res, 200, people(ns));
+	}
+	const q = (url.searchParams.get('q') ?? '').trim().toLowerCase();
+	if (!q) return sendText(res, 400, 'invalid request: type part of a name');
+	const kinds = url.searchParams.getAll('kind');
+	const asked = kinds.length ? kinds : ['User', 'Group'];
+	const may = people('');
+	for (const k of asked)
+		if (!(k === 'User' ? may.users : may.groups))
+			return sendText(res, 403, `forbidden: you may not list ${k.toLowerCase()}s`);
+	const rank = (p) => {
+		const name = p.name.toLowerCase();
+		if (name === q) return 0;
+		if (name.startsWith(q)) return 1;
+		return name.includes(q) || p.fullName?.toLowerCase().includes(q) ? 2 : -1;
+	};
+	const hits = (s.clusterPeople ?? [])
+		.filter((p) => asked.includes(p.kind) && rank(p) >= 0)
+		.sort((a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name));
+	return sendJSON(res, 200, { found: hits.slice(0, 20), more: hits.length > 20 || undefined });
 }
 
 // A desktop act (POST /api/desktops/{namespace}/{name}/{act}), refused as the

@@ -120,7 +120,7 @@
 								<span class="text-ink-faint">Warm</span>
 							{:else}<span class="text-ink-faint">-</span>{/if}
 						</td>
-						<td class={TD} title={st.message}>
+						<td class={TD} title={st.imageNeeds ?? st.message}>
 							<span class="inline-flex items-center gap-1.5 {TONE_TEXT[st.tone]}">
 								<StatusDot tone={st.tone} />{st.label}
 							</span>

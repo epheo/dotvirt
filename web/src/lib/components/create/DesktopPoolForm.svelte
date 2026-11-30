@@ -1,29 +1,37 @@
 <script lang="ts">
 	import { untrack, type Snippet } from 'svelte';
-	import { Plus, X } from '@lucide/svelte';
-	import { api, type DesktopAssignment, type DesktopPoolCreate } from '#lib/api.js';
+	import {
+		api,
+		type DesktopAssignment,
+		type DesktopPoolCreate,
+		type DesktopSubject,
+	} from '#lib/api.js';
+	import { classOffer } from '#lib/classoffer.svelte.js';
 	import { POOL_NAME_HINT, poolRefusals } from '#lib/desktopspec.js';
+	import { guardReason, PICK_CLAIMERS, stageReasons } from '#lib/desktopstage.js';
 	import { plural } from '#lib/format.js';
-	import { desktopGitGate, desktopPlaceHeld, desktopsOffPlace } from '#lib/gates.js';
+	import { clusterGate, desktopGitGate, desktopPlaceHeld, desktopsOffPlace } from '#lib/gates.js';
+	import { adminObjects } from '#lib/state/adminobjects.svelte.js';
 	import { CHECKING } from '#lib/state/caps.svelte.js';
 	import { action } from '#lib/resource.svelte.js';
-	import { rowList } from '#lib/rowlist.svelte.js';
 	import { desktops } from '#lib/state/desktops.svelte.js';
 	import { inventory } from '#lib/state/inventory.svelte.js';
 	import { ui } from '#lib/state/ui.svelte.js';
-	import Button from '../Button.svelte';
 	import Consequence from '../Consequence.svelte';
 	import DesktopClassField from './DesktopClassField.svelte';
+	import DesktopsGuardNotice from './DesktopsGuardNotice.svelte';
 	import DesktopsOffNotice from './DesktopsOffNotice.svelte';
+	import FirstClassNotice from './FirstClassNotice.svelte';
+	import PeoplePicker from './PeoplePicker.svelte';
 	import PlacePicker from './PlacePicker.svelte';
 	import SheetBody from './SheetBody.svelte';
 	import SheetFooter from './SheetFooter.svelte';
 	import StagesPanel from './StagesPanel.svelte';
-	import { FIELD, HELP, LABEL, SMALL, stagePath, useSheet } from './sheet.svelte.js';
+	import { FIELD, HELP, LABEL, stagePath, useSheet } from './sheet.svelte.js';
 
 	// A new pool: its class and seats, how many it keeps warm, how long a
-	// person keeps a desktop, and who may claim one. What DeskuBe would refuse
-	// is said by the field before anything is sent.
+	// person keeps a desktop, and who may claim one, picked. What DeskuBe
+	// would refuse is said by the field before anything is sent.
 	let {
 		namespace = $bindable(),
 		chooser,
@@ -42,7 +50,6 @@
 	});
 	const project = $derived(inventory.projectOf(namespace));
 
-	type Row = { kind: 'User' | 'Group'; name: string };
 	let name = $state('');
 	let cls = $state('');
 	let seats = $state<number | null>(1);
@@ -50,7 +57,8 @@
 	let assignment = $state<DesktopAssignment>('Personal');
 	let releaseAfter = $state('');
 	let idleTimeout = $state('');
-	const claimers = rowList<Row>(() => ({ kind: 'Group', name: '' }), undefined, { empty: true });
+	let claimers = $state<DesktopSubject[]>([]);
+	const offer = classOffer();
 
 	const request = $derived.by((): DesktopPoolCreate => {
 		const req: DesktopPoolCreate = {
@@ -63,10 +71,7 @@
 		if (warm) req.warm = warm;
 		if (releaseAfter.trim()) req.releaseAfter = releaseAfter.trim();
 		if (idleTimeout.trim()) req.idleTimeout = idleTimeout.trim();
-		const subjects = claimers.rows
-			.filter((r) => r.name.trim())
-			.map((r) => ({ kind: r.kind, name: r.name.trim() }));
-		if (subjects.length) req.subjects = subjects;
+		if (claimers.length) req.subjects = claimers.map((s) => ({ kind: s.kind, name: s.name }));
 		return req;
 	});
 	const refusals = $derived(poolRefusals(request));
@@ -80,18 +85,25 @@
 			].some((p) => p.namespace === namespace && p.name === name),
 	);
 	const gate = $derived(desktopGitGate({ resource: 'desktoppool', namespace }, 'create'));
-	const missing = $derived.by(() => {
-		const m: string[] = [];
-		// The place, and what holds it back, come first: no other field fixes them.
-		const held = desktopPlaceHeld(namespace, gate);
-		if (held && held !== CHECKING) m.push(held);
-		if (!name) m.push('Name the pool');
-		else if (taken) m.push(`${name} is taken in ${namespace}`);
-		if (held === CHECKING) m.push(held);
-		m.push(...refusals.filter((r) => name || r.path !== 'metadata.name').map((r) => r.why));
-		return m;
-	});
+	const guard = $derived(
+		guardReason(clusterGate.adminObjects().ok ? adminObjects.value?.desktopsGuard : ''),
+	);
 	const subjects = $derived(request.subjects?.length ?? 0);
+	const missing = $derived.by(() => {
+		const held = desktopPlaceHeld(namespace, gate);
+		const fields: string[] = [];
+		if (!name) fields.push('Name the pool');
+		else if (taken) fields.push(`${name} is taken in ${namespace}`);
+		if (held === CHECKING) fields.push(held);
+		fields.push(...refusals.filter((r) => name || r.path !== 'metadata.name').map((r) => r.why));
+		return stageReasons({
+			guard,
+			place: held === CHECKING ? '' : held,
+			cls: offer.reason,
+			who: subjects ? '' : PICK_CLAIMERS,
+			fields,
+		});
+	});
 
 	const op = action();
 	async function stage() {
@@ -137,10 +149,12 @@
 				/>
 			</div>
 		</div>
+		<DesktopsGuardNotice />
 		<DesktopsOffNotice {namespace} />
+		<FirstClassNotice {offer} />
 
 		<div class="grid grid-cols-1 gap-4 sm:grid-cols-3">
-			<DesktopClassField id="dp-class" bind:value={cls} />
+			<DesktopClassField id="dp-class" bind:value={cls} {offer} />
 			<div class="flex min-w-0 flex-col gap-1.5">
 				<label class={LABEL} for="dp-seats">Seats</label>
 				<input id="dp-seats" type="number" min="1" class="{FIELD} font-mono" bind:value={seats} />
@@ -232,32 +246,15 @@
 			</div>
 		</div>
 
-		<div class="flex flex-col gap-2">
-			<span class={LABEL} id="dp-claimers">Who may claim</span>
-			{#each claimers.rows as r, i (i)}
-				<div class="flex items-center gap-2" role="group" aria-labelledby="dp-claimers">
-					<select class={SMALL} bind:value={r.kind} aria-label="Who may claim {i + 1}, kind">
-						<option>Group</option><option>User</option>
-					</select>
-					<input
-						class="{SMALL} min-w-0 flex-1 font-mono"
-						bind:value={r.name}
-						placeholder={r.kind === 'Group' ? 'designers' : 'alice'}
-						aria-label="Who may claim {i + 1}, name"
-					/>
-					<button
-						type="button"
-						onclick={() => claimers.remove(i)}
-						aria-label="Remove who may claim {i + 1}"
-						class="flex size-8 items-center justify-center rounded-md text-ink-muted hover:bg-inset-strong hover:text-danger"
-					>
-						<X size={15} />
-					</button>
-				</div>
-			{/each}
-			<div>
-				<Button variant="link" onclick={claimers.add}><Plus size={14} /> Add who may claim</Button>
-			</div>
+		<div class="flex flex-col gap-1.5">
+			<PeoplePicker
+				id="dp-claimers"
+				label="Who may claim one"
+				{namespace}
+				kinds={['Group', 'User']}
+				multiple
+				bind:value={claimers}
+			/>
 			<span class={HELP}>
 				DeskuBe binds them to claim here: setting them asks you for create on role bindings in
 				{namespace || 'the namespace'}.
@@ -280,7 +277,7 @@
 				<Consequence tone={subjects ? 'ok' : 'warn'}>
 					{subjects
 						? `${plural(subjects, 'user or group', 'users or groups')} may claim one.`
-						: 'No one may claim one yet: add who may, or grant it elsewhere.'}
+						: 'No one may claim one yet: pick who may.'}
 				</Consequence>
 			{/snippet}
 		</StagesPanel>

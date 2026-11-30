@@ -21,10 +21,12 @@
 	let name = $state('');
 	let image = $state('');
 	let idleTimeout = $state('');
+	let nestedSandboxes = $state(false);
 
 	const request = $derived.by((): DesktopClassCreate => {
 		const req: DesktopClassCreate = { name, image: image.trim() };
 		if (idleTimeout.trim()) req.idleTimeout = idleTimeout.trim();
+		if (nestedSandboxes) req.nestedSandboxes = true;
 		return req;
 	});
 	const refusals = $derived(classRefusals(request));
@@ -100,6 +102,16 @@
 				spellcheck="false"
 			/>
 			<span class={HELP}>The container image its desktops run.</span>
+		</div>
+		<div class="flex min-w-0 flex-col gap-1">
+			<label class="flex items-center gap-2 text-[13px] text-ink">
+				<input type="checkbox" bind:checked={nestedSandboxes} class="size-4" />
+				Nested sandboxes
+			</label>
+			<span class={HELP}>
+				Lets programs in its desktops build sandboxes of their own, as Chromium, Brave and Steam do:
+				each desktop runs in a user namespace of its own.
+			</span>
 		</div>
 	{/snippet}
 
