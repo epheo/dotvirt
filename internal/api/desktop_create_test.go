@@ -1,8 +1,11 @@
 package api
 
 import (
+	"context"
+	"encoding/json"
 	"net/http"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -14,26 +17,39 @@ import (
 	"github.com/epheo/dotvirt/internal/draft"
 	"github.com/epheo/dotvirt/internal/git"
 	"github.com/epheo/dotvirt/internal/model"
+	"github.com/epheo/dotvirt/internal/netgen"
+	"github.com/epheo/dotvirt/internal/tasks"
 	"github.com/epheo/dotvirt/pkg/tenancy"
 )
 
 var desktopKinds = tenancy.Policy{Allowed: []tenancy.GroupKind{{Group: desktops.Group, Kind: "VdiPool"}, {Group: desktops.Group, Kind: "VdiInstance"}}}
 
-// createServer serves team-a-dev's repo, declaring pool eng, which does not
-// run, and the platform repo, declaring class office, through the real
-// coordinator over the desktops as they run: pool lab, desktop solo and class
-// workstation among them. kinds is what a tenant repo may declare. author
-// may write pools and desktops in team-a-dev and grant nothing; admin may
-// also bind and claim there, as DeskuBe asks of whoever grants; classes may
-// create classes alone; viewer lists them all.
+// createServer is deskServer with desktops on in team-a-dev.
 func createServer(t *testing.T, kinds tenancy.Policy) *Server {
+	t.Helper()
+	return deskServer(t, kinds, true, nil)
+}
+
+// deskServer serves team-a-dev's repo, declaring pool eng, which does not
+// run, and the platform repo, declaring class office and, when on, the
+// grant turning desktops on in team-a-dev, through the real coordinator over
+// the desktops as they run: pool lab, desktop solo and class workstation
+// among them, Argo CD's syncs going to rs. kinds is what a tenant repo may
+// declare. author may write
+// pools and desktops in team-a-dev and grant nothing; admin may also bind
+// and claim there, as DeskuBe asks of whoever grants; classes may create
+// classes alone; viewer lists them all.
+func deskServer(t *testing.T, kinds tenancy.Policy, on bool, rs changeset.Resyncer) *Server {
 	t.Helper()
 	tenant, _, _ := seedCommits(t, map[string]string{"team-a-dev/side.yaml": "x: 1\n"}, map[string]string{
 		"team-a-dev/desktop-pools/eng.yaml": poolManifest("eng", 2),
 	})
-	platform, _, _ := seedCommits(t, map[string]string{"side.yaml": "x: 1\n"}, map[string]string{
-		"desktop-classes/office.yaml": classManifest("office", 1),
-	})
+	merged := map[string]string{"desktop-classes/office.yaml": classManifest("office", 1)}
+	if on {
+		path, grant := desktopsOnFile(t)
+		merged[path] = grant
+	}
+	platform, _, _ := seedCommits(t, map[string]string{"side.yaml": "x: 1\n"}, merged)
 	fc := newFakeCluster(t)
 	fc.namespaces[0].Annotations["dotvirt.io/repo"] = tenant
 	fc.readsVMs = func(token, ns string) bool { return ns == "team-a-dev" }
@@ -58,11 +74,23 @@ func createServer(t *testing.T, kinds tenancy.Policy) *Server {
 		t.Fatal(err)
 	}
 	repos := git.NewRepoSet(t.Context(), "", "", nil, false, nil, time.Hour)
-	co := changeset.New(store, repos, nil, nil, nil, nil, "main", "dotvirt/proposed").WithTenantKinds(kinds)
+	co := changeset.New(store, repos, nil, rs, nil, nil, "main", "dotvirt/proposed").WithTenantKinds(kinds).WithPlatformRepo(platform)
 	s := desktopsServerWith(t, fc, &desktopsSource{held: true}, co, Config{BaseBranch: "main", TenantKinds: kinds, PlatformRepo: platform})
 	co.UseAuthorizer(s)
 	co.WithDesktops(s.desktops)
 	return s
+}
+
+// desktopsOnFile is the platform repo's file turning desktops on in
+// team-a-dev.
+func desktopsOnFile(t *testing.T) (path, content string) {
+	t.Helper()
+	path, grant, err := netgen.DesktopsManifest(netgen.RoleBindingSpec{Namespace: "team-a-dev", Project: "team-a",
+		Kept: []netgen.Subject{{Kind: "User", APIGroup: "rbac.authorization.k8s.io", Name: "alice"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return path, string(grant)
 }
 
 const (
@@ -257,5 +285,96 @@ func TestDesktopCreatesWaitOnTheSyncAccount(t *testing.T) {
 	}
 	if c := decodeBody[model.Capabilities](t, do(s, "admin", http.MethodGet, "/api/capabilities?namespace=team-a-dev", "")).Namespace; c.DesktopPool.Create || !c.DesktopsHeld {
 		t.Errorf("caps = %+v, want no create and held said", c)
+	}
+}
+
+const desktopsOffSays = "desktops are not on for team-a-dev: a platform admin turns them on from the project's Configure tab"
+
+// Where desktops are not on, no pool or desktop is offered, whoever could
+// make one is told why, and each route writing one refuses it, naming the fix
+// and who makes it; once on, each passes. Git's pool that never ran is a row
+// of its own, with its file.
+func TestDesktopsWaitToBeTurnedOn(t *testing.T) {
+	put := func(yaml string) string {
+		raw, _ := json.Marshal(model.UpdateManifestRequest{YAML: yaml})
+		return string(raw)
+	}
+	pool := `{"namespace":"team-a-dev","name":"open","class":"workstation","seats":2}`
+	writes := []struct{ name, method, path, body string }{
+		{"a new pool", http.MethodPost, "/api/desktoppools", pool},
+		{"a new pool's dry run", http.MethodPost, "/api/desktoppools?dryRun=true", pool},
+		{"a new desktop", http.MethodPost, "/api/desktops", `{"namespace":"team-a-dev","name":"spare","class":"workstation","running":true}`},
+		{"git's pool, edited", http.MethodPut, "/api/objects/desktoppool/team-a-dev/eng", put(poolManifest("eng", 3))},
+	}
+	for _, on := range []bool{false, true} {
+		s := deskServer(t, desktopKinds, on, nil)
+		for _, w := range writes {
+			rec := do(s, "admin", w.method, w.path, w.body)
+			switch {
+			case on && rec.Code != http.StatusOK:
+				t.Errorf("%s, desktops on: %d %q", w.name, rec.Code, rec.Body.String())
+			case !on && (rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), desktopsOffSays)):
+				t.Errorf("%s, desktops off: %d %q, want refused naming the fix", w.name, rec.Code, rec.Body.String())
+			}
+		}
+		for _, token := range []string{"admin", "author"} {
+			c := decodeBody[model.Capabilities](t, do(s, token, http.MethodGet, "/api/capabilities?namespace=team-a-dev", "")).Namespace
+			if c.DesktopPool.Create != on || c.Desktop.Update != on || c.DesktopsOff == on || c.DesktopsHeld {
+				t.Errorf("desktops on=%v, %s's caps %+v", on, token, c)
+			}
+		}
+		if c := decodeBody[model.Capabilities](t, do(s, "viewer", http.MethodGet, "/api/capabilities?namespace=team-a-dev", "")).Namespace; c.DesktopsOff {
+			t.Errorf("desktops on=%v, told off to a viewer who may list no rolebindings", on)
+		}
+		got := getDesktops(t, s, "viewer", "/api/desktops")
+		if want := []model.DesktopInGit{{Resource: "vdipools", Namespace: "team-a-dev", Name: "eng", SourceFile: "team-a-dev/desktop-pools/eng.yaml"}}; !slices.Equal(got.InGit, want) {
+			t.Errorf("desktops on=%v: in git, not running = %+v, want %+v", on, got.InGit, want)
+		}
+	}
+}
+
+// syncRecorder records each sync asked of Argo CD.
+type syncRecorder struct{ synced []string }
+
+func (r *syncRecorder) Resync(_ context.Context, _, project string, k model.Kind, ns, name string) (model.ResyncResult, error) {
+	r.synced = append(r.synced, project+" "+k.Kind+" "+ns+"/"+name)
+	return model.ResyncResult{Application: "team-a"}, nil
+}
+
+// A pool or a desktop git declares is synced alone from its own route, by
+// who may change it, through the VMs' Resync: weighed as the caller beside
+// the escalation, and only where desktops are on.
+func TestDeclaredDesktopsResyncAlone(t *testing.T) {
+	for _, on := range []bool{false, true} {
+		rs := &syncRecorder{}
+		s := deskServer(t, desktopKinds, on, rs)
+		s.tasks = tasks.New(s.bus)
+		rec := do(s, "admin", http.MethodPost, "/api/objects/desktoppool/team-a-dev/eng/resync", "")
+		switch {
+		case on && (rec.Code != http.StatusOK || !slices.Equal(rs.synced, []string{"team-a VdiPool team-a-dev/eng"})):
+			t.Errorf("desktops on: %d %q, synced %v", rec.Code, rec.Body.String(), rs.synced)
+		case !on && (rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), desktopsOffSays) || len(rs.synced) != 0):
+			t.Errorf("desktops off: %d %q, synced %v", rec.Code, rec.Body.String(), rs.synced)
+		}
+		rs.synced = nil
+		wantStatus(t, do(s, "viewer", http.MethodPost, "/api/objects/desktoppool/team-a-dev/eng/resync", ""), http.StatusForbidden)
+		wantStatus(t, do(s, "admin", http.MethodPost, "/api/objects/desktoppool/team-a-dev/ghost/resync", ""), http.StatusNotFound)
+		wantStatus(t, do(s, "admin", http.MethodPost, "/api/objects/network/team-a-dev/eng/resync", ""), http.StatusBadRequest)
+		wantStatus(t, do(s, "admin", http.MethodPost, "/api/objects/desktoppool/team-a-dev/Not%20A%20Name/resync", ""), http.StatusBadRequest)
+		if len(rs.synced) != 0 {
+			t.Errorf("desktops on=%v: refused syncs reached Argo CD: %v", on, rs.synced)
+		}
+		// Every attempt on a pool is recorded, as dotvirt's account acts on
+		// it; a name no object can carry never is.
+		var pools []string
+		for _, o := range s.tasks.Ops() {
+			if !o.Pool || o.Desktop || o.Verb != "Resync" {
+				t.Errorf("desktops on=%v: feed op %+v, want pool resyncs alone", on, o)
+			}
+			pools = append(pools, o.Name+" "+strconv.FormatBool(o.OK))
+		}
+		if want := []string{"ghost false", "eng " + strconv.FormatBool(on)}; !slices.Equal(pools, want) {
+			t.Errorf("desktops on=%v: feed %v, want %v", on, pools, want)
+		}
 	}
 }

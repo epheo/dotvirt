@@ -41,6 +41,10 @@ type Drift struct {
 	// Message is the apply/sync error from the Application's last operation, when
 	// this VM failed to sync (e.g. a KubeVirt webhook rejection). Empty when synced.
 	Message string
+	// Stalled: not synced, and the Application's last sync failed on the
+	// revision it compares now. Automated sync never retries a revision whose
+	// sync failed: only a new commit, or a sync someone asks for, applies it.
+	Stalled bool
 }
 
 // Client reads Application status via the dynamic client - no heavy argo-cd
@@ -118,6 +122,7 @@ func ClusterScope(group, kind string) string { return group + "/" + kind }
 func resourceDriftFromApps(objs []*unstructured.Unstructured) map[resKey]Drift {
 	out := map[resKey]Drift{}
 	for _, app := range objs {
+		stalled := gaveUp(app)
 		for _, raw := range nestedSlice(app.Object, "status", "resources") {
 			res, ok := raw.(map[string]any)
 			if !ok {
@@ -126,14 +131,26 @@ func resourceDriftFromApps(objs []*unstructured.Unstructured) map[resKey]Drift {
 			if asString(res, "name") == "" {
 				continue
 			}
+			sync := syncStatus(asString(res, "status"))
 			out[keyOf(res)] = Drift{
-				Sync:   syncStatus(asString(res, "status")),
-				Health: nestedString(res, "health", "status"),
+				Sync:    sync,
+				Health:  nestedString(res, "health", "status"),
+				Stalled: stalled && sync != model.SyncSynced,
 			}
 		}
 		mergeSyncMessages(out, app.Object)
 	}
 	return out
+}
+
+// gaveUp reports whether app's last sync ended Failed or Error on the
+// revision it compares now, with no sync asked since: automated sync never
+// tries that revision again by itself.
+func gaveUp(app *unstructured.Unstructured) bool {
+	phase := nestedString(app.Object, "status", "operationState", "phase")
+	tried := nestedString(app.Object, "status", "operationState", "syncResult", "revision")
+	return (phase == "Failed" || phase == "Error") && tried != "" &&
+		tried == nestedString(app.Object, "status", "sync", "revision") && !operating(app)
 }
 
 // vmView is the VM slice of the general drift map, re-keyed "namespace/name" - the

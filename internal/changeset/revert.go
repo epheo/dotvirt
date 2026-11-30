@@ -42,11 +42,14 @@ func (c *Coordinator) Revert(id auth.Identity, proj project.ProjectInfo, hash st
 	if len(items) == 0 {
 		return model.ProposeResult{}, fmt.Errorf("%w: nothing to revert in that commit", model.ErrInvalid)
 	}
-	need, err := c.revertAccess(read, proj, items)
+	need, desks, err := c.revertAccess(read, proj, items)
 	if err != nil {
 		return model.ProposeResult{}, err
 	}
 	if err := c.authorize(id, need); err != nil {
+		return model.ProposeResult{}, err
+	}
+	if err := c.desktopsAreOn(proj, desks); err != nil {
 		return model.ProposeResult{}, err
 	}
 	p := c.pruning(id, proj, restoredBy(items))
@@ -143,29 +146,29 @@ func restoredBy(items []git.ChangesetItem) []model.ObjectRef {
 
 // revertAccess is what the revert's items do to the cluster, each file read
 // against base as it stands; each item is pinned to that version, so the
-// commit lands on exactly what was weighed.
-func (c *Coordinator) revertAccess(read *git.Repo, proj project.ProjectInfo, items []git.ChangesetItem) ([]Access, error) {
+// commit lands on exactly what was weighed. desks are the namespaces it
+// writes a pool or a desktop in.
+func (c *Coordinator) revertAccess(read *git.Repo, proj project.ProjectInfo, items []git.ChangesetItem) (need []Access, desks []string, err error) {
 	idx, err := indexDeclared(read, c.baseBranch)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	var need []Access
 	for i, it := range items {
 		before, ok, err := read.LookupOnBranch(c.baseBranch, it.Path)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		if !ok {
 			before = nil
 		}
 		items[i].BaseBlob = pinOf(before, ok)
-		a, err := fileAccess(c.kindRule(), proj, idx, fileChange{path: it.Path, before: before, after: it.NewContent, remove: it.Delete, declared: c.declaredBody(read, idx), live: c.desktops}, nil)
+		a, err := fileAccess(c.kindRule(), proj, idx, fileChange{path: it.Path, before: before, after: it.NewContent, remove: it.Delete, declared: c.declaredBody(read, idx), live: c.desktops, desks: &desks}, nil)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		need = append(need, a...)
 	}
-	return need, nil
+	return need, desks, nil
 }
 
 // revertBranch is the per-(user, project, commit) branch a revert lands on.

@@ -4,7 +4,8 @@
 	import { api, type DesktopAssignment, type DesktopPoolCreate } from '#lib/api.js';
 	import { POOL_NAME_HINT, poolRefusals } from '#lib/desktopspec.js';
 	import { plural } from '#lib/format.js';
-	import { desktopGitGate } from '#lib/gates.js';
+	import { desktopGitGate, desktopPlaceHeld, desktopsOffPlace } from '#lib/gates.js';
+	import { CHECKING } from '#lib/state/caps.svelte.js';
 	import { action } from '#lib/resource.svelte.js';
 	import { rowList } from '#lib/rowlist.svelte.js';
 	import { desktops } from '#lib/state/desktops.svelte.js';
@@ -13,6 +14,7 @@
 	import Button from '../Button.svelte';
 	import Consequence from '../Consequence.svelte';
 	import DesktopClassField from './DesktopClassField.svelte';
+	import DesktopsOffNotice from './DesktopsOffNotice.svelte';
 	import PlacePicker from './PlacePicker.svelte';
 	import SheetBody from './SheetBody.svelte';
 	import SheetFooter from './SheetFooter.svelte';
@@ -69,16 +71,23 @@
 	});
 	const refusals = $derived(poolRefusals(request));
 	const refused = (path: string) => refusals.find((r) => r.path === path)?.why ?? '';
+	// A name that runs, or that git declares and the cluster does not run yet.
 	const taken = $derived(
-		!!desktops.value?.pools.some((p) => p.namespace === namespace && p.name === name),
+		!!desktops.value &&
+			[
+				...desktops.value.pools,
+				...desktops.value.inGit.filter((r) => r.resource === 'vdipools'),
+			].some((p) => p.namespace === namespace && p.name === name),
 	);
 	const gate = $derived(desktopGitGate({ resource: 'desktoppool', namespace }, 'create'));
 	const missing = $derived.by(() => {
 		const m: string[] = [];
+		// The place, and what holds it back, come first: no other field fixes them.
+		const held = desktopPlaceHeld(namespace, gate);
+		if (held && held !== CHECKING) m.push(held);
 		if (!name) m.push('Name the pool');
 		else if (taken) m.push(`${name} is taken in ${namespace}`);
-		if (!namespace) m.push('Pick a project and namespace');
-		else if (!gate.ok) m.push(gate.why);
+		if (held === CHECKING) m.push(held);
 		m.push(...refusals.filter((r) => name || r.path !== 'metadata.name').map((r) => r.why));
 		return m;
 	});
@@ -119,9 +128,16 @@
 			</div>
 			<div class="flex min-w-0 flex-col gap-1.5">
 				<label class={LABEL} for="dp-where">Project and namespace</label>
-				<PlacePicker id="dp-where" bind:value={namespace} namespaces={places} first={opener} />
+				<PlacePicker
+					id="dp-where"
+					bind:value={namespace}
+					namespaces={places}
+					first={opener}
+					held={desktopsOffPlace}
+				/>
 			</div>
 		</div>
+		<DesktopsOffNotice {namespace} />
 
 		<div class="grid grid-cols-1 gap-4 sm:grid-cols-3">
 			<DesktopClassField id="dp-class" bind:value={cls} />

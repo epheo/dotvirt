@@ -5,19 +5,22 @@
 
 	// Where a create lands, as "project / namespace": a combobox that searches
 	// at scale, the opener's project first. A project with one namespace reads
-	// as the project alone when short is set.
+	// as the project alone when short is set. A place held says why, and is
+	// listed but cannot be chosen.
 	let {
 		id,
 		value = $bindable(),
 		namespaces,
 		first = '',
 		short = false,
+		held = () => '',
 	}: {
 		id: string;
 		value: string;
 		namespaces: string[];
 		first?: string; // the project listed first
 		short?: boolean;
+		held?: (namespace: string) => string;
 	} = $props();
 
 	let open = $state(false);
@@ -49,6 +52,7 @@
 	const current = $derived(places.find((p) => p.ns === value));
 
 	function choose(ns: string) {
+		if (held(ns)) return;
 		value = ns;
 		open = false;
 		query = '';
@@ -120,13 +124,19 @@
 			</div>
 			<ul id="{id}-list" role="listbox" class="max-h-64 overflow-y-auto py-1">
 				{#each shown.slice(0, 50) as p, i (p.ns)}
+					{@const why = held(p.ns)}
 					<li
 						role="option"
 						aria-selected={p.ns === value}
-						class="flex cursor-pointer items-center justify-between gap-2 px-3 py-1.5 font-mono text-[13px] {i ===
+						aria-disabled={why ? 'true' : undefined}
+						class="flex items-center justify-between gap-2 px-3 py-1.5 font-mono text-[13px] {i ===
 						active
 							? 'bg-select-soft'
-							: ''} {p.ns === value ? 'font-medium text-accent-ink' : 'text-ink'}"
+							: ''} {why
+							? 'cursor-not-allowed text-ink-faint'
+							: p.ns === value
+								? 'cursor-pointer font-medium text-accent-ink'
+								: 'cursor-pointer text-ink'}"
 						onpointerdown={(e) => {
 							e.preventDefault();
 							choose(p.ns);
@@ -134,7 +144,8 @@
 						onpointerenter={() => (active = i)}
 					>
 						{label(p)}
-						{#if p.project === first}<span class="font-sans text-xs text-ink-faint">
+						{#if why}<span class="font-sans text-xs">{why}</span>
+						{:else if p.project === first}<span class="font-sans text-xs text-ink-faint">
 								yours
 							</span>{/if}
 					</li>

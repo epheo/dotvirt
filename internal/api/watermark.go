@@ -196,10 +196,12 @@ func (s *Server) routesWatermark(ctx context.Context, id auth.Identity, c *clust
 // desktopsWatermark covers what the caller's desktops pull reads, from its
 // own rights: each kind where it may list it, the kinds it may not list
 // beside those, whether the kinds it reads are synced or stale, the file
-// declaring each object it shows a repo may declare, and their drift by
-// namespace. A file is the pull's own answer, never a repo head: a merge
-// moves it only where the pull shows what moved. 0 for a caller who may list
-// none, as on a cluster without DeskuBe.
+// declaring each object it shows a repo may declare, each pool and desktop
+// git declares where it lists the kind and the cluster does not run, by its
+// file, their drift by namespace, and whether it reads their apply errors
+// there. A file is the pull's own answer, never a repo head: a merge moves it
+// only where the pull shows what moved. 0 for a caller who may list none, as
+// on a cluster without DeskuBe.
 func (s *Server) desktopsWatermark(v callerView, projects []project.ProjectInfo) uint64 {
 	if s.desktops == nil {
 		return 0
@@ -229,6 +231,12 @@ func (s *Server) desktopsWatermark(v callerView, projects []project.ProjectInfo)
 	for _, o := range s.desktops.Declarable(readable) {
 		sum += t.start("desktops-file").str(o.Kind, o.Namespace, o.Name, g.file(o.Kind, o.Namespace, o.Name)).sum()
 	}
+	for o, file := range g.inGit {
+		sum += t.start("desktops-in-git").str(o.Kind, o.Namespace, o.Name, file).sum()
+	}
+	for ns, told := range g.told {
+		sum += t.start("desktops-told").str(ns).num(bit(told)).sum()
+	}
 	if s.drift != nil {
 		for scope := range scopes {
 			sum += t.start("desktops-drift").str(scope).num(s.drift.ObjectDriftGen(scope)).sum()
@@ -247,7 +255,7 @@ func (s *Server) tasksWatermark(sc taskScope) uint64 {
 	var t term
 	s.tasks.Visit(func(o tasks.Op) {
 		if proj, ok := sc.op(o); ok {
-			sum += t.start("op").str(proj, o.Verb, o.Namespace, o.Name, o.By).num(bit(o.OK)).num(bit(o.Desktop)).num(uint64(o.At.UnixNano())).sum()
+			sum += t.start("op").str(proj, o.Verb, o.Namespace, o.Name, o.By).num(bit(o.OK)).num(bit(o.Desktop)).num(bit(o.Pool)).num(uint64(o.At.UnixNano())).sum()
 		}
 	}, func(m tasks.Merge) {
 		if proj, ok := sc.merge(m); ok {

@@ -378,7 +378,14 @@
 								namespace: t.namespace,
 								desktop: t.name,
 							})
-						: vmHref(t.namespace, t.name),
+						: t.pool && t.project
+							? hrefForScope({
+									kind: 'pool',
+									project: t.project,
+									namespace: t.namespace,
+									pool: t.name,
+								})
+							: vmHref(t.namespace, t.name),
 				)}
 			onrefresh={() => {
 				drafts.refresh();

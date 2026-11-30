@@ -186,7 +186,7 @@ func (s *Server) handleDrift(w http.ResponseWriter, r *http.Request) {
 	}
 	result, err := s.reader.VMDrift(sc.proj, ns, name)
 	if err == nil && s.drift != nil {
-		need, nerr := s.draft.ResyncNeeds(sc.proj, ns, name)
+		need, nerr := s.draft.ResyncNeeds(sc.proj, model.KindVM, ns, name)
 		result.CanResync = s.needsAllowed(r.Context(), sc.id, sc.cluster, need, nerr)
 	}
 	respond(w, result, err)
@@ -220,47 +220,7 @@ func (s *Server) handleAdoptNamespace(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	result, err := s.draft.AdoptObjects(sc.id, sc.proj, ns, objs)
-	if err == nil {
-		result.Warning = changeset.JoinWarning(result.Warning, s.desktopsWarning(r.Context(), sc, ns, result))
-	}
 	respond(w, withUnreadable(result, ns, unreadable, denied), err)
-}
-
-// desktopsWarning is what v staging desktop pools or desktops into ns says of
-// desktops there, "" when it stages neither. Whether they are on is what
-// Kubernetes shows the caller, as the capabilities tell it: only to one who
-// may list rolebindings in ns, the others reading the same words whatever git
-// holds.
-func (s *Server) desktopsWarning(ctx context.Context, sc scope, ns string, v model.DraftView) string {
-	var staged []string
-	for _, r := range []struct {
-		resource draft.Resource
-		noun     string
-	}{{draft.ResourceDesktopPool, "desktop pools"}, {draft.ResourceDesktop, "desktops"}} {
-		if slices.ContainsFunc(v.Items, func(it model.DraftItem) bool { return it.Resource == string(r.resource) && it.Namespace == ns }) {
-			staged = append(staged, r.noun)
-		}
-	}
-	if len(staged) == 0 {
-		return ""
-	}
-	what := strings.Join(staged, " and ")
-	neutral := ns + ": " + what + " apply only where a platform admin has turned desktops on."
-	if !s.capable(ctx, sc.id, sc.cluster, kindAction(verbList, model.KindRB, ns)) {
-		return neutral
-	}
-	full, ok := s.projectByName(sc.proj.Name)
-	if s.cfg.PlatformRepo == "" || !ok {
-		return neutral
-	}
-	on, _, err := s.draft.DesktopsNeeds(s.platformProject(), full, ns)
-	switch {
-	case err != nil && !errors.Is(err, changeset.ErrDesktopsOn) && !errors.Is(err, changeset.ErrDesktopsUngranted):
-		return neutral
-	case !on:
-		return ns + ": desktops are not on there, so the project's account may not apply the " + what + " staged until a platform admin turns them on."
-	}
-	return ""
 }
 
 // captureAdoptable runs the caller-token capture for one namespace ("" = the
@@ -333,7 +293,12 @@ func (s *Server) handleResync(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	result, err := s.draft.Resync(r.Context(), sc.id, sc.proj, ns, name)
+	// The feed records the attempt under this name.
+	if err := validate.RequireObjectName("VM name", name); err != nil {
+		fail(w, err)
+		return
+	}
+	result, err := s.draft.Resync(r.Context(), sc.id, sc.proj, model.KindVM, ns, name)
 	s.recordTask("Resync", ns, name, sc.id.Username, err == nil)
 	respond(w, result, s.withheld(r.Context(), sc, err))
 }

@@ -32,9 +32,10 @@ type Op struct {
 	Verb      string
 	Namespace string
 	Name      string
-	// Desktop marks an act on the DeskuBe desktop Name; any other op in a
-	// namespace acts on a VM.
+	// Desktop marks an act on the DeskuBe desktop Name, Pool one on the pool
+	// Name; any other op in a namespace acts on a VM.
 	Desktop bool
+	Pool    bool
 	By      string
 	OK      bool
 	At      time.Time

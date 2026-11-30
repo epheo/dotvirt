@@ -26,7 +26,6 @@ import (
 	"github.com/epheo/dotvirt/internal/model"
 	"github.com/epheo/dotvirt/internal/netgen"
 	"github.com/epheo/dotvirt/internal/netstate"
-	"github.com/epheo/dotvirt/internal/project"
 	"github.com/epheo/dotvirt/internal/publish"
 	"github.com/epheo/dotvirt/pkg/forge"
 	"github.com/epheo/dotvirt/pkg/tenancy"
@@ -246,7 +245,7 @@ func (liveOff) Ready() bool                       { return true }
 
 type resyncOK struct{}
 
-func (resyncOK) Resync(context.Context, string, string, string) (model.ResyncResult, error) {
+func (resyncOK) Resync(context.Context, string, string, model.Kind, string, string) (model.ResyncResult, error) {
 	return model.ResyncResult{Application: "app"}, nil
 }
 
@@ -391,52 +390,36 @@ func TestDesktopsOnFollowsBindingReads(t *testing.T) {
 	}
 }
 
-// Adopting a pool or a desktop into a namespace without desktops on warns
-// that its project's account may not apply it: whether they are on only to a
-// caller who may list rolebindings there, the same words to every other.
-func TestAdoptingDesktopsWarnsWhereDesktopsAreOff(t *testing.T) {
-	item := func(r draft.Resource, name string) model.DraftItem {
-		return model.DraftItem{Resource: string(r), Namespace: "team-a-dev", Name: name}
-	}
-	path, binding, err := netgen.DesktopsManifest(netgen.RoleBindingSpec{Namespace: "team-a-dev", Kept: []netgen.Subject{{Kind: "User", Name: "alice"}}})
+// Desktops off is told in a namespace's capabilities as the Configure tab
+// tells it, to who may list rolebindings there, and as staging one tells
+// it, to who could write a pool or a desktop there; never to anyone else,
+// whatever git holds.
+func TestDesktopsOffIsToldAsTheyWouldHearIt(t *testing.T) {
+	path, binding, err := netgen.DesktopsManifest(netgen.RoleBindingSpec{Namespace: "team-a-dev", Project: "team-a", Kept: []netgen.Subject{{Kind: "User", Name: "alice"}}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, tc := range []struct {
-		staged  []model.DraftItem
-		neutral string
-	}{
-		{[]model.DraftItem{item(draft.ResourceDesktopPool, "design")},
-			"team-a-dev: desktop pools apply only where a platform admin has turned desktops on."},
-		{[]model.DraftItem{item(draft.ResourceDesktop, "alice-desk")},
-			"team-a-dev: desktops apply only where a platform admin has turned desktops on."},
-		{[]model.DraftItem{item(draft.ResourceDesktop, "alice-desk"), item(draft.ResourceDesktopPool, "design")},
-			"team-a-dev: desktop pools and desktops apply only where a platform admin has turned desktops on."},
-	} {
-		v := model.DraftView{Items: tc.staged}
-		for _, on := range []bool{false, true} {
-			files := map[string]string{}
-			if on {
-				files[path] = string(binding)
-			}
-			g := newCoordinatorRig(t, files)
-			warning := func(grants []grant, v model.DraftView) string {
-				t.Helper()
-				id, c, err := g.s.userCluster(asUser(httptest.NewRequest(http.MethodGet, "/", nil), g.token(grants)))
-				if err != nil {
-					t.Fatal(err)
-				}
-				return g.s.desktopsWarning(t.Context(), scope{id: id, cluster: c, proj: project.ProjectInfo{Name: "team-a"}}, "team-a-dev", v)
-			}
-			lister := []grant{kind(verbList, model.KindRB, "team-a-dev")}
-			if got := warning(lister, v); on && got != "" || !on && !strings.Contains(got, "desktops are not on there") {
-				t.Errorf("on=%v, %d staged, told: %q", on, len(tc.staged), got)
-			}
-			if got := warning(nil, v); got != tc.neutral {
-				t.Errorf("on=%v, not told: %q, want %q either way", on, got, tc.neutral)
-			}
-			if got := warning(lister, model.DraftView{}); got != "" {
-				t.Errorf("on=%v, nothing of DeskuBe's staged: %q", on, got)
+	var author []grant
+	for _, k := range []model.Kind{model.KindVdiPool, model.KindVdiInstance} {
+		author = append(author, kind(verbCreate, k, "team-a-dev"), kind(verbUpdate, k, "team-a-dev"))
+	}
+	for _, on := range []bool{false, true} {
+		files := map[string]string{}
+		if on {
+			files[path] = string(binding)
+		}
+		g := newCoordinatorRig(t, files)
+		for _, c := range []struct {
+			who    string
+			grants []grant
+			told   bool
+		}{
+			{"a rolebinding lister", []grant{kind(verbList, model.KindRB, "team-a-dev")}, true},
+			{"a pool and desktop writer", author, true},
+			{"anyone else", []grant{kind(verbList, model.KindVdiPool, "team-a-dev")}, false},
+		} {
+			if _, nc := g.caps(g.token(c.grants), "team-a-dev"); nc.DesktopsOff != (c.told && !on) {
+				t.Errorf("desktops on=%v, %s is told off=%v", on, c.who, nc.DesktopsOff)
 			}
 		}
 	}

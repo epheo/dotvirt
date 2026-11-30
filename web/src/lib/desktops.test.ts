@@ -1,11 +1,23 @@
 import { describe, expect, it } from 'vitest';
-import type { Desktop, DesktopClaim, DesktopPool, Desktops, Project } from './api';
+import type {
+	Desktop,
+	DesktopClaim,
+	DesktopCondition,
+	DesktopInGit,
+	DesktopPool,
+	Desktops,
+	Project,
+} from './api';
 import {
 	actingClaim,
 	byProject,
 	count,
 	desktopState,
 	duration,
+	failingCondition,
+	failure,
+	inGitNoun,
+	inGitStep,
 	joinClaims,
 	person,
 	poolState,
@@ -155,6 +167,61 @@ describe('restart', () => {
 	});
 });
 
+describe('why a desktop fails', () => {
+	// default/de on hetznet, as DeskuBe reported it: its pod crash loops,
+	// while UnpairPending and UpdatePending read False because all is well.
+	const hetznet: DesktopCondition[] = [
+		{ type: 'UnpairPending', status: 'False', reason: 'NoFormerClients' },
+		{ type: 'SeccompFiltered', status: 'True', reason: 'RuntimeDefault' },
+		{ type: 'UpdatePending', status: 'False', reason: 'UpToDate' },
+		{
+			type: 'PodReady',
+			status: 'False',
+			reason: 'CrashLoopBackOff',
+			message:
+				'back-off 5m0s restarting failed container=desktop pod=de-74d5989bf5-69vfd_default(75429a32-4dd2-49d6-b716-1659023f724b)',
+		},
+		{ type: 'NetworkReady', status: 'True', reason: 'Address' },
+		{ type: 'StreamingReady', status: 'False', reason: 'PodNotReady' },
+		{ type: 'Ready', status: 'False', reason: 'Aggregate' },
+	];
+
+	it('names the part that fails, never a condition whose False is well', () => {
+		const st = desktopState(
+			desktop('de', { namespace: 'default', phase: 'Failed', conditions: hetznet }),
+		);
+		expect(st).toMatchObject({ tone: 'danger', label: 'Failed', message: hetznet[3].message });
+		expect(hetznet.filter(failingCondition).map((c) => c.type)).toEqual([
+			'PodReady',
+			'StreamingReady',
+			'Ready',
+		]);
+	});
+
+	it("takes Ready's own reason, with the message of the part it names", () => {
+		const refused = { type: 'PodReady', status: 'False', reason: 'Seccomp', message: 'refused' };
+		expect(
+			failure([
+				{ type: 'NetworkReady', status: 'False', reason: 'Address', message: 'no node' },
+				refused,
+				{ type: 'Ready', status: 'False', reason: 'Seccomp' },
+			]),
+		).toBe(refused);
+		const home = { type: 'Ready', status: 'False', reason: 'HomeRefused' };
+		expect(failure([...hetznet.slice(0, 3), home])).toBe(home);
+	});
+
+	it('says nothing where only a condition whose False is well is False', () => {
+		const well = hetznet.filter((c) => !READY_TYPES.includes(c.type));
+		expect(failure(well)).toBeUndefined();
+		expect(desktopState(desktop('de', { phase: 'Failed', conditions: well })).message).toBe(
+			undefined,
+		);
+	});
+});
+
+const READY_TYPES = ['PodReady', 'NetworkReady', 'StreamingReady', 'Ready'];
+
 describe('unlisted kinds', () => {
 	const unlisted = [
 		{ namespace: '', resource: 'vdiclasses' },
@@ -194,6 +261,7 @@ describe('unlisted kinds', () => {
 			pools: [pool(), pool({ namespace: 'batch-prod', name: 'render' })],
 			desktops: [desktop('ops', { namespace: 'db-prod' })],
 			claims: [],
+			inGit: [],
 			unlisted: [
 				{ namespace: 'batch-prod', resource: 'vdiinstances' },
 				{ namespace: 'qa', resource: 'vdiclaims' },
@@ -212,6 +280,46 @@ describe('unlisted kinds', () => {
 			['batch-prod', null],
 		]);
 		expect(team.count).toBe(1);
+	});
+});
+
+describe('in git, not running', () => {
+	const de: DesktopInGit = {
+		resource: 'vdiinstances',
+		namespace: 'qa',
+		name: 'de',
+		sourceFile: 'qa/desktops/de.yaml',
+		sync: 'OutOfSync',
+		health: 'Missing',
+		syncError: 'vdiinstances.vdi.desku.be is forbidden',
+	};
+
+	it('keeps a namespace that holds only what git declares, and counts none of it', () => {
+		const data: Desktops = {
+			synced: true,
+			classes: [],
+			pools: [],
+			desktops: [],
+			claims: [],
+			inGit: [de],
+			unlisted: [],
+		};
+		const projects: Project[] = [{ name: 'team', namespaces: [{ namespace: 'qa', vms: [] }] }];
+		const [team] = byProject(data, projects, rights(data, new Set(['qa'])));
+		expect(team.namespaces).toEqual([
+			expect.objectContaining({ namespace: 'qa', inGit: [de], count: 0 }),
+		]);
+	});
+
+	it('waits on desktops turned on, then on a resync of what Argo CD gave up on', () => {
+		expect(inGitStep({ ...de, syncStalled: true }, true)).toEqual({ step: 'off' });
+		expect(inGitStep({ ...de, syncStalled: true }, false)).toEqual({ step: 'resync' });
+		expect(inGitStep(de, false)).toEqual({ step: 'failed', error: de.syncError });
+		expect(inGitStep({ ...de, sync: undefined, syncError: undefined }, false)).toEqual({
+			step: 'pending',
+		});
+		expect(inGitNoun(de)).toBe('desktop');
+		expect(inGitNoun({ resource: 'vdipools' })).toBe('pool');
 	});
 });
 

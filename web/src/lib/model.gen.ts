@@ -266,6 +266,17 @@ export interface NamespaceCaps {
   desktopPool: ObjectCaps;
   desktop: ObjectCaps;
   desktopsHeld?: boolean;
+  /**
+   * DesktopsOff: desktops are not on here, so both stay false. Told to a
+   * caller who may list rolebindings here, as ProjectCaps.DesktopsOn is,
+   * or who could author one here but for it, as staging one tells them.
+   */
+  desktopsOff?: boolean;
+  /**
+   * DesktopsUnknown: whether desktops are on here could not be read, so
+   * both stay false. Told to a caller who could author one here but for it.
+   */
+  desktopsUnknown?: boolean;
   project: ProjectCaps;
 }
 /**
@@ -457,6 +468,11 @@ export interface Desktops {
   desktops: Desktop[];
   claims: DesktopClaim[];
   /**
+   * InGit are the pools and desktops made one by one that a repo declares
+   * and the cluster does not run, where the caller may list their kind.
+   */
+  inGit: DesktopInGit[];
+  /**
    * Unlisted are, for a caller who may list some kind, the kinds it may
    * not list in each namespace of the request, and the classes when it may
    * not list them cluster-wide: its own rights, never what exists. A pool's
@@ -464,6 +480,26 @@ export interface Desktops {
    * none.
    */
   unlisted: DesktopKind[];
+}
+/**
+ * DesktopInGit is a pool, or a desktop made one by one, its project's repo
+ * declares that does not run: Argo CD has not applied it yet, or could not.
+ * Sync, Health and SyncError are its own Argo CD drift.
+ */
+export interface DesktopInGit {
+  resource: string; // vdipools | vdiinstances
+  namespace: string;
+  name: string;
+  sourceFile: string;
+  sync?: SyncStatus;
+  health?: string;
+  syncError?: string;
+  /**
+   * SyncStalled: Argo CD's last sync failed on the revision declaring it,
+   * which automated sync never tries again: a new merge, or a resync of
+   * it, applies it.
+   */
+  syncStalled?: boolean;
 }
 /**
  * DesktopKind is one kind in one namespace, "" for the classes.
@@ -1076,11 +1112,13 @@ export interface TaskEntry {
   kind: string; // "op" | "merge"
   verb: string;
   namespace?: string; // empty for node-scoped ops
-  name?: string; // VM, desktop or node name
+  name?: string; // VM, desktop, pool or node name
   /**
-   * Desktop marks an op on a desktop; any other op in a namespace acts on a VM.
+   * Desktop marks an op on a desktop, Pool one on a pool; any other op in a
+   * namespace acts on a VM.
    */
   desktop?: boolean;
+  pool?: boolean;
   project?: string;
   prNumber?: number /* int */;
   prURL?: string;

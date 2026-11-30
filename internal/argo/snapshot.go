@@ -585,24 +585,24 @@ type AppRef struct {
 // Application an administrator wired by hand stays theirs to sync.
 const projectAppLabel = "dotvirt.io/project"
 
-// managingApp returns the dotvirt Application whose status.resources[] includes
-// the VirtualMachine namespace/name, read from the in-memory store (no cluster
-// call). ok=false if the snapshot hasn't synced or no such Application manages
-// the VM - the caller (Resync) then falls back to a live lookup.
-func (s *Snapshot) managingApp(namespace, name string) (AppRef, bool) {
+// managingApp returns project's dotvirt Application whose status.resources[]
+// includes the object obj, read from the in-memory store (no cluster call).
+// ok=false if the snapshot hasn't synced or no such Application manages it -
+// the caller (Resync) then falls back to a live lookup.
+func (s *Snapshot) managingApp(project string, obj resKey) (AppRef, bool) {
 	if !s.synced.Done() {
 		return AppRef{}, false
 	}
-	return pickManaging(reflect.List(s.apps), namespace, name, s.writable)
+	return pickManaging(reflect.List(s.apps), project, obj, s.writable)
 }
 
-// pickManaging is the dotvirt Application among apps managing the VM
-// namespace/name, one in a writable namespace first: a hand-labelled copy
-// elsewhere must not make Resync refuse depending on list order.
-func pickManaging(apps []*unstructured.Unstructured, namespace, name string, writable func(string) bool) (AppRef, bool) {
+// pickManaging is the dotvirt Application among apps managing the object obj,
+// one in a writable namespace first: a hand-labelled copy elsewhere must not
+// make Resync refuse depending on list order.
+func pickManaging(apps []*unstructured.Unstructured, project string, obj resKey, writable func(string) bool) (AppRef, bool) {
 	var other *unstructured.Unstructured
 	for _, app := range apps {
-		if !resyncable(app, namespace, name) {
+		if !resyncable(app, project, obj) {
 			continue
 		}
 		if writable(app.GetNamespace()) {
@@ -618,23 +618,25 @@ func pickManaging(apps []*unstructured.Unstructured, namespace, name string, wri
 	return appRefOf(other), true
 }
 
-// Resync triggers an ArgoCD sync of the given VM alone, from the dotvirt
-// Application managing it, so the VM is reconciled back to git. It finds the
-// managing Application from the in-memory snapshot (falling back to a live LIST
-// when the snapshot hasn't synced, so a resync right after startup doesn't
-// spuriously 404), then requests a sync via the Application's operation field -
-// the k8s API dotvirt already has, no separate Argo API token. (Distinct from
-// RefreshForRepo: this is the user's explicit per-VM "sync now", which must work
-// even when auto-sync is off.) The operation names the VM as its only resource:
-// the caller's right covers that VM, never the rest of the Application. username
-// is the caller, recorded as the operation's initiator so Argo's history names
-// the person, not dotvirt's SA.
-func (s *Snapshot) Resync(ctx context.Context, username, namespace, name string) (model.ResyncResult, error) {
-	ref, ok := s.managingApp(namespace, name)
+// Resync triggers an ArgoCD sync of the given object alone - a VM, a pool or a
+// desktop made one by one - from project's dotvirt Application managing it,
+// so it is reconciled back to git. It finds the managing Application from the
+// in-memory snapshot (falling back to a live LIST when the snapshot hasn't
+// synced, so a resync right after startup doesn't spuriously 404), then
+// requests a sync via the Application's operation field - the k8s API dotvirt
+// already has, no separate Argo API token. (Distinct from RefreshForRepo: this
+// is the user's explicit per-object "sync now", which must work even when
+// auto-sync is off, or has given up on a revision.) The operation names the
+// object as its only resource: the caller's right covers that object, never
+// the rest of the Application. username is the caller, recorded as the
+// operation's initiator so Argo's history names the person, not dotvirt's SA.
+func (s *Snapshot) Resync(ctx context.Context, username, project string, kind model.Kind, namespace, name string) (model.ResyncResult, error) {
+	obj := resKey{kind.Group, kind.Kind, namespace, name}
+	ref, ok := s.managingApp(project, obj)
 	if !ok {
-		ref, ok = s.sa.findmanagingAppLive(ctx, namespace, name, s.writable)
+		ref, ok = s.sa.findmanagingAppLive(ctx, project, obj, s.writable)
 		if !ok {
-			return model.ResyncResult{}, fmt.Errorf("%w: no ArgoCD Application manages %s/%s", model.ErrNotFound, namespace, name)
+			return model.ResyncResult{}, fmt.Errorf("%w: no ArgoCD Application of project %s manages %s/%s", model.ErrNotFound, project, namespace, name)
 		}
 	}
 	if !s.writable(ref.Namespace) {
@@ -643,8 +645,9 @@ func (s *Snapshot) Resync(ctx context.Context, username, namespace, name string)
 	}
 	// Read from the snapshot, so an operation starting after it is not seen.
 	// That window is accepted rather than closed with a resourceVersion
-	// precondition: this patch's bytes stay exactly as installs know them,
-	// and any change to it is announced to them first.
+	// precondition, which would add a field to the patch. dotvirt's guard
+	// does not pin the patch's shape; an admin policy that does must admit
+	// each kind's, the VdiPool and VdiInstance ones beside the VM's.
 	if ref.Operating {
 		return model.ResyncResult{}, fmt.Errorf("%w: a sync of %s is already requested or running; try again when it finishes",
 			model.ErrConflict, ref.Name)
@@ -653,7 +656,7 @@ func (s *Snapshot) Resync(ctx context.Context, username, namespace, name string)
 	if revision == "" {
 		revision = "HEAD"
 	}
-	patch, err := resyncPatch(username, revision, namespace, name)
+	patch, err := resyncPatch(username, revision, obj)
 	if err != nil {
 		return model.ResyncResult{}, err
 	}
@@ -666,10 +669,10 @@ func (s *Snapshot) Resync(ctx context.Context, username, namespace, name string)
 	return model.ResyncResult{Application: ref.Name, Revision: revision}, nil
 }
 
-// resyncPatch is the Application operation requesting a sync of the VM
-// namespace/name alone, to revision. It is marshalled, not formatted: username
-// is caller-controlled text.
-func resyncPatch(username, revision, namespace, name string) ([]byte, error) {
+// resyncPatch is the Application operation requesting a sync of the object
+// obj alone, to revision. It is marshalled, not formatted: username is
+// caller-controlled text.
+func resyncPatch(username, revision string, obj resKey) ([]byte, error) {
 	type kv struct {
 		Name  string `json:"name"`
 		Value string `json:"value"`
@@ -694,7 +697,7 @@ func resyncPatch(username, revision, namespace, name string) ([]byte, error) {
 	}
 	op.Operation.InitiatedBy.Username = username
 	op.Operation.Sync.Revision = revision
-	op.Operation.Sync.Resources = []resource{{Group: "kubevirt.io", Kind: "VirtualMachine", Namespace: namespace, Name: name}}
+	op.Operation.Sync.Resources = []resource{{Group: obj.group, Kind: obj.kind, Namespace: obj.namespace, Name: obj.name}}
 	op.Operation.Info = []kv{{"reason", "dotvirt re-sync from git"}}
 	return json.Marshal(op)
 }
@@ -741,7 +744,7 @@ func (c *Client) patchApp(ctx context.Context, namespace, name string, patch []b
 
 // findmanagingAppLive is managingApp's cluster fallback: a one-shot LIST used only
 // when the snapshot hasn't synced yet, so an early resync still resolves its app.
-func (c *Client) findmanagingAppLive(ctx context.Context, namespace, name string, writable func(string) bool) (AppRef, bool) {
+func (c *Client) findmanagingAppLive(ctx context.Context, project string, obj resKey, writable func(string) bool) (AppRef, bool) {
 	apps, err := c.dyn.Resource(applicationsGVR).Namespace(metav1.NamespaceAll).List(ctx, metav1.ListOptions{})
 	if err != nil {
 		return AppRef{}, false
@@ -750,13 +753,14 @@ func (c *Client) findmanagingAppLive(ctx context.Context, namespace, name string
 	for i := range apps.Items {
 		items[i] = &apps.Items[i]
 	}
-	return pickManaging(items, namespace, name, writable)
+	return pickManaging(items, project, obj, writable)
 }
 
-// resyncable reports whether app is a dotvirt Application managing the VM
-// namespace/name.
-func resyncable(app *unstructured.Unstructured, namespace, name string) bool {
-	return app.GetLabels()[projectAppLabel] != "" && appManagesVM(app.Object, namespace, name)
+// resyncable reports whether app is project's dotvirt Application managing
+// obj: the caller's right was weighed against project's git, so no other
+// project's Application may sync it.
+func resyncable(app *unstructured.Unstructured, project string, obj resKey) bool {
+	return project != "" && app.GetLabels()[projectAppLabel] == project && appManages(app.Object, obj)
 }
 
 // appRefOf reads the AppRef (name/namespace/sync revision/operation in flight) from an Application.
@@ -775,17 +779,11 @@ func operating(app *unstructured.Unstructured) bool {
 	return phase == "Running" || phase == "Terminating"
 }
 
-// appManagesVM reports whether app's status.resources[] includes the VirtualMachine
-// namespace/name.
-func appManagesVM(app map[string]any, namespace, name string) bool {
+// appManages reports whether app's status.resources[] includes obj: Argo
+// lists there what git declares, applied or not.
+func appManages(app map[string]any, obj resKey) bool {
 	for _, raw := range nestedSlice(app, "status", "resources") {
-		res, ok := raw.(map[string]any)
-		if !ok {
-			continue
-		}
-		if asString(res, "kind") == "VirtualMachine" &&
-			asString(res, "namespace") == namespace &&
-			asString(res, "name") == name {
+		if res, ok := raw.(map[string]any); ok && keyOf(res) == obj {
 			return true
 		}
 	}

@@ -3,7 +3,8 @@
 	import { api, type DesktopCreate } from '#lib/api.js';
 	import { allDesktops } from '#lib/desktops.js';
 	import { desktopRefusals } from '#lib/desktopspec.js';
-	import { desktopGitGate } from '#lib/gates.js';
+	import { desktopGitGate, desktopPlaceHeld, desktopsOffPlace } from '#lib/gates.js';
+	import { CHECKING } from '#lib/state/caps.svelte.js';
 	import { action } from '#lib/resource.svelte.js';
 	import { desktops } from '#lib/state/desktops.svelte.js';
 	import { inventory } from '#lib/state/inventory.svelte.js';
@@ -11,6 +12,7 @@
 	import { NAME_HINT, validName } from '#lib/validate.js';
 	import Consequence from '../Consequence.svelte';
 	import DesktopClassField from './DesktopClassField.svelte';
+	import DesktopsOffNotice from './DesktopsOffNotice.svelte';
 	import PlacePicker from './PlacePicker.svelte';
 	import SheetBody from './SheetBody.svelte';
 	import SheetFooter from './SheetFooter.svelte';
@@ -52,18 +54,24 @@
 		if (from === 'image' && image.trim()) req.image = image.trim();
 		return req;
 	});
+	// A name that runs, or that git declares and the cluster does not run yet.
 	const taken = $derived(
 		!!desktops.value &&
-			allDesktops(desktops.value).some((d) => d.namespace === namespace && d.name === name),
+			[
+				...allDesktops(desktops.value),
+				...desktops.value.inGit.filter((r) => r.resource === 'vdiinstances'),
+			].some((d) => d.namespace === namespace && d.name === name),
 	);
 	const gate = $derived(desktopGitGate({ resource: 'desktop', namespace }, 'create'));
 	const missing = $derived.by(() => {
 		const m: string[] = [];
+		// The place, and what holds it back, come first: no other field fixes them.
+		const held = desktopPlaceHeld(namespace, gate);
+		if (held && held !== CHECKING) m.push(held);
 		if (!name) m.push('Name the desktop');
 		else if (!validName(name)) m.push('The name needs lowercase letters, digits and -');
 		else if (taken) m.push(`${name} is taken in ${namespace}`);
-		if (!namespace) m.push('Pick a project and namespace');
-		else if (!gate.ok) m.push(gate.why);
+		if (held === CHECKING) m.push(held);
 		m.push(...desktopRefusals(request).map((r) => r.why));
 		return m;
 	});
@@ -101,9 +109,16 @@
 			</div>
 			<div class="flex min-w-0 flex-col gap-1.5">
 				<label class={LABEL} for="dd-where">Project and namespace</label>
-				<PlacePicker id="dd-where" bind:value={namespace} namespaces={places} first={opener} />
+				<PlacePicker
+					id="dd-where"
+					bind:value={namespace}
+					namespaces={places}
+					first={opener}
+					held={desktopsOffPlace}
+				/>
 			</div>
 		</div>
+		<DesktopsOffNotice {namespace} />
 
 		<div class="flex min-w-0 flex-col gap-1.5">
 			<label class={LABEL} for="dd-owner">Owner (optional)</label>

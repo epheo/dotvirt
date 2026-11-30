@@ -292,6 +292,7 @@ func none() model.Desktops {
 		Desktops: []model.Desktop{},
 		Claims:   []model.DesktopClaim{},
 		Unlisted: []model.DesktopKind{},
+		InGit:    []model.DesktopInGit{},
 	}
 }
 
@@ -481,6 +482,28 @@ func (s *Snapshot) Runs(gvr schema.GroupVersionResource, namespace, name string)
 		return ok
 	}
 	return false
+}
+
+// NotRunning is those of refs, pools and desktops by kind, the snapshot
+// holds no row of, as Overview reads its rows: the last known while a watch
+// is down.
+func (s *Snapshot) NotRunning(refs []model.ObjectRef) []model.ObjectRef {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	var out []model.ObjectRef
+	for _, r := range refs {
+		var held bool
+		switch r.Kind {
+		case model.KindVdiPool.Kind:
+			_, held = s.pools.Rows[r.Namespace+"/"+r.Name]
+		case model.KindVdiInstance.Kind:
+			_, held = s.instances.Rows[r.Namespace+"/"+r.Name]
+		}
+		if !held {
+			out = append(out, r)
+		}
+	}
+	return out
 }
 
 // HasPod reports whether a desktop's phase shows its pod: Ready, or Starting

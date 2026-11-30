@@ -9,11 +9,12 @@ import (
 	"strings"
 
 	"github.com/epheo/dotvirt/internal/auth"
-	"github.com/epheo/dotvirt/internal/changeset"
 	"github.com/epheo/dotvirt/internal/cluster"
 	"github.com/epheo/dotvirt/internal/draft"
 	"github.com/epheo/dotvirt/internal/model"
 	"github.com/epheo/dotvirt/internal/project"
+	"github.com/epheo/dotvirt/internal/tasks"
+	"github.com/epheo/dotvirt/internal/validate"
 )
 
 // The object routes act on one git-declared object of the network family, or
@@ -28,9 +29,14 @@ import (
 // identity, and the tier resolved from its scope in the kind table. verbs are
 // the write's, any of which opens it; none is a read, for which a
 // cluster-scoped object needs the authority to author its kind and to list
-// it, and a tenant one only the namespace's visibility.
+// it, and a tenant one only the namespace's visibility. A name no object can
+// carry goes no further: a route may record it.
 func (s *Server) objectScope(w http.ResponseWriter, r *http.Request, verbs ...string) (sc scope, resource, ns, name string, ok bool) {
 	resource, ns, name = r.PathValue("resource"), r.PathValue("namespace"), r.PathValue("name")
+	if err := validate.RequireObjectName("name", name); err != nil {
+		fail(w, err)
+		return sc, "", "", "", false
+	}
 	res, known := model.LookupResource(resource)
 	if !known || !res.NetworkFamily && !res.Adopted {
 		fail(w, invalid(fmt.Errorf("object routes do not take %s", model.ResourceNoun(resource))))
@@ -181,9 +187,6 @@ func (s *Server) handleObjectAdopt(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	result, err := s.draft.AdoptObject(sc.id, sc.proj, picked[0])
-	if err == nil && (desktop || draft.Resource(resource) == draft.ResourceDesktopPool) {
-		result.Warning = changeset.JoinWarning(result.Warning, s.desktopsWarning(r.Context(), sc, ns, result))
-	}
 	respond(w, withUnreadable(result, ns, unreadable, nil), err)
 }
 
@@ -265,6 +268,28 @@ func (s *Server) handleObjectRunning(w http.ResponseWriter, r *http.Request) {
 	}
 	view, err := s.draft.StageDesktopRunning(sc.id, sc.proj, ns, name, *req.Running)
 	respond(w, view, err)
+}
+
+// handleObjectResync syncs a declared pool, or desktop made one by one, alone
+// from git through the VMs' Resync: what applies it once Argo CD gave up on
+// the revision declaring it. It opens on the right to change it; the
+// coordinator weighs what the sync applies under the caller's token beside
+// the escalation.
+func (s *Server) handleObjectResync(w http.ResponseWriter, r *http.Request) {
+	kind := map[draft.Resource]model.Kind{draft.ResourceDesktopPool: model.KindVdiPool, draft.ResourceDesktop: model.KindVdiInstance}
+	k, ok := kind[draft.Resource(r.PathValue("resource"))]
+	if !ok {
+		fail(w, invalid(errors.New("only a pool or a desktop made one by one is synced here; a VM is synced from its own page")))
+		return
+	}
+	sc, _, ns, name, ok := s.objectScope(w, r, verbUpdate)
+	if !ok {
+		return
+	}
+	result, err := s.draft.Resync(r.Context(), sc.id, sc.proj, k, ns, name)
+	s.recordOp(tasks.Op{Verb: "Resync", Namespace: ns, Name: name, Desktop: k == model.KindVdiInstance, Pool: k == model.KindVdiPool,
+		By: sc.id.Username, OK: err == nil})
+	respond(w, result, s.withheld(r.Context(), sc, err))
 }
 
 // handlePlatformAdopt stages every cluster-scoped object the platform repo does

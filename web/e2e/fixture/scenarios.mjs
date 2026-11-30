@@ -2605,6 +2605,140 @@ const desktopsgitheld = {
 // there: a new owner or new subjects ask what it lacks.
 const desktopsunbound = { ...desktopsgit, name: 'desktopsunbound', desktopsUnbound: ['web-prod'] };
 
+// de, a desktop git declares in web-prod that Argo CD could not create, and
+// design, a pool it has not applied yet.
+const forbidden =
+	'vdiinstances.vdi.desku.be is forbidden: User "system:serviceaccount:openshift-gitops:dotvirt-p-team-web" cannot create resource "vdiinstances" in API group "vdi.desku.be" in the namespace "web-prod"';
+const inGit = (over = {}) => [
+	{
+		resource: 'vdiinstances',
+		namespace: 'web-prod',
+		name: 'de',
+		sourceFile: 'web-prod/desktops/de.yaml',
+		sync: 'OutOfSync',
+		health: 'Missing',
+		syncError: forbidden,
+		syncStalled: true,
+		...over,
+	},
+	{
+		resource: 'vdipools',
+		namespace: 'web-prod',
+		name: 'design',
+		sourceFile: 'web-prod/desktop-pools/design.yaml',
+	},
+];
+// A platform admin, where desktops are not on in web-prod: it may turn them
+// on, and Argo CD gave up on de, which they hold back.
+const desktopsoff = {
+	...desktopsgit,
+	name: 'desktopsoff',
+	desktopsOff: ['web-prod'],
+	capabilities: {
+		'web-prod': {
+			desktopPool: { create: false, update: false, delete: false },
+			desktop: { create: false, update: false, delete: false },
+			desktopsOff: true,
+			project: { desktops: ['web-prod'] },
+		},
+	},
+	desktops: { ...deskubeGit, inGit: inGit() },
+};
+// The same, once the caller proposed turning desktops on in web-prod: its
+// own platform PR #79 carries the grant.
+const desktopsoffproposed = {
+	...desktopsoff,
+	name: 'desktopsoffproposed',
+	inventory: {
+		...desktopsoff.inventory,
+		proposals: [
+			...(desktopsoff.inventory.proposals ?? []),
+			{
+				project: 'platform',
+				prNumber: 79,
+				prURL: 'https://forge.example/dotvirt/platform/pulls/79',
+				title: 'Turn desktops on in web-prod',
+				branch: 'dotvirt/proposed/admin/platform-7c7c',
+				by: 'admin',
+				mine: true,
+			},
+		],
+	},
+	proposalItems: {
+		'platform#79': [
+			{
+				kind: 'create',
+				resource: 'rolebinding',
+				namespace: 'web-prod',
+				name: 'web-prod-desktops',
+				changes: [],
+			},
+		],
+	},
+	capabilities: { ...desktopsoff.capabilities, cluster: { platformRead: true } },
+};
+// A project admin where desktops are off in web-prod: told so, as it may
+// list its role bindings, and who turns them on.
+const desktopsoffadmin = {
+	...desktopsoff,
+	name: 'desktopsoffadmin',
+	capabilities: {
+		'web-prod': { ...desktopsoff.capabilities['web-prod'], project: {} },
+	},
+};
+// Desktops on in web-prod since, and Argo CD gave up on de before: a resync
+// applies it.
+const desktopsstalled = {
+	...desktopsgit,
+	name: 'desktopsstalled',
+	desktops: { ...deskubeGit, inGit: inGit() },
+};
+// de once it runs, as hetznet reported it: its pod crash loops, while
+// UnpairPending and UpdatePending read False because all is well.
+const desktopscrash = {
+	...desktopsgit,
+	name: 'desktopscrash',
+	desktops: {
+		...deskubeGit,
+		desktops: [
+			...deskubeGit.desktops,
+			desk('web-prod', 'de', {
+				class: undefined,
+				image: 'quay.io/example/desktop:3',
+				running: true,
+				phase: 'Failed',
+				session: undefined,
+				...gitOf('web-prod/desktops/de.yaml'),
+				conditions: [
+					{ type: 'UnpairPending', status: 'False', reason: 'NoFormerClients' },
+					{ type: 'SeccompFiltered', status: 'True', reason: 'RuntimeDefault' },
+					{ type: 'UpdatePending', status: 'False', reason: 'UpToDate' },
+					{
+						type: 'PodReady',
+						status: 'False',
+						reason: 'CrashLoopBackOff',
+						message:
+							'back-off 5m0s restarting failed container=desktop pod=de-74d5989bf5-69vfd_default(75429a32-4dd2-49d6-b716-1659023f724b)',
+					},
+					{ type: 'NetworkReady', status: 'True', reason: 'Address' },
+					{ type: 'StreamingReady', status: 'False', reason: 'PodNotReady' },
+					{ type: 'Ready', status: 'False', reason: 'Aggregate' },
+				],
+			}),
+		],
+	},
+};
+// The same, to a project viewer, who may resync nothing, and reads only that
+// Argo CD failed: its reason can say whether desktops are on.
+const desktopsstalledviewer = {
+	...desktopsgitviewer,
+	name: 'desktopsstalledviewer',
+	desktops: {
+		...desktopsgitviewer.desktops,
+		inGit: inGit({ syncError: 'Argo CD could not apply it; a project admin can read why' }),
+	},
+};
+
 // Desktops made one by one in git, each powered otherwise: carol-dev on, on
 // her running claim; erin-dev off in git, her claim running on top; frank-dev
 // on in git and stopped on his claim, which DeskuBe records; gina-dev on in
@@ -2821,6 +2955,12 @@ export const scenarios = {
 	desktopsgitviewer,
 	desktopsgitheld,
 	desktopsunbound,
+	desktopsoff,
+	desktopsoffproposed,
+	desktopsoffadmin,
+	desktopscrash,
+	desktopsstalled,
+	desktopsstalledviewer,
 	desktopspower,
 	desktopspowerviewer,
 	desktopspowerreclaimed,

@@ -63,6 +63,13 @@ class CapsStore {
 		return r?.state === 'ok' ? r.value : null;
 	}
 
+	// A namespace's answer if one has landed, without asking for one: marking
+	// a long list of namespaces must not read each of them.
+	known(namespace: string): NamespaceCaps | null {
+		const r = this.#ns[namespace];
+		return r?.state === 'ok' ? r.value : null;
+	}
+
 	// clusterGate offers what pick says the cluster answer allows.
 	clusterGate(pick: (c: ClusterCaps) => boolean, denied: string): Gate {
 		this.#want('');

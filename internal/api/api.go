@@ -174,7 +174,7 @@ type Draft interface {
 	// the implementation weighs what the sync applies under id's own token
 	// before escalating, so no future caller can reach the SA-privileged patch
 	// unchecked.
-	Resync(ctx context.Context, id auth.Identity, proj project.ProjectInfo, namespace, name string) (model.ResyncResult, error)
+	Resync(ctx context.Context, id auth.Identity, proj project.ProjectInfo, kind model.Kind, namespace, name string) (model.ResyncResult, error)
 	// The Needs are what the gate would ask of a tenancy or DRS change the
 	// matching route stages, unstaged: the capability signals weigh them.
 	ProjectNeeds(commitProj project.ProjectInfo, spec json.RawMessage) ([]changeset.Access, error)
@@ -184,10 +184,14 @@ type Draft interface {
 	PublishingNeeds(commitProj, target project.ProjectInfo, pt changeset.PublishTarget) (changeset.PublishPlan, []changeset.Access, error)
 	PublishNamespaceNeeds(commitProj, target project.ProjectInfo, pt changeset.PublishTarget) ([]changeset.Access, error)
 	DesktopsNeeds(commitProj, target project.ProjectInfo, ns string) (on bool, need []changeset.Access, err error)
+	// DesktopsOn reports whether commitProj, the platform repo, turns
+	// desktops on in ns: the one answer the gate refuses a pool or a desktop
+	// by.
+	DesktopsOn(commitProj project.ProjectInfo, ns string) (bool, error)
 	ReleaseNeeds(commitProj, target project.ProjectInfo) (need []changeset.Access, residue []string, err error)
 	EnableDRSNeeds(proj project.ProjectInfo, spec json.RawMessage) ([]changeset.Access, error)
 	DisableDRSNeeds(proj project.ProjectInfo) ([]changeset.Access, error)
-	ResyncNeeds(proj project.ProjectInfo, namespace, name string) ([]changeset.Access, error)
+	ResyncNeeds(proj project.ProjectInfo, kind model.Kind, namespace, name string) ([]changeset.Access, error)
 	Revert(id auth.Identity, proj project.ProjectInfo, hash string, ack model.PruneSet) (model.ProposeResult, error)
 	RevertPrune(id auth.Identity, proj project.ProjectInfo, hash string) (model.PruneSet, error)
 	// RestoreVersion stages one object's manifest as a past commit held it:

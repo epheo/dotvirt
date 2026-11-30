@@ -110,6 +110,8 @@ func (s *Server) routes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/objects/{resource}/{namespace}/{name}/restore", s.handleObjectRestore)
 	// A desktop's power in git, staged as a VM's is.
 	mux.HandleFunc("POST /api/objects/{resource}/{namespace}/{name}/running", s.handleObjectRunning)
+	// A pool's or a desktop's sync of git, alone, as a VM's is.
+	mux.HandleFunc("POST /api/objects/{resource}/{namespace}/{name}/resync", s.handleObjectResync)
 	mux.HandleFunc("POST /api/platform/adopt", s.handlePlatformAdopt)
 	mux.HandleFunc("POST /api/namespaces", s.handleCreateNamespace)
 	mux.HandleFunc("POST /api/projects", s.handleCreateProject)

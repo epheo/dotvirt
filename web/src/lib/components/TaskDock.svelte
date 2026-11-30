@@ -37,11 +37,12 @@
 		tasksError?: string; // the feed pull failed; onrefresh retries it
 		inventory: Inventory | null;
 		username: string;
-		// What a row names: a VM, a node, or the desktop of project.
+		// What a row names: a VM, a node, or the desktop or pool of project.
 		onselect: (target: {
 			namespace: string;
 			name: string;
 			desktop?: boolean;
+			pool?: boolean;
 			project?: string;
 		}) => void;
 		onrefresh?: () => void;

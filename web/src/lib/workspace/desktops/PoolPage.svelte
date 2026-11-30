@@ -3,6 +3,7 @@
 		assignment,
 		count,
 		duration,
+		IN_GIT,
 		joinClaims,
 		poolRef,
 		poolState,
@@ -21,18 +22,28 @@
 	import DesktopHistory from './DesktopHistory.svelte';
 	import DesktopTable from './DesktopTable.svelte';
 	import DesktopsFrame from './DesktopsFrame.svelte';
+	import InGitBody from './InGitBody.svelte';
 	import RepoLink from './RepoLink.svelte';
 	import UnlistedNote from './UnlistedNote.svelte';
 
 	// One pool: how its seats stand, its rules, what git declares of it,
 	// whether DeskuBe can make its desktops, and its desktops with the people
-	// holding them.
+	// holding them. One git declares that does not run says what it waits on.
 	let { scope }: { scope: Extract<Scope, { kind: 'pool' }> } = $props();
 
 	const data = $derived(desktops.value?.synced ? desktops.value : null);
 	const may = $derived(data ? desktops.may : null);
 	const pool = $derived(
 		data?.pools.find((p) => p.namespace === scope.namespace && p.name === scope.pool),
+	);
+	// Git declares it and the cluster does not run it.
+	const declared = $derived(
+		pool
+			? undefined
+			: data?.inGit.find(
+					(r) =>
+						r.resource === 'vdipools' && r.namespace === scope.namespace && r.name === scope.pool,
+				),
 	);
 	const st = $derived(pool && poolState(pool));
 	const ready = $derived(pool && readyOf(pool.conditions));
@@ -69,13 +80,17 @@
 <DesktopsFrame
 	trail={trailForScope(scope, 'Desktops', (p) => desktops.title(p), 'desktops')}
 	title={scope.pool}
-	status={st && { tone: st.tone, text: st.label }}
+	status={st ? { tone: st.tone, text: st.label } : declared && { tone: 'warn', text: IN_GIT }}
 	context={pool
 		? `${assignment(pool)} pool of class ${pool.class} in ${pool.namespace}${pool.closed ? ', closed' : ''}`
-		: ''}
+		: declared
+			? `Pool in ${declared.namespace}`
+			: ''}
 >
 	{#snippet children(d)}
-		{#if !pool}
+		{#if declared}
+			<InGitBody row={declared} project={scope.project} />
+		{:else if !pool}
 			{@const lines = unlistedLines(d.unlisted, here, true)}
 			{#if may?.lists(scope.namespace, 'vdipools')}
 				<p class="text-[13px] text-ink-muted">

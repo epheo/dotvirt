@@ -6,6 +6,7 @@ import type {
 	DesktopClaim,
 	DesktopClass,
 	DesktopCondition,
+	DesktopInGit,
 	DesktopKind,
 	DesktopPool,
 	DesktopPoolCounts,
@@ -156,6 +157,32 @@ export interface State {
 export const readyOf = (conditions?: DesktopCondition[]) =>
 	conditions?.find((c) => c.type === 'Ready');
 
+// The parts DeskuBe's Ready aggregates, whose False is a failure, in the
+// order one causes the next: no pod, no address, no stream. UnpairPending and
+// UpdatePending read False when all is well, and SeccompFiltered says how the
+// desktop runs: none of them is why it fails.
+const READY_PARTS = ['PodReady', 'NetworkReady', 'StreamingReady'];
+// Ready's reason when it only sums up its parts.
+const AGGREGATE = ['Aggregate', 'Unknown'];
+
+// failingCondition reports whether c says the desktop fails: Ready, or a part
+// of it, False.
+export const failingCondition = (c: DesktopCondition): boolean =>
+	c.status === 'False' && (c.type === 'Ready' || READY_PARTS.includes(c.type));
+
+// failure is the condition that says why a desktop fails: the part Ready
+// names by its own reason, with that part's message, or Ready itself; where
+// Ready only sums its parts up, the first part that is False.
+export function failure(conditions?: DesktopCondition[]): DesktopCondition | undefined {
+	const parts = READY_PARTS.flatMap(
+		(t) => conditions?.filter((c) => c.type === t && c.status === 'False') ?? [],
+	);
+	const ready = readyOf(conditions);
+	if (ready?.status === 'False' && ready.reason && !AGGREGATE.includes(ready.reason))
+		return parts.find((c) => c.reason === ready.reason) ?? ready;
+	return parts[0];
+}
+
 // Why a condition is False, in words.
 export const why = (c: DesktopCondition, cls?: string): string =>
 	c.reason === 'ClassNotFound' && cls ? `class ${cls} does not exist` : c.message || c.reason || '';
@@ -181,8 +208,7 @@ export function desktopState(d: Desktop): State {
 	const ready = readyOf(d.conditions);
 	if (ready?.status === 'False' && ready.reason === 'ClassNotFound')
 		return { tone: 'danger', label: 'Class missing', missingClass: d.class, note };
-	const failing =
-		d.phase === 'Failed' ? d.conditions?.find((c) => c.status === 'False') : undefined;
+	const failing = d.phase === 'Failed' ? failure(d.conditions) : undefined;
 	return {
 		tone: desktopTone(d.phase),
 		label: d.phase || 'Not read yet',
@@ -253,11 +279,33 @@ export function unlistedLines(
 		);
 }
 
+// A pool or a desktop git declares and the cluster does not run.
+export const IN_GIT = 'In git, not running';
+
+export const inGitNoun = (r: Pick<DesktopInGit, 'resource'>) =>
+	r.resource === 'vdipools' ? 'pool' : 'desktop';
+
+// What applies a pool or a desktop git declares and the cluster does not
+// run, in the order it waits on them: desktops turned on there (off: what
+// the caller is told of it), Argo CD asked to try the revision it gave up on,
+// the apply Argo CD refused, else Argo CD itself.
+export type InGitStep =
+	{ step: 'off' } | { step: 'resync' } | { step: 'failed'; error: string } | { step: 'pending' };
+
+export function inGitStep(r: DesktopInGit, off: boolean): InGitStep {
+	if (off) return { step: 'off' };
+	if (r.syncStalled) return { step: 'resync' };
+	if (r.syncError) return { step: 'failed', error: r.syncError };
+	return { step: 'pending' };
+}
+
 export interface DesktopsNamespace {
 	namespace: string;
 	pools: DesktopPool[];
 	// Made one by one: a pool-made desktop is a row of its pool, never its own.
 	desktops: Desktop[];
+	// What git declares there and the cluster does not run.
+	inGit: DesktopInGit[];
 	unlisted: string[];
 	// null where the caller may not list desktops: a 0 there would read as none.
 	count: number | null;
@@ -272,8 +320,8 @@ export interface DesktopsProject {
 }
 
 // byProject groups what the caller may see under the projects, in their order,
-// keeping only the namespaces that hold a pool or a desktop: a kind the caller
-// may not list says nothing of what a namespace holds.
+// keeping only the namespaces that hold a pool or a desktop, running or in
+// git: a kind the caller may not list says nothing of what a namespace holds.
 export function byProject(
 	d: Desktops,
 	projects: readonly Project[],
@@ -290,6 +338,7 @@ export function byProject(
 	};
 	const poolsIn = pick(d.pools);
 	const desktopsIn = pick(d.desktops);
+	const inGitIn = pick(d.inGit);
 	const unlistedIn = pick(d.unlisted);
 	const out: DesktopsProject[] = [];
 	for (const p of projects) {
@@ -298,11 +347,13 @@ export function byProject(
 			const pools = poolsIn(namespace);
 			// Besides those made one by one, the desktops of pools not shown.
 			const loose = desktopsIn(namespace);
-			if (!pools.length && !loose.length) continue;
+			const inGit = inGitIn(namespace);
+			if (!pools.length && !loose.length && !inGit.length) continue;
 			namespaces.push({
 				namespace,
 				pools,
 				desktops: loose.filter((x) => !x.pool),
+				inGit,
 				unlisted: unlistedIn(namespace).map((u) => u.resource),
 				count: may.lists(namespace, 'vdiinstances')
 					? pools.reduce((n, x) => n + x.desktops.length, 0) + loose.length

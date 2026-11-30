@@ -737,7 +737,7 @@ async function handleAPI(req, res, url) {
 	if (path === '/api/networking/routes') return sendJSON(res, 200, s.tenantRoutes ?? []);
 	if (path === '/api/desktops') {
 		const none = { synced: true, classes: [], pools: [], desktops: [], claims: [], unlisted: [] };
-		return sendJSON(res, 200, s.desktops ?? none);
+		return sendJSON(res, 200, { inGit: [], ...(s.desktops ?? none) });
 	}
 	if (path === '/api/storage/replication') return sendJSON(res, 200, s.replication);
 	if (path === '/api/storage/protection') return sendJSON(res, 200, s.protection ?? []);
@@ -936,6 +936,34 @@ async function handleAPI(req, res, url) {
 		);
 		state.staged.set(p.name, rest);
 		return sendJSON(res, 200, draftFor(p.name));
+	}
+	// A pool or a desktop git declares synced alone, as a VM's resync is: by
+	// who may change it, where desktops are on. Argo CD then tries again.
+	m = path.match(/^\/api\/objects\/([^/]+)\/([^/]+)\/([^/]+)\/resync$/);
+	if (m && req.method === 'POST') {
+		const [, resource, ns, name] = m;
+		const kind = { desktoppool: 'desktopPool', desktop: 'desktop' }[resource];
+		if (!kind)
+			return sendText(
+				res,
+				400,
+				'invalid request: only a pool or a desktop made one by one is synced here; a VM is synced from its own page',
+			);
+		const p = projectOf(ns);
+		if (!p || !namespaceCaps(s, p, ns)[kind].update)
+			return sendText(res, 403, `forbidden: not authorized to update ${resource}s in ${ns}`);
+		if (s.desktopsOff?.includes(ns))
+			return sendText(
+				res,
+				400,
+				`invalid request: desktops are not on for ${ns}: a platform admin turns them on from the project's Configure tab`,
+			);
+		const row = s.desktops?.inGit?.find((r) => r.namespace === ns && r.name === name);
+		if (!row) return sendText(res, 404, `not found: ${ns}/${name} not on main`);
+		row.syncStalled = false;
+		s.inventory.desktopsVersion = (s.inventory.desktopsVersion ?? 0) + 1;
+		broadcastInventory();
+		return sendJSON(res, 200, { application: `dotvirt-${p.name}`, revision: 'main' });
 	}
 	m = path.match(/^\/api\/objects\/([^/]+)\/([^/]+)\/([^/]+)\/restore$/);
 	if (m && req.method === 'POST') {
@@ -1149,6 +1177,8 @@ async function handleAPI(req, res, url) {
 			);
 		const denied = s.proposalDenied?.[`${m[1]}#${m[2]}`];
 		if (denied) return sendText(res, 403, denied);
+		const scenarioItems = s.proposalItems?.[`${m[1]}#${m[2]}`];
+		if (scenarioItems) return sendJSON(res, 200, { proposal: pr, items: scenarioItems });
 		const items = {
 			41: {
 				kind: 'edit',

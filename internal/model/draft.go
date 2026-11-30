@@ -341,9 +341,11 @@ type TaskEntry struct {
 	Kind      string `json:"kind"` // "op" | "merge"
 	Verb      string `json:"verb"`
 	Namespace string `json:"namespace,omitempty"` // empty for node-scoped ops
-	Name      string `json:"name,omitempty"`      // VM, desktop or node name
-	// Desktop marks an op on a desktop; any other op in a namespace acts on a VM.
+	Name      string `json:"name,omitempty"`      // VM, desktop, pool or node name
+	// Desktop marks an op on a desktop, Pool one on a pool; any other op in a
+	// namespace acts on a VM.
 	Desktop  bool   `json:"desktop,omitempty"`
+	Pool     bool   `json:"pool,omitempty"`
 	Project  string `json:"project,omitempty"`
 	PRNumber int    `json:"prNumber,omitempty"`
 	PRURL    string `json:"prURL,omitempty"`

@@ -171,36 +171,67 @@ export function objectAdoptGate(ref: { resource: string; namespace: string }): G
 export const DESKTOPS_HELD =
 	"Argo CD does not apply desktops as their project's own account yet: a cluster admin turns sync impersonation on and installs the operator guard.";
 
+// No pool or desktop goes into git where desktops are not on: the project's
+// account could not apply it. Told where the server tells it, with who acts.
+export const DESKTOPS_OFF_FIX = "a platform admin turns them on from the project's Configure tab.";
+export const desktopsOffWhy = (namespace: string) =>
+	`Desktops are off in ${namespace}: ${DESKTOPS_OFF_FIX}`;
+// The platform repo could not say whether they are on: nothing is offered,
+// and nothing is said to be refused.
+const desktopsUnknownWhy = (namespace: string) =>
+	`Whether desktops are on in ${namespace} could not be read. Try again in a moment.`;
+// What holds a new pool or desktop back from namespace, for its form's
+// submit, gate being the create's there. Where desktops are off the form's
+// notice carries the fix, so the submit asks only for another place.
+export function desktopPlaceHeld(namespace: string, gate: Gate): string {
+	if (!namespace) return 'Pick a project and namespace';
+	if (gate.ok) return '';
+	return caps.ns(namespace)?.desktopsOff ? 'Pick a namespace where desktops are on' : gate.why;
+}
+// A namespace a new pool or desktop cannot be placed in, as far as answers
+// already read say: a list of places reads none of its own.
+export const desktopsOffPlace = (namespace: string) =>
+	caps.known(namespace)?.desktopsOff ? 'desktops off' : '';
+
 // A pool's or a desktop's verdict on one of the object routes' writes, adopt
-// by default, said apart where only the sync account's setup holds it back.
+// by default, said apart where only the sync account's setup, or desktops
+// being off there, holds it back.
 export function desktopGitGate(
 	ref: { resource: string; namespace: string },
 	verb: Verb | 'adopt' = 'adopt',
 ): Gate {
 	const g = verb === 'adopt' ? objectAdoptGate(ref) : objectGate(ref, verb);
 	if (g.ok || ref.namespace === CLUSTER_NS) return g;
-	return caps.ns(ref.namespace)?.desktopsHeld ? { ok: false, why: DESKTOPS_HELD } : g;
+	const c = caps.ns(ref.namespace);
+	if (c?.desktopsHeld) return { ok: false, why: DESKTOPS_HELD };
+	if (c?.desktopsUnknown) return { ok: false, why: desktopsUnknownWhy(ref.namespace) };
+	return c?.desktopsOff ? { ok: false, why: desktopsOffWhy(ref.namespace) } : g;
 }
 
 // Where among namespaces the caller may make a new pool or desktop made one
 // by one: the first that opens it, else why none does. Still checking any
-// says nothing yet; held anywhere is said apart, as adopting says it.
+// says nothing yet; held anywhere is said apart, as adopting says it, and so
+// is desktops being off in every one.
 export function desktopCreateGate(
 	resource: 'desktoppool' | 'desktop',
 	namespaces: Iterable<string>,
-): Gate & { namespace: string } {
+): Gate & { namespace: string; off: string[] } {
 	const whys: string[] = [];
+	const off: string[] = [];
 	for (const namespace of namespaces) {
 		const g = desktopGitGate({ resource, namespace }, 'create');
-		if (g.ok) return { ...g, namespace };
+		if (g.ok) return { ...g, namespace, off: [] };
 		whys.push(g.why);
+		if (g.why === desktopsOffWhy(namespace)) off.push(namespace);
 	}
 	const why = whys.includes(CHECKING)
 		? CHECKING
 		: whys.includes(DESKTOPS_HELD)
 			? DESKTOPS_HELD
-			: (whys[0] ?? '');
-	return { ok: false, why, namespace: '' };
+			: off.length === whys.length && off.length
+				? `Desktops are off in ${off.join(', ')}: ${DESKTOPS_OFF_FIX}`
+				: (whys[0] ?? '');
+	return { ok: false, why, namespace: '', off };
 }
 
 // The platform tier and the cluster-wide actions.

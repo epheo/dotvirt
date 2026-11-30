@@ -3,6 +3,8 @@ package changeset
 import (
 	"encoding/json"
 	"fmt"
+	"reflect"
+	"strings"
 
 	"github.com/epheo/dotvirt/internal/model"
 	"github.com/epheo/dotvirt/internal/netgen"
@@ -97,22 +99,78 @@ func (c *Coordinator) DisableDRSNeeds(proj project.ProjectInfo) ([]Access, error
 	return c.needs(proj, entries)
 }
 
-// ResyncNeeds is syncing VM namespace/name from proj's base branch: Argo
-// applying its declared object, a create the authorizer weighs as the update
-// of a running VM, or a delete and a create when its sync options replace it.
-func (c *Coordinator) ResyncNeeds(proj project.ProjectInfo, namespace, name string) ([]Access, error) {
-	path, content, err := c.Manifest(proj, namespace, name, true)
+// ResyncNeeds is syncing the object of kind namespace/name - a VM, a pool or
+// a desktop made one by one - from proj's base branch: Argo applying its
+// declared object, a create the authorizer weighs as the update of a running
+// one, or a delete and a create when its sync options replace it; for a pool
+// or a desktop, what DeskuBe asks of whoever grants what git's version grants
+// beside what runs. The sync names that one resource, so its own document
+// alone is weighed: what its file declares beside it, of any kind, Argo does
+// not apply then.
+func (c *Coordinator) ResyncNeeds(proj project.ProjectInfo, kind model.Kind, namespace, name string) ([]Access, error) {
+	o, err := c.resyncObject(proj, kind, namespace, name)
 	if err != nil {
 		return nil, err
 	}
-	objs, err := standing(path, content)
+	need, err := objectAccess(o, false)
 	if err != nil {
 		return nil, err
 	}
-	for _, o := range objs {
-		if o.kind == model.KindVM && o.ref.Namespace == namespace && o.ref.Name == name {
-			return objectAccess(o, false)
+	return append(need, desktopGrants(o, o.body, c.desktops)...), nil
+}
+
+// resyncObject is the object of kind namespace/name as its own document in
+// git declares it, read as Argo reads it. Refused: an object several files
+// declare, or its file twice as Argo reads the whole of it (Argo applies the
+// last, not the one weighed), and one no separator sets apart from other text
+// in its file.
+func (c *Coordinator) resyncObject(proj project.ProjectInfo, kind model.Kind, namespace, name string) (object, error) {
+	read, err := c.read(proj)
+	if err != nil {
+		return object{}, err
+	}
+	idx, err := indexDeclared(read, c.baseBranch)
+	if err != nil {
+		return object{}, err
+	}
+	ref := refOf(kind, namespace, name)
+	if files := idx.Repeated[ref]; len(files) > 0 {
+		return object{}, fmt.Errorf("%w: %s/%s is declared in %s; keep one declaration in git", model.ErrConflict, namespace, name, strings.Join(files, " and "))
+	}
+	path, ok := idx.Files[ref]
+	if !ok {
+		noun := kind.Kind
+		if kind == model.KindVM {
+			noun = "VM"
 		}
+		return object{}, fmt.Errorf("%w: %s %s/%s is not in git", model.ErrNotFound, noun, namespace, name)
 	}
-	return nil, fmt.Errorf("%w: VM %s/%s is not in git", model.ErrNotFound, namespace, name)
+	content, err := read.FileOnBranch(c.baseBranch, path)
+	if err != nil {
+		return object{}, err
+	}
+	twice := fmt.Errorf("%w: %s/%s is declared more than once in %s as Argo reads it; keep one declaration in git", model.ErrConflict, namespace, name, path)
+	applied, err := argoDeclares(content, kind, namespace, name)
+	if err != nil {
+		return object{}, fmt.Errorf("%w: %s %v; change it in git", model.ErrConflict, path, err)
+	}
+	if len(applied) != 1 {
+		return object{}, twice
+	}
+	doc, ok := ownDocument(path, content, GroupRef{ObjectRef: ref, Group: kind.Group})
+	if !ok {
+		return object{}, fmt.Errorf("%w: %s holds %s in a document it shares with other text; set it apart with a document separator in git",
+			model.ErrConflict, path, qualified(namespace, name))
+	}
+	objs, err := argoObjects(path, []byte(doc.raw))
+	if err != nil {
+		return object{}, fmt.Errorf("%w: %s's document of %s/%s %v; change it in git", model.ErrConflict, path, namespace, name, err)
+	}
+	if len(objs) != 1 || objs[0].kind != kind || objs[0].ref != ref {
+		return object{}, fmt.Errorf("%w: %s's document of %s/%s does not read as one %s; change it in git", model.ErrConflict, path, namespace, name, kind.Kind)
+	}
+	if !reflect.DeepEqual(applied[0], objs[0].body) {
+		return object{}, twice
+	}
+	return objs[0], nil
 }

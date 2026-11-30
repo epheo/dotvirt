@@ -99,6 +99,11 @@ It stages one RoleBinding in the platform repo, beside the namespace's admin gra
 | --- | --- | --- |
 | `<ns>-desktops` | `dotvirt-tenant-desktops` | the admin grant's subjects, the project's sync account among them |
 
+Turn desktops on before any pool or desktop is staged in the namespace: until git holds that grant, the project's account may not apply one, so dotvirt refuses to stage it.
+A new pool's or desktop's form does not place one there: where its namespace is picked, it says desktops are off, with the one click that stages turning them on for whoever may, else who can, then whether that is staged or proposed, linking the PR.
+That is told to whoever may list the namespace's role bindings, or could make a pool or a desktop there.
+Classes need no such step: the platform repo's account writes them cluster-wide.
+
 `dotvirt-tenant-desktops` holds the rules of DeskuBe's pool editor, desktop editor and claim user roles, and create on pairing requests: pool and desktop writes, `use` on pools, and the claim verbs.
 DeskuBe's admission asks these of whoever sets a pool's subjects or a desktop's owner, the sync account included.
 The admin grant beside it carries the rest DeskuBe asks of a desktop's owner: create on rolebindings, and get on the desktop's admin Secret.
@@ -133,6 +138,11 @@ DeskuBe aggregates its pool, claim and desktop viewer roles into `view`, so ever
 No persona reads pairing requests.
 
 Whoever reads a pool, or a desktop made one by one, is shown the file declaring it and its Argo CD sync and health, its manifest, its history and each change in it.
+One git declares that the cluster does not run is a row and a page of its own, In git, not running, with the same, and what it waits on:
+- desktops turned on there, to whoever is told they are off;
+- a resync, where Argo CD's last sync failed on the revision declaring it: Argo CD never tries that revision again by itself;
+- else Argo CD's own apply error.
+A resync syncs that one pool or desktop from git, as a VM's does, by whoever may change it, weighed under their own rights, and only where desktops are on.
 A class's file goes to who may create classes; its apply error too, the other class readers seeing that it failed.
 Adopting one asks create or update on its kind, and a repo that may declare it; until then a caller who could is told what holds it back.
 A new pool, or a desktop made one by one, is staged as a file of its own from its project's Desktops page, by whoever may create its kind there; a new class goes to the platform repo, by who may create classes.

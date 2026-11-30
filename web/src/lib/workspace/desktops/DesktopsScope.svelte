@@ -1,9 +1,9 @@
 <script lang="ts">
 	import type { Scope } from '#lib/lenses.js';
 	import { ACCESS_UNKNOWN } from '#lib/authoring.js';
-	import { joinClaims, poolState, unlistedLines } from '#lib/desktops.js';
+	import { IN_GIT, joinClaims, poolState, unlistedLines } from '#lib/desktops.js';
 	import { plural } from '#lib/format.js';
-	import { DESKTOPS_HELD, desktopCreateGate } from '#lib/gates.js';
+	import { DESKTOPS_HELD, desktopCreateGate, desktopsGate, projectNS } from '#lib/gates.js';
 	import { hrefForScope, trailForScope } from '#lib/nav.js';
 	import { CHECKING } from '#lib/state/caps.svelte.js';
 	import { desktops } from '#lib/state/desktops.svelte.js';
@@ -12,6 +12,7 @@
 	import Card from '#lib/components/Card.svelte';
 	import DesktopTable from './DesktopTable.svelte';
 	import DesktopsFrame from './DesktopsFrame.svelte';
+	import InGitTable from './InGitTable.svelte';
 	import MissingClasses from './MissingClasses.svelte';
 	import PoolTable from './PoolTable.svelte';
 	import UnlistedNote from './UnlistedNote.svelte';
@@ -38,6 +39,7 @@
 	const may = $derived(data ? desktops.may : null);
 	const pools = $derived(data?.pools.filter((p) => namespaces.has(p.namespace)) ?? []);
 	const loose = $derived(data?.desktops.filter((d) => namespaces.has(d.namespace)) ?? []);
+	const inGit = $derived(data?.inGit.filter((r) => namespaces.has(r.namespace)) ?? []);
 	const byOne = $derived(loose.filter((d) => !d.pool));
 	// The desktops of pools the caller is not shown: still desktops it may see.
 	const orphans = $derived(loose.filter((d) => d.pool));
@@ -64,15 +66,22 @@
 	// one. Where none does, the page says why and who can, once known.
 	const newPool = $derived(desktopCreateGate('desktoppool', namespaces));
 	const newDesktop = $derived(desktopCreateGate('desktop', namespaces));
+	// Desktops are off in every namespace in scope: where the caller may turn
+	// them on itself, that is one click away.
+	const allOff = $derived(newPool.off.length > 0 && newPool.off.length === namespaces.size);
 	const newWhy = $derived.by(() => {
 		if (newPool.ok || newDesktop.ok) return '';
 		const whys = [newPool.why, newDesktop.why];
 		if (whys.includes(DESKTOPS_HELD)) return `${DESKTOPS_HELD} Then add pools and desktops here.`;
 		if (whys.includes(ACCESS_UNKNOWN)) return ACCESS_UNKNOWN;
+		if (allOff) return `${newPool.why} Then add pools and desktops here.`;
 		return newPool.why && newPool.why !== CHECKING
 			? `You may not create desktop pools or desktops in ${title}. A project admin can add them.`
 			: '';
 	});
+	const turnOn = $derived(
+		allOff && !!project && newPool.off.some((ns) => desktopsGate.on(projectNS(project), ns).ok),
+	);
 	const create = (make: 'pool' | 'desktop', namespace: string) =>
 		(ui.modal = { kind: 'newDesktop', make, namespace });
 </script>
@@ -116,16 +125,33 @@
 				</a>
 			</p>
 		{:else}
-			{#if newWhy}<p class="text-[13px] text-ink-muted">{newWhy}</p>{/if}
+			{#if newWhy}
+				<p class="text-[13px] text-ink-muted">
+					{newWhy}
+					{#if turnOn}
+						<a
+							class="text-accent-ink hover:underline"
+							href="{hrefForScope({ kind: 'project', project: scope.project })}?tab=configure"
+						>
+							Turn them on
+						</a>
+					{/if}
+				</p>
+			{/if}
 			<UnlistedNote {lines} />
 			<MissingClasses {pools} />
-			{#if pools.length === 0 && loose.length === 0 && lines.length === 0}
+			{#if pools.length === 0 && loose.length === 0 && inGit.length === 0 && lines.length === 0}
 				<div class="rounded-lg border border-line bg-panel px-card py-6 text-center text-[13px]">
 					<p class="text-ink-muted">No desktop here yet.</p>
 					<p class="text-ink-faint">
-						A pool or a desktop declared in the project's repo shows here once applied.
+						A pool or a desktop declared in the project's repo shows here.
 					</p>
 				</div>
+			{/if}
+			{#if inGit.length}
+				<Card title={IN_GIT} meta={plural(inGit.length, 'object')} flush>
+					<InGitTable rows={inGit} namespace={!one} />
+				</Card>
 			{/if}
 			{#if pools.length}
 				<Card title="Pools" meta={plural(pools.length, 'pool')} flush>

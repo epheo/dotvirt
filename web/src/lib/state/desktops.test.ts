@@ -22,6 +22,7 @@ const answer: Desktops = {
 	desktops: [],
 	claims: [],
 	unlisted: [],
+	inGit: [],
 };
 
 describe('desktops.covered', () => {
