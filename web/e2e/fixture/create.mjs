@@ -488,6 +488,7 @@ const ROUTES = {
 							idleTimeout: b.idleTimeout,
 							image: b.image,
 							nestedSandboxes: b.nestedSandboxes || undefined,
+							resources: b.resources,
 						},
 					}),
 				},

@@ -7,6 +7,7 @@ import type {
 	DesktopClaim,
 	DesktopClass,
 	DesktopCondition,
+	DesktopPod,
 	DesktopPool,
 	DesktopSize,
 	DesktopStream,
@@ -374,6 +375,34 @@ export function sizeLine(s?: DesktopSize): string {
 	return parts.filter(Boolean).join(', ');
 }
 
+const unsetBy = (d: Pick<Desktop, 'class'>) => (d.class ? 'by its class' : 'in its manifest');
+
+// A desktop's size in words: its desktop container's requests and limits
+// while its pod runs, else what it or its class asks. Never its pod's sum:
+// the web bridge beside it asks a share of its own.
+export function desktopSize(d: Desktop, pod?: DesktopPod, cls?: DesktopClass): string {
+	if (pod) {
+		const req = sizeLine(pod.requests);
+		// A GPU's limit is its request, said once.
+		const lim = sizeLine({ cpu: pod.limits.cpu, memory: pod.limits.memory });
+		if (req) return `Requests ${req}; ${lim ? `limits ${lim}` : 'no limit'}`;
+		if (lim) return `Limits ${lim}`;
+	} else {
+		const asked = sizeLine(d.size ?? cls?.size);
+		if (asked) return asked;
+		if (d.class && !cls) return "Its class's";
+	}
+	return `Not set ${unsetBy(d)}`;
+}
+
+// What a CPU or memory meter says in place of its total when the desktop
+// container of pod sets neither; empty when it sets one, or no pod is read.
+export function sizeUnset(d: Pick<Desktop, 'class'>, pod?: DesktopPod): string {
+	const { requests: r, limits: l } = pod ?? {};
+	if (!r || !l || r.cpu || r.memory || l.cpu || l.memory) return '';
+	return `size not set ${unsetBy(d)}`;
+}
+
 // The stream as people read it.
 export function streamLines(s: DesktopStream): { label: string; value: string }[] {
 	const out: { label: string; value: string }[] = [];
@@ -441,6 +470,6 @@ export function healthLines(d: Desktop): HealthLine[] {
 // How a person's session stands: in one since when, or idle since when.
 export function activity(d: Desktop, now: number): string {
 	if (busy(d)) return 'active';
-	if (d.lastActive) return `idle ${duration(span(now - at(d.lastActive)))}`;
-	return 'no session yet';
+	if (d.noSessionYet || !d.lastActive) return 'no session yet';
+	return `idle ${duration(span(now - at(d.lastActive)))}`;
 }

@@ -17,6 +17,11 @@ import (
 // desktop's name.
 const desktopLabel = "vdi.desku.be/instance"
 
+// desktopContainer is the container DeskuBe runs a desktop in. The web
+// bridge beside it asks a share of its own: summed in, a class that sets no
+// size would read as the bridge's.
+const desktopContainer = "desktop"
+
 // DesktopPods are the pods desktop ns/name runs in, read as this client:
 // labeled with its name, and named as its Deployment, of its name, names
 // them. One while it runs; two through a rollout.
@@ -41,9 +46,9 @@ func DesktopPodOf(pods []corev1.Pod) *model.DesktopPod {
 	for _, cs := range p.Status.ContainerStatuses {
 		out.Restarts += cs.RestartCount
 	}
-	for _, ct := range p.Spec.Containers {
-		add(&out.Requests, ct.Resources.Requests)
-		add(&out.Limits, ct.Resources.Limits)
+	if i := slices.IndexFunc(p.Spec.Containers, func(c corev1.Container) bool { return c.Name == desktopContainer }); i >= 0 {
+		add(&out.Requests, p.Spec.Containers[i].Resources.Requests)
+		add(&out.Limits, p.Spec.Containers[i].Resources.Limits)
 	}
 	return out
 }

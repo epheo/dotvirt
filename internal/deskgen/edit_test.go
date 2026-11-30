@@ -95,3 +95,35 @@ func TestWhatTheFormCannotHold(t *testing.T) {
 		t.Fatalf("class form = %+v, %v", f, err)
 	}
 }
+
+// A class's resources render as it is made, and its form neither reads nor
+// writes them: an edit leaves git's as they are, a quantity written as a
+// number among them.
+func TestAClassesResourcesAreMadeNeverEdited(t *testing.T) {
+	const head = "apiVersion: vdi.desku.be/v1alpha1\nkind: VdiClass\nmetadata:\n  name: desktop\nspec:\n"
+	_, out, err := ClassManifest(model.DesktopClassCreate{Name: "desktop", Image: "quay.io/x:1", Resources: &model.DesktopResources{
+		Requests: map[string]string{"cpu": model.FirstDesktopClassCPU, "memory": model.FirstDesktopClassMemory},
+		Limits:   map[string]string{"memory": model.FirstDesktopClassMemoryLimit},
+	}})
+	want := head + "  image: quay.io/x:1\n  resources:\n    limits:\n      memory: 4Gi\n    requests:\n      cpu: \"2\"\n      memory: 4Gi\n"
+	if err != nil || string(out) != want {
+		t.Fatalf("class = %q, %v; want %q", out, err, want)
+	}
+	if _, out, _ := ClassManifest(model.DesktopClassCreate{Name: "desktop", Image: "quay.io/x:1", Resources: &model.DesktopResources{}}); string(out) != head+"  image: quay.io/x:1\n" {
+		t.Fatalf("no resources = %q", out)
+	}
+
+	doc := head + "  image: quay.io/x:1\n  resources:\n    requests: {cpu: 2, memory: 4Gi}\n"
+	spec, err := Read(model.KindVdiClass, []byte(doc), "", "desktop")
+	if err != nil || !reflect.DeepEqual(spec, model.DesktopClassCreate{Name: "desktop", Image: "quay.io/x:1"}) {
+		t.Fatalf("read %+v, %v", spec, err)
+	}
+	f, err := FormOf(model.KindVdiClass, json.RawMessage(`{"name":"desktop","image":"quay.io/x:2","resources":{"requests":{"cpu":"8"}}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want = head + "  image: quay.io/x:2\n  resources:\n    requests: {cpu: 2, memory: 4Gi}\n"
+	if out, err := Overlay([]byte(doc), f); err != nil || string(out) != want {
+		t.Fatalf("overlay = %q, %v; want %q", out, err, want)
+	}
+}

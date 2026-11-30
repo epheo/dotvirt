@@ -300,19 +300,24 @@ func TestPeopleSearchWaitsOnTheClusterServingThem(t *testing.T) {
 }
 
 // The first class a form offers in one click is DeskuBe's own, with the
-// nested sandboxes its image's Chromium needs, staged into the platform repo
-// by a class author as any new class is, and refused to another.
+// nested sandboxes its image's Chromium needs and its size, CPU requested and
+// never capped, staged into the platform repo by a class author as any new
+// class is, and refused to another.
 func TestFirstClassStagesDeskuBesOwn(t *testing.T) {
 	s := createServer(t, desktopKinds)
 	body, err := json.Marshal(model.DesktopClassCreate{Name: model.FirstDesktopClassName, Image: model.FirstDesktopClassImage, IdleTimeout: model.FirstDesktopClassIdle,
-		NestedSandboxes: model.FirstDesktopClassNestedSandboxes})
+		NestedSandboxes: model.FirstDesktopClassNestedSandboxes, Resources: &model.DesktopResources{
+			Requests: map[string]string{"cpu": model.FirstDesktopClassCPU, "memory": model.FirstDesktopClassMemory},
+			Limits:   map[string]string{"memory": model.FirstDesktopClassMemoryLimit},
+		}})
 	if err != nil {
 		t.Fatal(err)
 	}
 	wantStatus(t, do(s, "author", http.MethodPost, "/api/desktopclasses", string(body)), http.StatusForbidden)
 	rec := do(s, "classes", http.MethodPost, "/api/desktopclasses", string(body))
 	wantStatus(t, rec, http.StatusOK)
-	want := "apiVersion: vdi.desku.be/v1alpha1\nkind: VdiClass\nmetadata:\n  name: desktop\nspec:\n  idleTimeout: 1h\n  image: " + model.FirstDesktopClassImage + "\n  nestedSandboxes: true\n"
+	want := "apiVersion: vdi.desku.be/v1alpha1\nkind: VdiClass\nmetadata:\n  name: desktop\nspec:\n  idleTimeout: 1h\n  image: " + model.FirstDesktopClassImage +
+		"\n  nestedSandboxes: true\n  resources:\n    limits:\n      memory: 4Gi\n    requests:\n      cpu: \"2\"\n      memory: 4Gi\n"
 	v := decodeBody[model.DraftView](t, rec)
 	if !slices.ContainsFunc(v.Items, func(it model.DraftItem) bool { return it.Kind == "create" && it.YAML == want }) {
 		t.Fatalf("staged %+v, want the class:\n%s", v.Items, want)

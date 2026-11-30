@@ -739,19 +739,26 @@ type instanceDoc struct {
 		Resources   corev1.ResourceRequirements `json:"resources"`
 	} `json:"spec"`
 	Status struct {
-		Phase        string                   `json:"phase"`
-		Address      string                   `json:"address"`
-		SessionState string                   `json:"sessionState"`
-		SessionSince string                   `json:"sessionSince"`
-		Stream       *model.DesktopStream     `json:"stream"`
-		GPU          corev1.ResourceList      `json:"gpu"`
-		LastActive   string                   `json:"lastActive"`
-		Restart      string                   `json:"restart"`
-		IdleStopped  string                   `json:"idleStopped"`
-		UnmetNeeds   []string                 `json:"unmetNeeds"`
-		Conditions   []model.DesktopCondition `json:"conditions"`
-		Links        []string                 `json:"links"`
+		Phase        string               `json:"phase"`
+		Address      string               `json:"address"`
+		SessionState string               `json:"sessionState"`
+		SessionSince string               `json:"sessionSince"`
+		Stream       *model.DesktopStream `json:"stream"`
+		GPU          corev1.ResourceList  `json:"gpu"`
+		LastActive   string               `json:"lastActive"`
+		Restart      string               `json:"restart"`
+		IdleStopped  string               `json:"idleStopped"`
+		UnmetNeeds   []string             `json:"unmetNeeds"`
+		Conditions   []instanceCondition  `json:"conditions"`
+		Links        []string             `json:"links"`
 	} `json:"status"`
+}
+
+// instanceCondition is a condition and when its status last moved, which
+// the console reads of Ready alone.
+type instanceCondition struct {
+	model.DesktopCondition `json:",inline"`
+	LastTransitionTime     string `json:"lastTransitionTime"`
 }
 
 // sessionBusy is DeskuBe's sessionState while a client streams.
@@ -782,15 +789,36 @@ func decodeInstance(u *unstructured.Unstructured) (model.Desktop, bool) {
 		Pool:         madeBy(u),
 		Pooled:       PoolHeld(u),
 		ClaimUID:     u.GetLabels()[claimUIDLabel],
-		Conditions:   doc.Status.Conditions,
 		Links:        webLinks(doc.Status.Links),
+	}
+	var ready string
+	for _, c := range doc.Status.Conditions {
+		d.Conditions = append(d.Conditions, c.DesktopCondition)
+		if c.Type == "Ready" && c.Status == "True" {
+			ready = c.LastTransitionTime
+		}
 	}
 	// DeskuBe rewrites lastActive about every 30s while a session runs:
 	// read then, each rewrite would move every reader's frame.
 	if d.Session != sessionBusy {
 		d.LastActive = doc.Status.LastActive
+		d.NoSessionYet = ready != "" && unusedSince(d.LastActive, ready)
 	}
 	return d, true
+}
+
+// unusedSince reports whether lastActive is unset or still dates the
+// desktop getting Ready at ready: DeskuBe sets it in the pass that marks it
+// Ready, at most a second later, unless a pool keeps it warm, and only a
+// session moves it on.
+func unusedSince(lastActive, ready string) bool {
+	if lastActive == "" {
+		return true
+	}
+	a, errA := time.Parse(time.RFC3339, lastActive)
+	r, errR := time.Parse(time.RFC3339, ready)
+	gap := a.Sub(r)
+	return errA == nil && errR == nil && gap >= 0 && gap <= time.Second
 }
 
 // webLinks is those of links that are absolute http or https URLs, sorted,

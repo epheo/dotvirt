@@ -690,6 +690,12 @@ export interface Desktop {
    */
   lastActive?: string;
   /**
+   * NoSessionYet: Ready, and no session seen since it got so. Its
+   * LastActive is then unset, or still the time it got Ready, which is no
+   * use of it.
+   */
+  noSessionYet?: boolean;
+  /**
    * Stream is what Sunshine logged of the session's stream, nil while
    * none runs.
    */
@@ -802,9 +808,9 @@ export interface DesktopUsage {
   pod?: DesktopPod;
   podsUnlisted?: boolean;
   /**
-   * CPU is cores and Memory bytes in use now, Total the pod's limit, else
-   * its request; Home is the home volume's bytes used of its capacity.
-   * Each is nil without a sample.
+   * CPU is cores and Memory bytes its desktop container uses now, Total
+   * that container's limit, else its request, 0 for neither; Home is the
+   * home volume's bytes used of its capacity. Each is nil without a sample.
    */
   cpu?: UsageMetric;
   memory?: UsageMetric;
@@ -812,7 +818,9 @@ export interface DesktopUsage {
   unavailable?: MetricsReason;
 }
 /**
- * DesktopPod is the pod a desktop runs in.
+ * DesktopPod is the pod a desktop runs in. Requests and Limits are its
+ * desktop container's alone: the web bridge beside it asks a share of its
+ * own, which is no size of the desktop's.
  */
 export interface DesktopPod {
   node?: string;
@@ -932,17 +940,37 @@ export interface DesktopClassCreate {
    * spec.nestedSandboxes).
    */
   nestedSandboxes?: boolean;
+  /**
+   * Resources is its desktops' spec.resources, written as the class is
+   * made: no form edits it, so an edit leaves git's.
+   */
+  resources?: DesktopResources;
 }
 /**
- * FirstDesktopClassName, its idle timeout and nested sandboxes are the
- * class a form offers in one click where none exists: DeskuBe's own, as
- * its README's Classes section and config/samples/vdi_v1alpha1_vdiclass.yaml
+ * DesktopResources is a desktop container's requests and limits, each a
+ * quantity by resource name, as Kubernetes writes them ("2", "4Gi").
+ */
+export interface DesktopResources {
+  requests?: { [key: string]: string};
+  limits?: { [key: string]: string};
+}
+/**
+ * FirstDesktopClassName, its idle timeout, size and nested sandboxes are
+ * the class a form offers in one click where none exists: DeskuBe's own,
+ * as its README's Classes section and config/samples/vdi_v1alpha1_vdiclass.yaml
  * declare it. Its nested sandboxes are what its image's Chromium needs,
  * as DeskuBe and the deskube-images README say.
  */
 export const FirstDesktopClassName = "desktop";
 export const FirstDesktopClassIdle = "1h";
 export const FirstDesktopClassNestedSandboxes = true;
+export const FirstDesktopClassCPU = "2";
+export const FirstDesktopClassMemory = "4Gi";
+/**
+ * No CPU limit: DeskuBe requests CPU rather than caps it, as a throttled
+ * desktop stutters.
+ */
+export const FirstDesktopClassMemoryLimit = "4Gi";
 /**
  * FirstDesktopClassImage is DeskuBe's default desktop image, the one place
  * dotvirt names it, pinned by digest. From DeskuBe 0.2.0 on it follows the

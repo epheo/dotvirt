@@ -875,3 +875,36 @@ func TestADashboardsStatusIsRead(t *testing.T) {
 		t.Fatalf("a free desktop = %+v, want its last session and no stream", got)
 	}
 }
+
+// A desktop no session used since it got Ready says so: DeskuBe dates its
+// lastActive to that, which is no use of it. A session's lastActive, or one
+// before the latest Ready, is a use.
+func TestNoSessionYetIsALastActiveStillAtReady(t *testing.T) {
+	ready := func(at string) []any {
+		return []any{map[string]any{"type": "Ready", "status": "True", "lastTransitionTime": at}}
+	}
+	for _, c := range []struct {
+		name   string
+		status map[string]any
+		want   bool
+	}{
+		{"dated to its Ready", map[string]any{"sessionState": "free", "lastActive": "2026-11-30T16:16:46Z", "conditions": ready("2026-11-30T16:16:46Z")}, true},
+		{"a second after its Ready", map[string]any{"sessionState": "free", "lastActive": "2026-11-30T16:16:47Z", "conditions": ready("2026-11-30T16:16:46Z")}, true},
+		{"kept warm, no lastActive", map[string]any{"sessionState": "free", "lastActive": nil, "conditions": ready("2026-11-30T16:17:11Z")}, true},
+		{"a session since", map[string]any{"sessionState": "free", "lastActive": "2026-11-30T16:40:00Z", "conditions": ready("2026-11-30T16:16:46Z")}, false},
+		{"a use before its latest Ready", map[string]any{"sessionState": "free", "lastActive": "2026-11-30T14:40:44Z", "conditions": ready("2026-11-30T14:41:52Z")}, false},
+		{"in session", map[string]any{"sessionState": "busy", "lastActive": "2026-11-30T16:16:46Z", "conditions": ready("2026-11-30T16:16:46Z")}, false},
+		{"not Ready", map[string]any{"sessionState": "free", "lastActive": nil, "conditions": []any{map[string]any{"type": "Ready", "status": "False"}}}, false},
+		{"a time it cannot read", map[string]any{"sessionState": "free", "lastActive": "yesterday", "conditions": ready("2026-11-30T16:16:46Z")}, false},
+	} {
+		s, _ := newSnapshot(t)
+		mustAdd(t, s.instances, desktop("team-a", "qa-desk2", c.status))
+		got := s.Overview(everything("team-a"), nil).Desktops[0]
+		if got.NoSessionYet != c.want {
+			t.Errorf("%s: NoSessionYet = %v, want %v", c.name, got.NoSessionYet, c.want)
+		}
+		if len(got.Conditions) != 1 || got.Conditions[0].Type != "Ready" {
+			t.Errorf("%s: conditions = %+v", c.name, got.Conditions)
+		}
+	}
+}
