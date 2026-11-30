@@ -1,8 +1,8 @@
 <script lang="ts">
 	import { ShieldAlert } from '@lucide/svelte';
-	import { api } from '#lib/api.js';
 	import { clusterGate } from '#lib/gates.js';
-	import { action, resource } from '#lib/resource.svelte.js';
+	import { action } from '#lib/resource.svelte.js';
+	import { adminObjects } from '#lib/state/adminobjects.svelte.js';
 	import { ui } from '#lib/state/ui.svelte.js';
 	import Banner from './Banner.svelte';
 
@@ -12,11 +12,11 @@
 	// banner clears on the server's word, not the click's. Each object says
 	// what differs, so installing over another admin's change is a choice.
 	const allowed = $derived(clusterGate.adminObjects().ok);
-	const objects = resource(
-		() => (allowed ? 'admin-objects' : ''),
-		(key) => (key ? api.adminObjects() : Promise.resolve(null)),
-	);
-	const pending = $derived((objects.data?.objects ?? []).filter((o) => o.state !== 'Installed'));
+	$effect(() => {
+		if (allowed) adminObjects.load();
+	});
+	const objects = $derived(allowed ? adminObjects.value : null);
+	const pending = $derived((objects?.objects ?? []).filter((o) => o.state !== 'Installed'));
 	const op = action({ toast: ui.toastError });
 
 	// The same render as a file, for an admin who applies it with kubectl: the
@@ -25,7 +25,7 @@
 	const FILE = 'dotvirt-admin-objects.json';
 	const COMMAND = `kubectl apply --server-side --field-manager=dotvirt -f ${FILE}`;
 	function download() {
-		const items = (objects.data?.objects ?? []).flatMap((o) => (o.object ? [o.object] : []));
+		const items = (objects?.objects ?? []).flatMap((o) => (o.object ? [o.object] : []));
 		const blob = new Blob([JSON.stringify({ apiVersion: 'v1', kind: 'List', items }, null, 2)], {
 			type: 'application/json',
 		});
@@ -38,15 +38,14 @@
 
 	function install() {
 		return op.run(async () => {
-			await api.installAdminObjects();
-			await objects.refresh();
+			await adminObjects.install();
 			ui.showToast('Installed what the install asked a cluster admin for.', { kind: 'success' });
 		});
 	}
 </script>
 
-{#if allowed && objects.data && pending.length}
-	{@const d = objects.data}
+{#if objects && pending.length}
+	{@const d = objects}
 	<Banner tone="warn" size="md" class="items-start">
 		<ShieldAlert size={16} class="mt-0.5 shrink-0" />
 		<span class="flex flex-col gap-1">

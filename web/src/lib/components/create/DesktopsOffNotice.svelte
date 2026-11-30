@@ -1,13 +1,12 @@
 <script lang="ts">
-	import { untrack } from 'svelte';
 	import { api } from '#lib/api.js';
 	import { DESKTOPS_OFF_FIX, desktopsGate, projectNS } from '#lib/gates.js';
+	import { platformChange } from '#lib/platformchange.svelte.js';
 	import { action } from '#lib/resource.svelte.js';
 	import { itemKey, reviewURL } from '#lib/review.js';
 	import { caps } from '#lib/state/caps.svelte.js';
-	import { drafts, PLATFORM_PROJECT } from '#lib/state/drafts.svelte.js';
+	import { PLATFORM_PROJECT } from '#lib/state/drafts.svelte.js';
 	import { inventory } from '#lib/state/inventory.svelte.js';
-	import { reviewCache } from '#lib/state/reviewCache.svelte.js';
 	import { ui } from '#lib/state/ui.svelte.js';
 	import Button from '../Button.svelte';
 	import Note from '../Note.svelte';
@@ -23,28 +22,14 @@
 		inventory.projects.find((p) => p.namespaces.some((n) => n.namespace === namespace)),
 	);
 	const turnOn = $derived(project ? desktopsGate.on(projectNS(project), namespace).ok : false);
-	// The platform repo's grant turning desktops on there, as a draft or a PR
-	// names it.
+	// The platform repo's grant turning desktops on there.
 	const grant = $derived({ resource: 'rolebinding', namespace, name: `${namespace}-desktops` });
-	const isGrant = (it: { resource?: string; namespace: string; name: string }) =>
-		it.resource === grant.resource && it.namespace === grant.namespace && it.name === grant.name;
-	const staged = $derived(
-		!!drafts.drafts.find((d) => d.project === PLATFORM_PROJECT)?.draft.items.some(isGrant),
+	const change = platformChange(
+		() => grant,
+		() => off,
 	);
-	// The caller's own open platform PRs, rebuilt when the lane moves, never
-	// per frame.
-	const mine = $derived.by(() => {
-		void inventory.proposalsKey;
-		return untrack(() =>
-			inventory.proposals.filter((p) => p.project === PLATFORM_PROJECT && p.mine),
-		);
-	});
-	$effect(() => {
-		if (off) reviewCache.loadProposals(mine);
-	});
-	const proposed = $derived(
-		mine.find((p) => reviewCache.proposal(p.project, p.prNumber)?.data?.items.some(isGrant)),
-	);
+	const staged = $derived(change.staged);
+	const proposed = $derived(change.proposed);
 
 	const op = action({ toast: ui.toastError });
 	function stage() {

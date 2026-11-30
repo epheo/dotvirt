@@ -180,6 +180,8 @@ test('once desktops are on, a desktop Argo CD gave up on is resynced from its pa
 	await expect(main(page).getByText('Argo CD has not applied it yet.')).toBeVisible();
 	await page.getByRole('button', { name: 'New', exact: true }).click();
 	const sheet = page.getByRole('dialog');
+	await sheet.getByLabel('Who may claim one', { exact: true }).click();
+	await sheet.getByRole('button', { name: 'Add group designers' }).click();
 	await sheet.getByLabel('Name', { exact: true }).fill('design');
 	await expect(sheet.getByRole('status')).toHaveText('design is taken in web-prod');
 });

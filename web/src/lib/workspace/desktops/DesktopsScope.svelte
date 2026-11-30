@@ -10,6 +10,7 @@
 	import { ui } from '#lib/state/ui.svelte.js';
 	import Button from '#lib/components/Button.svelte';
 	import Card from '#lib/components/Card.svelte';
+	import DesktopsGuardNotice from '#lib/components/create/DesktopsGuardNotice.svelte';
 	import DesktopTable from './DesktopTable.svelte';
 	import DesktopsFrame from './DesktopsFrame.svelte';
 	import InGitTable from './InGitTable.svelte';
@@ -137,6 +138,7 @@
 						</a>
 					{/if}
 				</p>
+				{#if newWhy.startsWith(DESKTOPS_HELD)}<DesktopsGuardNotice />{/if}
 			{/if}
 			<UnlistedNote {lines} />
 			<MissingClasses {pools} />

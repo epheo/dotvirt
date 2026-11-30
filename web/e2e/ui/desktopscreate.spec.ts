@@ -26,7 +26,7 @@ test('a pool is made from its project, what DeskuBe refuses said first', async (
 		s.getByText(/A DNS label that starts with a letter, 40 characters/).first(),
 	).toBeVisible();
 	await s.getByLabel('Name', { exact: true }).fill('design');
-	await s.getByLabel('Class', { exact: true }).fill('office');
+	await s.getByLabel('Class', { exact: true }).selectOption('office');
 	await s.getByLabel('Seats', { exact: true }).fill('2');
 	await s.getByLabel('Warm', { exact: true }).fill('3');
 	await expect(s.getByText(/Warm cannot exceed seats/).first()).toBeVisible();
@@ -46,8 +46,8 @@ test('a pool is made from its project, what DeskuBe refuses said first', async (
 	await expect(stage).toBeDisabled();
 	await s.getByRole('radio', { name: /^Personal/ }).check();
 
-	await s.getByRole('button', { name: 'Add who may claim' }).click();
-	await s.getByLabel('Who may claim 1, name').fill('designers');
+	await s.getByLabel('Who may claim one', { exact: true }).click();
+	await s.getByRole('button', { name: 'Add group designers' }).click();
 	await expect(s.getByText('web-prod/desktop-pools/design.yaml')).toBeVisible();
 	await s.getByRole('button', { name: 'Show YAML' }).click();
 	await expect(s.getByLabel('YAML of web-prod/desktop-pools/design.yaml')).toContainText(
@@ -84,10 +84,12 @@ test('a desktop says its owner is set once, and is made of a class or an image',
 	).toBeVisible();
 	const stage = s.getByRole('button', { name: 'Stage desktop' });
 
+	await expect(s.getByRole('status')).toHaveText('Pick its owner');
+	await s.getByLabel('Owner', { exact: true }).click();
+	await s.getByRole('button', { name: 'Pick user dana' }).click();
 	await s.getByLabel('Name', { exact: true }).fill('carol-dev');
 	await expect(s.getByText('carol-dev is taken in web-prod')).toBeVisible();
 	await s.getByLabel('Name', { exact: true }).fill('dana-dev');
-	await s.getByLabel('Owner (optional)').fill('dana');
 	await expect(s.getByText('A desktop is made of a class or an image.')).toBeVisible();
 	await expect(stage).toBeDisabled();
 	await s.getByLabel('An image').check();
@@ -114,16 +116,17 @@ test('an owner set by who may bind no one is refused, naming the right', async (
 	await page.locator('main').getByRole('button', { name: 'New desktop' }).click();
 	const s = sheet(page);
 	await s.getByLabel('Name', { exact: true }).fill('dana-dev');
-	await s.getByLabel('Owner (optional)').fill('dana');
-	await s.getByLabel('Class', { exact: true }).fill('office');
+	await s.getByLabel('Owner', { exact: true }).click();
+	await s.getByRole('button', { name: 'Pick user dana' }).click();
+	await s.getByLabel('Class', { exact: true }).selectOption('office');
 	await s.getByRole('button', { name: 'Stage desktop' }).click();
 	await expect(s.getByText(/you may not create rolebindings in web-prod/)).toBeVisible();
 	await expect(s).toBeVisible();
 
-	// Without an owner it grants nothing, and stages.
-	await s.getByLabel('Owner (optional)').fill('');
-	await s.getByRole('button', { name: 'Stage desktop' }).click();
-	await expect(page.getByText(/Staged into Changes/)).toBeVisible();
+	// The owner is picked, never left out: without one, Stage waits on it.
+	await s.getByRole('button', { name: 'Remove dana' }).click();
+	await expect(s.getByRole('status')).toHaveText('Pick its owner');
+	await expect(s.getByRole('button', { name: 'Stage desktop' })).toBeDisabled();
 });
 
 test('a class is made by a class author, in the platform repo', async ({ page }) => {

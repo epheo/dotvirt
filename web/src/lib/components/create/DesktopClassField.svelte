@@ -1,46 +1,71 @@
 <script lang="ts">
-	import { desktops } from '#lib/state/desktops.svelte.js';
+	import { untrack } from 'svelte';
+	import type { ClassOffer } from '#lib/classoffer.svelte.js';
+	import { CLUSTER_NS } from '#lib/gates.js';
+	import { FirstDesktopClassName } from '#lib/model.gen.js';
+	import { itemKey, reviewURL } from '#lib/review.js';
+	import { PLATFORM_PROJECT } from '#lib/state/drafts.svelte.js';
 	import { FIELD, HELP, LABEL } from './sheet.svelte.js';
 
-	// The class desktops are made of, typed or picked from the classes the
-	// caller reads. One the caller reads no class of is said, not refused:
-	// DeskuBe makes its desktops once a class of that name exists.
+	// The class desktops are made of, picked from the classes the caller
+	// reads, or DeskuBe's own once staged or proposed where none exists
+	// (FirstClassNotice adds it). A caller who may not list classes types one
+	// by name, which DeskuBe waits on until it exists.
 	let {
 		id,
 		value = $bindable(),
-		disabled = false,
-	}: { id: string; value: string; disabled?: boolean } = $props();
+		offer,
+	}: { id: string; value: string; offer: ClassOffer } = $props();
 
-	const known = $derived(
-		desktops.value?.synced && desktops.may?.classes
-			? desktops.value.classes.map((c) => c.name)
-			: null,
-	);
-	const absent = $derived(!!value && !!known && !known.includes(value));
+	const names = $derived(offer.names);
+	// The only class there is is the pick.
+	$effect(() => {
+		const only = names?.length === 1 ? names[0] : '';
+		if (only) untrack(() => (value ||= only));
+	});
+
+	const ref = { resource: 'desktopclass', namespace: CLUSTER_NS, name: FirstDesktopClassName };
+	const LINK = 'text-accent-ink hover:underline';
 </script>
 
 <div class="flex min-w-0 flex-col gap-1.5">
 	<label class={LABEL} for={id}>Class</label>
-	<input
-		{id}
-		class="{FIELD} font-mono"
-		bind:value
-		{disabled}
-		list={known ? `${id}-classes` : undefined}
-		placeholder={known?.[0] ?? 'office'}
-		autocomplete="off"
-		spellcheck="false"
-	/>
-	{#if known}
-		<datalist id="{id}-classes">
-			{#each known as c (c)}<option value={c}></option>{/each}
-		</datalist>
-	{/if}
-	{#if absent}
-		<span class="{HELP} text-warn-ink!">
-			No class {value} yet: its desktops wait until a platform admin offers one.
-		</span>
-	{:else if !known}
+	{#if names === null}
+		<input
+			{id}
+			class="{FIELD} font-mono"
+			bind:value
+			placeholder="office"
+			autocomplete="off"
+			spellcheck="false"
+		/>
 		<span class={HELP}>A class a platform admin offers, by name.</span>
+	{:else if offer.none}
+		<select {id} class={FIELD} disabled>
+			<option value="">No class yet</option>
+		</select>
+	{:else}
+		<select {id} class="{FIELD} font-mono" bind:value>
+			<option value="">Pick a class</option>
+			{#each names as c (c)}<option value={c}>{c}</option>{/each}
+		</select>
+		{#if offer.coming && offer.first.proposed}
+			{@const pr = offer.first.proposed}
+			<span class={HELP}>
+				{FirstDesktopClassName} is proposed in
+				<a class={LINK} href={pr.prURL} target="_blank" rel="noopener">PR #{pr.prNumber}</a>: its
+				desktops wait until it merges.
+			</span>
+		{:else if offer.coming}
+			<span class={HELP}>
+				{FirstDesktopClassName} is staged in the platform draft: its desktops wait until it merges.
+				<a
+					class={LINK}
+					href={reviewURL({ kind: 'item', project: PLATFORM_PROJECT, key: itemKey(ref) })}
+				>
+					Review and propose it
+				</a>
+			</span>
+		{/if}
 	{/if}
 </div>
