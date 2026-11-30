@@ -11,6 +11,7 @@ import (
 	utilyaml "k8s.io/apimachinery/pkg/util/yaml"
 	"sigs.k8s.io/yaml"
 
+	"github.com/epheo/dotvirt/internal/manifest"
 	"github.com/epheo/dotvirt/internal/model"
 	"github.com/epheo/dotvirt/internal/validate"
 	"github.com/epheo/dotvirt/pkg/tenancy"
@@ -68,12 +69,39 @@ type PrimaryNet struct {
 	Subnet string `json:"subnet"` // required CIDR - a primary UDN must do IPAM (see below)
 }
 
+// portalLabel marks a namespace DeskuBe's portal serves, a label agreed with
+// DeskuBe that names no door. portalServed is its one value: "on" is a YAML
+// 1.1 bool, which a typed decode turns into "true".
+const (
+	portalLabel  = "vdi.desku.be/desktops"
+	portalServed = "enabled"
+)
+
+// ServedNamespace is declared, a file declaring Namespace ns, with ns labeled
+// for DeskuBe's portal and every other byte as it was; declared itself where
+// the label already says so.
+func ServedNamespace(declared []byte, ns string) ([]byte, error) {
+	named := func(apiVersion, kind, name string) bool {
+		return apiVersion == model.KindNS.APIVersion() && kind == model.KindNS.Kind && name == ns
+	}
+	v, set, err := manifest.Label(declared, portalLabel, named)
+	switch {
+	case err != nil:
+		return nil, err
+	case set && v == portalServed:
+		return declared, nil
+	}
+	return manifest.SetLabel(declared, portalLabel, portalServed, named)
+}
+
 // ReleasedNamespaceManifest rewrites a declared Namespace with dotvirt's
 // tenancy stripped - the declarative half of a project release. The FILE stays
 // (handing Argo a deletion would prune the namespace itself) and so does
-// everything else it declares: only the project label and the repo and path annotations go,
-// so the next sync unlabels the live namespace and touches nothing else.
-func ReleasedNamespaceManifest(declared []byte) ([]byte, error) {
+// everything else it declares: only the project label and the repo and path
+// annotations go, and the portal label with desktopsGo, its desktop grant
+// going too, so the next sync unlabels the live namespace and touches nothing
+// else.
+func ReleasedNamespaceManifest(declared []byte, desktopsGo bool) ([]byte, error) {
 	var doc map[string]any
 	if err := yaml.Unmarshal(declared, &doc); err != nil {
 		return nil, fmt.Errorf("declared namespace: %w", err)
@@ -83,6 +111,9 @@ func ReleasedNamespaceManifest(declared []byte) ([]byte, error) {
 		return nil, fmt.Errorf("declared namespace has no metadata")
 	}
 	dropMetaKey(meta, "labels", projectLabel)
+	if desktopsGo {
+		dropMetaKey(meta, "labels", portalLabel)
+	}
 	dropMetaKey(meta, "annotations", repoAnnotation)
 	dropMetaKey(meta, "annotations", tenancy.PathAnnotation)
 	return yaml.Marshal(doc)

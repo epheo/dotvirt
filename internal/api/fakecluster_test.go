@@ -751,8 +751,8 @@ func (d *planeDraft) PublishingNeeds(project.ProjectInfo, project.ProjectInfo, c
 func (d *planeDraft) PublishNamespaceNeeds(project.ProjectInfo, project.ProjectInfo, changeset.PublishTarget) ([]changeset.Access, error) {
 	return nil, nil
 }
-func (d *planeDraft) DesktopsNeeds(project.ProjectInfo, project.ProjectInfo, string) (bool, []changeset.Access, error) {
-	return false, nil, nil
+func (d *planeDraft) DesktopsNeeds(project.ProjectInfo, project.ProjectInfo, string) (bool, bool, []changeset.Access, error) {
+	return false, false, nil, nil
 }
 
 // DesktopsOn reads desktops on wherever desktopsOff does not name, and

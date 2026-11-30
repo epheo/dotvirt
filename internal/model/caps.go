@@ -243,6 +243,10 @@ type ProjectCaps struct {
 	// where the caller may not.
 	DesktopsOn     []string `json:"desktopsOn,omitempty"`
 	DesktopsUnseen []string `json:"desktopsUnseen,omitempty"`
+	// DesktopsUnserved are the namespaces the platform repo declares without
+	// the label DeskuBe's portal serves by, which turning desktops on adds:
+	// told as DesktopsOn is. Desktops on there run, unlinked by the portal.
+	DesktopsUnserved []string `json:"desktopsUnserved,omitempty"`
 	// DesktopsUngranted are the namespaces where desktops wait on an admin
 	// grant in git, which SyncAccess stages: told only to a caller who may.
 	DesktopsUngranted []string `json:"desktopsUngranted,omitempty"`

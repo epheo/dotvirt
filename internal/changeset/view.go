@@ -175,7 +175,13 @@ func editSides(e draft.Entry, current []byte, whole func() bool) (yaml, base str
 // ownText is e's object's own document of content, "" when content sets none
 // apart.
 func ownText(e draft.Entry, content []byte) string {
-	doc, _ := ownDeclaration(e.SourceFile, content, kindsOf(e.Resource), e.Namespace, e.Name)
+	ns := e.Namespace
+	// A namespace's entry is keyed under its own name, which the Namespace,
+	// cluster-scoped, does not carry.
+	if e.Resource == draft.ResourceNamespace {
+		ns = model.ClusterScopeNS
+	}
+	doc, _ := ownDeclaration(e.SourceFile, content, kindsOf(e.Resource), ns, e.Name)
 	return doc.raw
 }
 

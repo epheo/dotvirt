@@ -1,5 +1,6 @@
 <script lang="ts">
 	import type { Project } from '#lib/api.js';
+	import { UNSERVED, desktopsStanding } from '#lib/desktops.js';
 	import { plural } from '#lib/format.js';
 	import { desktopsGate, projectGate, projectNS, publishGate } from '#lib/gates.js';
 	import { caps } from '#lib/state/caps.svelte.js';
@@ -174,13 +175,17 @@
 						<StageChip kind="pr" />
 					</div>
 					{#each p.namespaces as n (n.namespace)}
-						{@const on = !!c?.desktopsOn?.includes(n.namespace)}
-						{@const unseen = !!c?.desktopsUnseen?.includes(n.namespace)}
+						{@const standing = desktopsStanding(c, n.namespace)}
+						{@const on = standing === 'on' || standing === 'unserved'}
+						{@const unseen = standing === 'unseen'}
 						{@const gate = desktopsGate.on(first, n.namespace)}
 						<div class="flex flex-wrap items-center gap-2">
 							<span class="font-mono text-xs">{n.namespace}</span>
 							{#if on}
 								<span class="text-ink-soft">On</span>
+								{#if standing === 'unserved'}
+									<span class="text-ink-muted">{UNSERVED}</span>
+								{/if}
 							{:else if unseen}
 								<span class="text-ink-muted">
 									You may not see whether desktops are on here: that needs listing its role

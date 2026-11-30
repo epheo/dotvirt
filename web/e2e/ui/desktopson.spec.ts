@@ -12,6 +12,7 @@ test.describe('desktops on', () => {
 		await expect(page.getByRole('button', { name: 'Turn desktops on' })).toHaveCount(2);
 		await expect(page.getByTitle('You may not turn desktops on in db-prod.')).toBeDisabled();
 		await expect(page.getByText('On', { exact: true })).toBeVisible();
+		await expect(page.getByText(/Not served by the portal/)).toHaveCount(0);
 	});
 
 	test('stages the namespace into the platform draft', async ({ page }) => {
@@ -27,6 +28,26 @@ test.describe('desktops on', () => {
 		await dialog.getByRole('button', { name: 'Stage desktops' }).click();
 		await expect(
 			page.getByText('Desktops in web-prod staged in the platform draft.'),
+		).toBeVisible();
+	});
+
+	test('desktops on but not served by the portal are labeled through the same action', async ({
+		page,
+	}) => {
+		await setScenario(page, 'desktopsunserved');
+		await login(page);
+		await page.goto('/compute/team-batch?tab=configure');
+		await expect(page.getByText('On', { exact: true })).toBeVisible();
+		await expect(
+			page.getByText('Not served by the portal until the platform repo labels its namespace.'),
+		).toBeVisible();
+		await page.getByRole('button', { name: 'Update desktops' }).click();
+		const dialog = page.getByRole('dialog');
+		await expect(dialog.getByText('Update desktops in batch-prod')).toBeVisible();
+		await expect(dialog.getByText(/DeskuBe's portal serves/)).toBeVisible();
+		await dialog.getByRole('button', { name: 'Stage desktops' }).click();
+		await expect(
+			page.getByText('Desktops in batch-prod staged in the platform draft.'),
 		).toBeVisible();
 	});
 
