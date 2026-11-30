@@ -645,8 +645,9 @@ func (s *Snapshot) Resync(ctx context.Context, username, project string, kind mo
 	}
 	// Read from the snapshot, so an operation starting after it is not seen.
 	// That window is accepted rather than closed with a resourceVersion
-	// precondition: this patch's bytes stay exactly as installs know them,
-	// one shape per kind, and any change to them is announced to them first.
+	// precondition, which would add a field to the patch. dotvirt's guard
+	// does not pin the patch's shape; an admin policy that does must admit
+	// each kind's, the VdiPool and VdiInstance ones beside the VM's.
 	if ref.Operating {
 		return model.ResyncResult{}, fmt.Errorf("%w: a sync of %s is already requested or running; try again when it finishes",
 			model.ErrConflict, ref.Name)

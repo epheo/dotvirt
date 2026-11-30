@@ -643,8 +643,8 @@ func TestResyncPrefersTheArgoNamespace(t *testing.T) {
 	}
 }
 
-// installs pin the resync operation's exact shape in admission, one per kind
-// it syncs; any change to it must be deliberate.
+// The resync operation's exact shape, one per kind it syncs: an admin policy
+// may pin it in admission, so any change to it must be deliberate.
 func TestResyncPatchShapeIsPinned(t *testing.T) {
 	for _, c := range []struct {
 		obj         resKey
@@ -755,7 +755,7 @@ func TestResyncReadsInFlightFromTheSnapshot(t *testing.T) {
 }
 
 // An Application tracking no explicit revision is synced at HEAD, Argo's own
-// default; installs pin that value too.
+// default; an admin policy may pin that value too.
 func TestResyncWithoutTargetRevisionSyncsHEAD(t *testing.T) {
 	a := dotvirtApp("argocd", "team-a", "https://forge/team-a.git",
 		[]any{vmResource("prod", "vm-a", "Synced", "Healthy")})
