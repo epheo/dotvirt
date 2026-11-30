@@ -190,4 +190,9 @@ test('a viewer is told who may resync, and offered no resync', async ({ page }) 
 	await page.goto('/desktops/team-web/web-prod/desktop/de');
 	await expect(main(page).getByText(/A project admin can resync it\./)).toBeVisible();
 	await expect(main(page).getByRole('button', { name: 'Resync' })).toHaveCount(0);
+	await main(page).getByRole('button', { name: 'Sync failed' }).click();
+	await expect(page.getByRole('dialog')).toContainText(
+		'Argo CD could not apply it; a project admin can read why',
+	);
+	await expect(page.getByRole('dialog')).not.toContainText('forbidden');
 });

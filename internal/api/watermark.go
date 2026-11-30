@@ -198,9 +198,10 @@ func (s *Server) routesWatermark(ctx context.Context, id auth.Identity, c *clust
 // beside those, whether the kinds it reads are synced or stale, the file
 // declaring each object it shows a repo may declare, each pool and desktop
 // git declares where it lists the kind and the cluster does not run, by its
-// file, and their drift by namespace. A file is the pull's own answer, never
-// a repo head: a merge moves it only where the pull shows what moved. 0 for
-// a caller who may list none, as on a cluster without DeskuBe.
+// file, their drift by namespace, and whether it reads their apply errors
+// there. A file is the pull's own answer, never a repo head: a merge moves it
+// only where the pull shows what moved. 0 for a caller who may list none, as
+// on a cluster without DeskuBe.
 func (s *Server) desktopsWatermark(v callerView, projects []project.ProjectInfo) uint64 {
 	if s.desktops == nil {
 		return 0
@@ -232,6 +233,9 @@ func (s *Server) desktopsWatermark(v callerView, projects []project.ProjectInfo)
 	}
 	for o, file := range g.inGit {
 		sum += t.start("desktops-in-git").str(o.Kind, o.Namespace, o.Name, file).sum()
+	}
+	for ns, told := range g.told {
+		sum += t.start("desktops-told").str(ns).num(bit(told)).sum()
 	}
 	if s.drift != nil {
 		for scope := range scopes {
