@@ -119,16 +119,22 @@ func TestResyncWeighsWhatTheSyncApplies(t *testing.T) {
 	}
 }
 
-// A desktop is synced alone whatever its file declares beside it: Argo
-// applies that one resource. Only a desktop several files declare is
-// refused, as which one Argo applies cannot be told.
-func TestResyncSyncsADesktopItsFileSharesAlone(t *testing.T) {
-	const policy = "apiVersion: networking.k8s.io/v1\nkind: NetworkPolicy\nmetadata:\n  name: deny\n  namespace: team-a\nspec:\n  podSelector: {}\n"
-	twice := strings.ReplaceAll(soloManifest("", soloSpec), "name: solo", "name: twice")
+// A desktop or a VM is synced alone whatever its file declares beside it,
+// of any kind: Argo applies that one resource, so its own document alone is
+// weighed. Refused, naming why: an object several files declare, and one no
+// separator sets apart from the rest of its file.
+func TestResyncWeighsTheObjectsOwnDocument(t *testing.T) {
+	const configMap = "apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: settings\n  namespace: team-a\ndata:\n  a: b\n"
+	const vm = "apiVersion: kubevirt.io/v1\nkind: VirtualMachine\nmetadata:\n  name: web\n  namespace: team-a\nspec:\n  runStrategy: Always\n"
+	named := func(name string) string {
+		return strings.ReplaceAll(soloManifest("", soloSpec), "name: solo", "name: "+name)
+	}
 	bare := seedBareFiles(t, map[string][]byte{
-		"team-a/shared.yaml":  []byte(soloManifest("", soloSpec) + "---\n" + policy),
-		"team-a/twice-a.yaml": []byte(twice),
-		"team-a/twice-b.yaml": []byte(twice),
+		"team-a/shared.yaml":  []byte(soloManifest("", soloSpec) + "---\n" + configMap),
+		"team-a/web.yaml":     []byte(vm + "---\n" + configMap),
+		"team-a/twice-a.yaml": []byte(named("twice")),
+		"team-a/twice-b.yaml": []byte(named("twice")),
+		"team-a/glued.yaml":   []byte(named("glued") + "--- # glued\n" + configMap),
 	})
 	path, grant, err := netgen.DesktopsManifest(netgen.RoleBindingSpec{Namespace: "team-a", Project: "team-a", Kept: []netgen.Subject{user("alice")}})
 	if err != nil {
@@ -136,17 +142,35 @@ func TestResyncSyncsADesktopItsFileSharesAlone(t *testing.T) {
 	}
 	c := newTestCoordinator(t, false).WithPlatformRepo(seedBareFiles(t, map[string][]byte{path: grant})).
 		WithTenantKinds(tenancy.Policy{Allowed: []tenancy.GroupKind{{Group: "vdi.desku.be", Kind: "VdiInstance"}}})
+	r := &rbac{}
+	c.UseAuthorizer(r)
 	rs := &fakeResyncer{}
 	c.resyncer = rs
 	proj := project.ProjectInfo{Name: "team-a", Repo: bare}
 	id := auth.Identity{Username: "alice"}
-	if _, err := c.Resync(context.Background(), id, proj, model.KindVdiInstance, "team-a", "solo"); err != nil || !rs.called {
-		t.Errorf("solo, beside a policy in its file: %v, synced %v", err, rs.called)
+	for _, s := range []struct {
+		kind model.Kind
+		name string
+	}{{model.KindVdiInstance, "solo"}, {model.KindVM, "web"}} {
+		rs.called = false
+		if _, err := c.Resync(context.Background(), id, proj, s.kind, "team-a", s.name); err != nil || !rs.called || rs.synced != s.kind {
+			t.Errorf("%s %s, beside a ConfigMap in its file: %v, synced %v", s.kind.Kind, s.name, err, rs.called)
+		}
 	}
-	rs.called = false
-	if _, err := c.Resync(context.Background(), id, proj, model.KindVdiInstance, "team-a", "twice"); !errors.Is(err, model.ErrConflict) ||
-		!strings.Contains(err.Error(), "team-a/twice-a.yaml and team-a/twice-b.yaml") || rs.called {
-		t.Errorf("a desktop two files declare: %v, synced %v", err, rs.called)
+	for _, q := range r.questions() {
+		if q.Resource == "configmaps" {
+			t.Errorf("weighed the file's ConfigMap: %+v", q)
+		}
+	}
+	for _, c2 := range []struct{ name, says string }{
+		{"twice", "team-a/twice-a.yaml and team-a/twice-b.yaml"},
+		{"glued", "team-a/glued.yaml holds team-a/glued in a document it shares with other text"},
+	} {
+		rs.called = false
+		if _, err := c.Resync(context.Background(), id, proj, model.KindVdiInstance, "team-a", c2.name); !errors.Is(err, model.ErrConflict) ||
+			!strings.Contains(err.Error(), c2.says) || rs.called {
+			t.Errorf("%s: %v, synced %v; want refused saying %q", c2.name, err, rs.called, c2.says)
+		}
 	}
 }
 

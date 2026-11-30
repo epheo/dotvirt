@@ -189,10 +189,10 @@ func TestEditVersionIsOfWhatTheEditorRead(t *testing.T) {
 	}
 }
 
-// Whether Argo CD reads a VM's file as the console does is read off the
-// whole file, so why it does not may quote any object of it: only a reader
-// of the whole repo is told why a resync is refused.
-func TestResyncRefusalNamesTheFilesOtherObjectsToTheWholeRepoReaderAlone(t *testing.T) {
+// A VM's resync weighs its own document alone: Argo syncs that one resource,
+// so what its file declares beside it, of a kind the console does not
+// manage, neither holds the resync back nor shows in its answer.
+func TestResyncWeighsTheVMsOwnDocumentAlone(t *testing.T) {
 	file := vmManifest("team-a-dev", "web", 2) + "---\napiVersion: secrets.example.com/v1\nkind: Vault\nmetadata:\n  name: prod-keys\n  namespace: team-a-prod\n"
 	repo, _, _ := seedCommits(t, map[string]string{"team-a-dev/side.yaml": "x: 1\n"}, map[string]string{"team-a-dev/web.yaml": file})
 	fc := teamA(t, repo)
@@ -201,24 +201,17 @@ func TestResyncRefusalNamesTheFilesOtherObjectsToTheWholeRepoReaderAlone(t *test
 		t.Fatal(err)
 	}
 	repos := git.NewRepoSet(t.Context(), "", "", nil, false, nil, time.Hour)
-	s := fc.server(changeset.New(store, repos, nil, resyncOK{}, liveOff{}, nil, "main", "dotvirt/proposed"), Config{BaseBranch: "main"})
+	co := changeset.New(store, repos, nil, resyncOK{}, liveOff{}, nil, "main", "dotvirt/proposed")
+	s := fc.server(co, Config{BaseBranch: "main"})
+	co.UseAuthorizer(s)
 
-	refused := func(token string) string {
-		t.Helper()
+	for _, token := range []string{adminToken, tenantToken} {
 		rec := do(s, token, http.MethodPost, "/api/vms/team-a-dev/web/resync", "")
-		wantStatus(t, rec, http.StatusConflict)
-		return rec.Body.String()
-	}
-	if got := refused(adminToken); !strings.Contains(got, "prod-keys") {
-		t.Errorf("resync as admin = %q, want the cause", got)
-	}
-	got := refused(tenantToken)
-	for _, leak := range []string{"prod-keys", "Vault", "team-a-prod", "secrets.example.com"} {
-		if strings.Contains(got, leak) {
-			t.Errorf("resync as tenant = %q, carries %q", got, leak)
+		wantStatus(t, rec, http.StatusOK)
+		for _, leak := range []string{"prod-keys", "Vault", "team-a-prod", "secrets.example.com"} {
+			if strings.Contains(rec.Body.String(), leak) {
+				t.Errorf("resync as %s = %q, carries %q", token, rec.Body.String(), leak)
+			}
 		}
-	}
-	if !strings.Contains(got, "team-a-dev/web.yaml") || !strings.Contains(got, "whole repo") {
-		t.Errorf("resync as tenant = %q, want the file and who can see why", got)
 	}
 }

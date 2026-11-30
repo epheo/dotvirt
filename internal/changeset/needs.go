@@ -103,54 +103,60 @@ func (c *Coordinator) DisableDRSNeeds(proj project.ProjectInfo) ([]Access, error
 // declared object, a create the authorizer weighs as the update of a running
 // one, or a delete and a create when its sync options replace it; for a pool
 // or a desktop, what DeskuBe asks of whoever grants what git's version grants
-// beside what runs.
+// beside what runs. The sync names that one resource, so its own document
+// alone is weighed: what its file declares beside it, of any kind, Argo does
+// not apply then.
 func (c *Coordinator) ResyncNeeds(proj project.ProjectInfo, kind model.Kind, namespace, name string) ([]Access, error) {
-	path, content, err := c.resyncFile(proj, kind, namespace, name)
+	o, err := c.resyncObject(proj, kind, namespace, name)
 	if err != nil {
 		return nil, err
 	}
-	objs, err := standing(path, content)
+	need, err := objectAccess(o, false)
 	if err != nil {
 		return nil, err
 	}
-	for _, o := range objs {
-		if o.kind == kind && o.ref.Namespace == namespace && o.ref.Name == name {
-			need, err := objectAccess(o, false)
-			if err != nil {
-				return nil, err
-			}
-			return append(need, desktopGrants(o, o.body, c.desktops)...), nil
-		}
-	}
-	noun := kind.Kind
-	if kind == model.KindVM {
-		noun = "VM"
-	}
-	return nil, fmt.Errorf("%w: %s %s/%s is not in git", model.ErrNotFound, noun, namespace, name)
+	return append(need, desktopGrants(o, o.body, c.desktops)...), nil
 }
 
-// resyncFile is the whole file declaring the object of kind namespace/name,
-// whatever else it declares: the sync applies that one object alone.
-func (c *Coordinator) resyncFile(proj project.ProjectInfo, kind model.Kind, namespace, name string) (string, []byte, error) {
-	if kind == model.KindVM {
-		return c.Manifest(proj, namespace, name, true)
-	}
+// resyncObject is the object of kind namespace/name as its own document in
+// git declares it, read as Argo reads it. Refused: an object several files
+// declare, and one no separator sets apart from other text in its file.
+func (c *Coordinator) resyncObject(proj project.ProjectInfo, kind model.Kind, namespace, name string) (object, error) {
 	read, err := c.read(proj)
 	if err != nil {
-		return "", nil, err
+		return object{}, err
 	}
 	idx, err := indexDeclared(read, c.baseBranch)
 	if err != nil {
-		return "", nil, err
+		return object{}, err
 	}
 	ref := refOf(kind, namespace, name)
 	if files := idx.Repeated[ref]; len(files) > 0 {
-		return "", nil, fmt.Errorf("%w: %s/%s is declared in %s; keep one declaration in git", model.ErrConflict, namespace, name, strings.Join(files, " and "))
+		return object{}, fmt.Errorf("%w: %s/%s is declared in %s; keep one declaration in git", model.ErrConflict, namespace, name, strings.Join(files, " and "))
 	}
 	path, ok := idx.Files[ref]
 	if !ok {
-		return "", nil, fmt.Errorf("%w: %s/%s not on %s", model.ErrNotFound, namespace, name, c.baseBranch)
+		noun := kind.Kind
+		if kind == model.KindVM {
+			noun = "VM"
+		}
+		return object{}, fmt.Errorf("%w: %s %s/%s is not in git", model.ErrNotFound, noun, namespace, name)
 	}
 	content, err := read.FileOnBranch(c.baseBranch, path)
-	return path, content, err
+	if err != nil {
+		return object{}, err
+	}
+	doc, ok := ownDocument(path, content, GroupRef{ObjectRef: ref, Group: kind.Group})
+	if !ok {
+		return object{}, fmt.Errorf("%w: %s holds %s in a document it shares with other text; set it apart with a document separator in git",
+			model.ErrConflict, path, qualified(namespace, name))
+	}
+	objs, err := argoObjects(path, []byte(doc.raw))
+	if err != nil {
+		return object{}, fmt.Errorf("%w: %s's document of %s/%s %v; change it in git", model.ErrConflict, path, namespace, name, err)
+	}
+	if len(objs) != 1 || objs[0].kind != kind || objs[0].ref != ref {
+		return object{}, fmt.Errorf("%w: %s's document of %s/%s does not read as one %s; change it in git", model.ErrConflict, path, namespace, name, kind.Kind)
+	}
+	return objs[0], nil
 }
