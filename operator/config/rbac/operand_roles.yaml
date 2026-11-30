@@ -467,8 +467,9 @@ rules:
 # The one Application write dotvirt's ServiceAccount makes, bound by a RoleBinding in
 # the Argo namespace only, so Applications elsewhere stay out of reach. patch serves
 # exactly two merge patches (internal/argo/snapshot.go), never spec: a top-level
-# `operation` syncing one VirtualMachine, sent only after the caller passes a
-# CanUpdateVM review, and the argocd.argoproj.io/refresh annotation, set for a push
+# `operation` syncing one VirtualMachine, desktop pool or desktop, sent only after the
+# caller passes the review of what that sync applies (an update of the object, and for
+# a pool or desktop the grants DeskuBe asks), and the argocd.argoproj.io/refresh annotation, set for a push
 # the forge webhook's HMAC verified. RBAC cannot scope patch to fields: a guard on
 # spec, if wanted, is an admission policy on this ServiceAccount.
 apiVersion: rbac.authorization.k8s.io/v1
