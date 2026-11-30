@@ -2555,6 +2555,22 @@ const desktopsunseen = {
 		'db-prod': { project: { desktopsUnseen: ['db-prod'] } },
 	},
 };
+// batch-prod has desktops on in git, its namespace not labeled for the
+// portal: turning desktops on, which this caller may, stages the label.
+const desktopsunserved = {
+	...desktopsgrants,
+	name: 'desktopsunserved',
+	capabilities: {
+		...desktopsgrants.capabilities,
+		'batch-prod': {
+			project: {
+				desktopsOn: ['batch-prod'],
+				desktopsUnserved: ['batch-prod'],
+				desktops: ['batch-prod'],
+			},
+		},
+	},
+};
 
 // What git declares beside what runs: eng and carol-dev in git and synced,
 // render in git and refused, lab, ops-desk and the class cad not in git, and
@@ -3105,6 +3121,7 @@ export const scenarios = {
 	desktopsgrants,
 	desktopsungranted,
 	desktopsunseen,
+	desktopsunserved,
 	desktopsgit,
 	desktopsmanage,
 	desktopsgitviewer,

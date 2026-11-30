@@ -87,6 +87,22 @@ func editSpec(content []byte, key string, value *string, match Match) ([]byte, e
 // matchingSpecs is the spec of each document of content that match names, nil
 // for one without.
 func matchingSpecs(content []byte, match Match) ([]*yaml.Node, error) {
+	roots, err := matchingRoots(content, match)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]*yaml.Node, len(roots))
+	for i, root := range roots {
+		if spec := get(root, "spec"); spec != nil && spec.Kind == yaml.MappingNode {
+			out[i] = spec
+		}
+	}
+	return out, nil
+}
+
+// matchingRoots is the root mapping of each document of content that match
+// names.
+func matchingRoots(content []byte, match Match) ([]*yaml.Node, error) {
 	var out []*yaml.Node
 	dec := yaml.NewDecoder(bytes.NewReader(content))
 	for {
@@ -102,10 +118,6 @@ func matchingSpecs(content []byte, match Match) ([]*yaml.Node, error) {
 		if root == nil || !match(nodeValue(get(root, "apiVersion")), nodeValue(get(root, "kind")), nodeValue(get(get(root, "metadata"), "name"))) {
 			continue
 		}
-		spec := get(root, "spec")
-		if spec != nil && spec.Kind != yaml.MappingNode {
-			spec = nil
-		}
-		out = append(out, spec)
+		out = append(out, root)
 	}
 }

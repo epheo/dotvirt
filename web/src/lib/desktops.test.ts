@@ -13,6 +13,7 @@ import {
 	byProject,
 	count,
 	desktopState,
+	desktopsStanding,
 	duration,
 	failingCondition,
 	failure,
@@ -416,5 +417,22 @@ describe('idleStopLine', () => {
 	it('names its owner, or the one it will have', () => {
 		expect(idleStopLine('gina')).toBe('Stopped while idle: gina starts it from the portal.');
 		expect(idleStopLine()).toBe('Stopped while idle; it starts once its owner opens it.');
+	});
+});
+
+// Desktops on are read from the desktop grant alone; the portal label only
+// says whether the portal serves them yet.
+describe('desktopsStanding', () => {
+	it('reads on from the grant, and unserved beside it', () => {
+		const c = {
+			desktopsOn: ['web-prod', 'batch-prod'],
+			desktopsUnserved: ['batch-prod', 'db-prod'],
+			desktopsUnseen: ['ops-prod'],
+		};
+		expect(desktopsStanding(c, 'web-prod')).toBe('on');
+		expect(desktopsStanding(c, 'batch-prod')).toBe('unserved');
+		expect(desktopsStanding(c, 'db-prod')).toBe('off');
+		expect(desktopsStanding(c, 'ops-prod')).toBe('unseen');
+		expect(desktopsStanding(undefined, 'web-prod')).toBe('off');
 	});
 });

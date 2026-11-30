@@ -15,6 +15,7 @@
 	const first = $derived(projectNS(p ?? { namespaces: [] }));
 	const gate = $derived(desktopsGate.on(first, namespace));
 	const on = $derived(!!caps.ns(first)?.project?.desktopsOn?.includes(namespace));
+	const unserved = $derived(!!caps.ns(first)?.project?.desktopsUnserved?.includes(namespace));
 	// svelte-ignore state_referenced_locally
 	const [name, ns] = [project, namespace];
 </script>
@@ -43,6 +44,12 @@
 		<Consequence tone="info">
 			Its admins may restart or delete any desktop there with oc, a pool's included.
 		</Consequence>
+		{#if unserved}
+			<Consequence tone="info">
+				DeskuBe's portal serves <span class="font-mono">{namespace}</span>, linking each desktop
+				there.
+			</Consequence>
+		{/if}
 		<Consequence>
 			Its repo applies pools and desktops only once Argo CD syncs it as the project's own account.
 		</Consequence>

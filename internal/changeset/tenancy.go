@@ -469,7 +469,8 @@ func (c *Coordinator) syncAccessEntries(commitProj, target project.ProjectInfo) 
 // path); a declared one sent there would be relabeled by the next sync. A
 // declared file carrying more than its Namespace (a VM Network rides some)
 // refuses the whole release rather than pruning tenant networking. The
-// project's sync account leaves its grants too (grantSource.released).
+// project's sync account leaves its grants too (grantSource.released), and
+// a namespace whose desktop grant goes with it loses DeskuBe's portal label.
 func (c *Coordinator) ReleaseDeclared(id auth.Identity, commitProj, target project.ProjectInfo) (staged, residue []string, err error) {
 	entries, staged, residue, err := c.releaseEntries(commitProj, target)
 	if err != nil {
@@ -495,6 +496,21 @@ func (c *Coordinator) releaseEntries(commitProj, target project.ProjectInfo) (en
 	if err != nil {
 		return nil, nil, nil, err
 	}
+	grants, err := c.grantSource(commitProj)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	revoked, err := grants.released(target)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	// The portal label follows the desktop grant out.
+	desktopsGo := map[string]bool{}
+	for _, e := range revoked {
+		if e.Kind == draft.KindDelete && e.Name == tenancy.DesktopsBinding(e.Namespace) {
+			desktopsGo[e.Namespace] = true
+		}
+	}
 	for _, ns := range target.Namespaces {
 		ref := model.ObjectRef{Kind: model.KindNS.Kind, Name: ns}
 		path, ok := idx.Files[ref]
@@ -511,7 +527,7 @@ func (c *Coordinator) releaseEntries(commitProj, target project.ProjectInfo) (en
 		if rerr != nil {
 			return nil, nil, nil, rerr
 		}
-		released, gerr := netgen.ReleasedNamespaceManifest(content)
+		released, gerr := netgen.ReleasedNamespaceManifest(content, desktopsGo[ns])
 		if gerr != nil {
 			return nil, nil, nil, invalid(gerr)
 		}
@@ -526,14 +542,6 @@ func (c *Coordinator) releaseEntries(commitProj, target project.ProjectInfo) (en
 		}
 		entries = append(entries, e)
 		staged = append(staged, ns)
-	}
-	grants, err := c.grantSource(commitProj)
-	if err != nil {
-		return nil, nil, nil, err
-	}
-	revoked, err := grants.released(target)
-	if err != nil {
-		return nil, nil, nil, err
 	}
 	for _, e := range revoked {
 		entries = append(entries, e)

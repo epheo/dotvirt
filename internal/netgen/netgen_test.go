@@ -787,9 +787,10 @@ func TestNamespaceManifestKeepsLiveMetadata(t *testing.T) {
 }
 
 // A release strips only dotvirt's tenancy; the namespace's own metadata stays,
-// and a map emptied by the strip goes with it.
+// and a map emptied by the strip goes with it. The portal label goes only
+// with the desktop grant.
 func TestReleasedNamespaceManifestKeepsForeignMetadata(t *testing.T) {
-	out, err := ReleasedNamespaceManifest([]byte(`apiVersion: v1
+	declared := []byte(`apiVersion: v1
 kind: Namespace
 metadata:
   annotations:
@@ -799,23 +800,30 @@ metadata:
   labels:
     dotvirt.io/project: tenant-a
     k8s.ovn.org/primary-user-defined-network: ""
+    vdi.desku.be/desktops: enabled
   name: tenant-a
-`))
-	if err != nil {
-		t.Fatal(err)
-	}
-	y := string(out)
-	for _, gone := range []string{"dotvirt.io/project", "dotvirt.io/repo", "dotvirt.io/path"} {
-		if strings.Contains(y, gone) {
-			t.Errorf("release must drop %s:\n%s", gone, y)
+`)
+	for _, desktopsGo := range []bool{false, true} {
+		out, err := ReleasedNamespaceManifest(declared, desktopsGo)
+		if err != nil {
+			t.Fatal(err)
+		}
+		y := string(out)
+		for _, gone := range []string{"dotvirt.io/project", "dotvirt.io/repo", "dotvirt.io/path"} {
+			if strings.Contains(y, gone) {
+				t.Errorf("release must drop %s:\n%s", gone, y)
+			}
+		}
+		for _, want := range []string{`k8s.ovn.org/primary-user-defined-network: ""`, "openshift.io/description: roundtable", "name: tenant-a"} {
+			if !strings.Contains(y, want) {
+				t.Errorf("release must keep %q:\n%s", want, y)
+			}
+		}
+		if kept := strings.Contains(y, "vdi.desku.be/desktops: enabled"); kept == desktopsGo {
+			t.Errorf("desktop grant going %v, portal label kept %v:\n%s", desktopsGo, kept, y)
 		}
 	}
-	for _, want := range []string{`k8s.ovn.org/primary-user-defined-network: ""`, "openshift.io/description: roundtable", "name: tenant-a"} {
-		if !strings.Contains(y, want) {
-			t.Errorf("release must keep %q:\n%s", want, y)
-		}
-	}
-	out, err = ReleasedNamespaceManifest([]byte("apiVersion: v1\nkind: Namespace\nmetadata:\n  labels:\n    dotvirt.io/project: p\n  name: n\n"))
+	out, err := ReleasedNamespaceManifest([]byte("apiVersion: v1\nkind: Namespace\nmetadata:\n  labels:\n    dotvirt.io/project: p\n  name: n\n"), false)
 	if err != nil {
 		t.Fatal(err)
 	}

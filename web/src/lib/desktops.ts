@@ -12,6 +12,7 @@ import type {
 	DesktopPoolCounts,
 	Desktops,
 	Project,
+	ProjectCaps,
 } from '#lib/api.js';
 import type { Tone } from '#lib/status.js';
 
@@ -419,3 +420,19 @@ export const classRef = (c: Pick<DesktopClass, 'name'>) => ({
 // The project holding each namespace.
 export const projectOf = (projects: readonly Project[]): Map<string, string> =>
 	new Map(projects.flatMap((p) => p.namespaces.map((n) => [n.namespace, p.name] as const)));
+
+// How desktops stand in one project namespace, as its Configure tab says it:
+// on, on but not served by DeskuBe's portal until the platform repo labels
+// the namespace, not the caller's to see, or off.
+export type DesktopsStanding = 'on' | 'unserved' | 'unseen' | 'off';
+
+export function desktopsStanding(
+	c: Pick<ProjectCaps, 'desktopsOn' | 'desktopsUnserved' | 'desktopsUnseen'> | undefined,
+	namespace: string,
+): DesktopsStanding {
+	if (c?.desktopsUnseen?.includes(namespace)) return 'unseen';
+	if (!c?.desktopsOn?.includes(namespace)) return 'off';
+	return c.desktopsUnserved?.includes(namespace) ? 'unserved' : 'on';
+}
+
+export const UNSERVED = 'Not served by the portal until the platform repo labels its namespace.';

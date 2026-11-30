@@ -386,6 +386,12 @@ export interface ProjectCaps {
   desktopsOn?: string[];
   desktopsUnseen?: string[];
   /**
+   * DesktopsUnserved are the namespaces the platform repo declares without
+   * the label DeskuBe's portal serves by, which turning desktops on adds:
+   * told as DesktopsOn is. Desktops on there run, unlinked by the portal.
+   */
+  desktopsUnserved?: string[];
+  /**
    * DesktopsUngranted are the namespaces where desktops wait on an admin
    * grant in git, which SyncAccess stages: told only to a caller who may.
    */

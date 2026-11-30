@@ -99,6 +99,9 @@ It stages one RoleBinding in the platform repo, beside the namespace's admin gra
 | --- | --- | --- |
 | `<ns>-desktops` | `dotvirt-tenant-desktops` | the admin grant's subjects, the project's sync account among them |
 
+It also labels the namespace `vdi.desku.be/desktops: enabled` in its file in the platform repo, the label DeskuBe's portal serves by; a namespace declared elsewhere takes that label there.
+That asks update on the Namespace too, so only whoever may update a Namespace opts it in to the portal.
+
 Turn desktops on before any pool or desktop is staged in the namespace: until git holds that grant, the project's account may not apply one, so dotvirt refuses to stage it.
 A new pool's or desktop's form does not place one there: where its namespace is picked, it says desktops are off, with the one click that stages turning them on for whoever may, else who can, then whether that is staged or proposed, linking the PR.
 That is told to whoever may list the namespace's role bindings, or could make a pool or a desktop there.

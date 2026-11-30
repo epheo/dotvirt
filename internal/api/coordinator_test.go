@@ -390,6 +390,63 @@ func TestDesktopsOnFollowsBindingReads(t *testing.T) {
 	}
 }
 
+// A namespace the platform repo declares without the portal label is told
+// unserved beside on, as on is told, and turning desktops on, which then
+// stages the label alone, is offered exactly when its route allows it.
+func TestDesktopsUnservedOffersTheLabel(t *testing.T) {
+	path, binding, err := netgen.DesktopsManifest(netgen.RoleBindingSpec{
+		Namespace: "team-a-dev", Project: "team-a", Kept: []netgen.Subject{{Kind: "User", APIGroup: "rbac.authorization.k8s.io", Name: "alice"}},
+		SyncAccount: netgen.ServiceAccountSubject("dotvirt-sync", "dotvirt-p-team-a"),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	g := newCoordinatorRig(t, map[string]string{
+		path:                         string(binding),
+		"namespaces/team-a-dev.yaml": "apiVersion: v1\nkind: Namespace\nmetadata:\n  name: team-a-dev\n  labels:\n    dotvirt.io/project: team-a\n",
+	})
+	if _, nc := g.caps(g.token(nil), "team-a-dev"); len(nc.Project.DesktopsUnserved) != 0 {
+		t.Errorf("unserved told to who may not list rolebindings: %v", nc.Project.DesktopsUnserved)
+	}
+	lister := kind(verbList, model.KindRB, "team-a-dev")
+	_, nc := g.caps(g.token([]grant{lister}), "team-a-dev")
+	if !slices.Equal(nc.Project.DesktopsOn, []string{"team-a-dev"}) || !slices.Equal(nc.Project.DesktopsUnserved, []string{"team-a-dev"}) || len(nc.Project.Desktops) != 0 {
+		t.Errorf("a lister: on %v, unserved %v, offered %v; want on and unserved, nothing offered", nc.Project.DesktopsOn, nc.Project.DesktopsUnserved, nc.Project.Desktops)
+	}
+	full := []grant{
+		lister,
+		{verb: verbUpdate, resource: "namespaces"},
+		{verb: verbCreate, group: "rbac.authorization.k8s.io", resource: "rolebindings"},
+		{verb: verbUpdate, group: "rbac.authorization.k8s.io", resource: "rolebindings"},
+	}
+	sets := [][]grant{full, nil}
+	for i := range full {
+		sets = append(sets, without(full, i))
+	}
+	allowed := 0
+	for _, gs := range sets {
+		tok := g.token(gs)
+		_, nc := g.caps(tok, "team-a-dev")
+		want := slices.Contains(nc.Project.Desktops, "team-a-dev")
+		rec := do(g.s, tok, http.MethodPost, "/api/projects/team-a/namespaces/team-a-dev/desktops", "")
+		switch {
+		case want && rec.Code != http.StatusOK:
+			t.Errorf("offered but route = %d %q (grants %v)", rec.Code, rec.Body.String(), gs)
+		case !want && rec.Code != http.StatusForbidden:
+			t.Errorf("not offered but route = %d %q (grants %v)", rec.Code, rec.Body.String(), gs)
+		}
+		if want {
+			allowed++
+			if v := decodeBody[model.DraftView](t, rec); len(v.Items) != 1 || v.Items[0].Resource != "namespace" || !strings.Contains(v.Items[0].YAML, "vdi.desku.be/desktops: enabled") {
+				t.Errorf("staged %+v, want the namespace labeled alone", v.Items)
+			}
+		}
+	}
+	if allowed == 0 || allowed == len(sets) {
+		t.Errorf("offered under %d of %d grant sets: the case weighs nothing", allowed, len(sets))
+	}
+}
+
 // Desktops off is told in a namespace's capabilities as the Configure tab
 // tells it, to who may list rolebindings there, and as staging one tells
 // it, to who could write a pool or a desktop there; never to anyone else,

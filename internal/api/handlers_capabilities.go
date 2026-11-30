@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"log"
 	"net/http"
+	"slices"
 	"strings"
 
 	"github.com/epheo/dotvirt/internal/auth"
@@ -312,7 +313,9 @@ func (s *Server) desktopsOff(ns string, un map[model.Kind]bool) (off, known bool
 // any namespace claimable, and the gate's accesses allowed. DesktopsOn is
 // what Kubernetes shows the caller: the namespace's desktop grant, told only
 // to one who may list rolebindings there, the others' namespaces being
-// DesktopsUnseen. Run after projectCaps, whose SyncAccess it reads.
+// DesktopsUnseen; DesktopsUnserved is told with it. None of the three names
+// a namespace hidden from the caller, whatever it may list there. Run after
+// projectCaps, whose SyncAccess it reads.
 func (s *Server) desktopsCaps(ctx context.Context, sc scope, full project.ProjectInfo, out *model.ProjectCaps) {
 	if s.unserved(ctx, model.KindVdiPool)[model.KindVdiPool] {
 		return
@@ -320,19 +323,31 @@ func (s *Server) desktopsCaps(ctx context.Context, sc scope, full project.Projec
 	id, c := sc.id, sc.cluster
 	whole := len(sc.proj.Namespaces) == len(full.Namespaces) || s.capable(ctx, id, c, claimAction(""))
 	for _, ns := range full.Namespaces {
-		on, need, err := s.draft.DesktopsNeeds(s.platformProject(), full, ns)
-		switch {
-		case !s.capable(ctx, id, c, kindAction(verbList, model.KindRB, ns)):
-			out.DesktopsUnseen = append(out.DesktopsUnseen, ns)
-		case on:
-			out.DesktopsOn = append(out.DesktopsOn, ns)
+		visible := slices.Contains(sc.proj.Namespaces, ns)
+		if !visible && !whole {
+			continue
+		}
+		on, unserved, need, err := s.draft.DesktopsNeeds(s.platformProject(), full, ns)
+		if visible {
+			listed := s.capable(ctx, id, c, kindAction(verbList, model.KindRB, ns))
+			switch {
+			case !listed:
+				out.DesktopsUnseen = append(out.DesktopsUnseen, ns)
+			case on:
+				out.DesktopsOn = append(out.DesktopsOn, ns)
+			}
+			if listed && unserved {
+				out.DesktopsUnserved = append(out.DesktopsUnserved, ns)
+			}
 		}
 		if !whole {
 			continue
 		}
-		// Every grant is a RoleBinding there, which the gate dry-runs as the
-		// caller: without either verb none passes, so none is sent.
-		if ok, _ := s.anyAllowed(ctx, id, c, []action{kindAction(verbCreate, model.KindRB, ns), kindAction(verbUpdate, model.KindRB, ns)}); !ok {
+		// Every write is a RoleBinding there, which the gate dry-runs as the
+		// caller, or the Namespace's label: without any of these verbs none
+		// passes, so none is sent.
+		label := action{{Verb: verbUpdate, Group: model.KindNS.Group, Resource: model.KindNS.Plural, Name: ns}}
+		if ok, _ := s.anyAllowed(ctx, id, c, []action{kindAction(verbCreate, model.KindRB, ns), kindAction(verbUpdate, model.KindRB, ns), label}); !ok {
 			continue
 		}
 		switch {

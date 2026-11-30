@@ -188,7 +188,7 @@ type Draft interface {
 	SyncAccessNeeds(commitProj, target project.ProjectInfo) ([]changeset.Access, error)
 	PublishingNeeds(commitProj, target project.ProjectInfo, pt changeset.PublishTarget) (changeset.PublishPlan, []changeset.Access, error)
 	PublishNamespaceNeeds(commitProj, target project.ProjectInfo, pt changeset.PublishTarget) ([]changeset.Access, error)
-	DesktopsNeeds(commitProj, target project.ProjectInfo, ns string) (on bool, need []changeset.Access, err error)
+	DesktopsNeeds(commitProj, target project.ProjectInfo, ns string) (on, unserved bool, need []changeset.Access, err error)
 	// DesktopsOn reports whether commitProj, the platform repo, turns
 	// desktops on in ns: the one answer the gate refuses a pool or a desktop
 	// by.

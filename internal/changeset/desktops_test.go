@@ -10,6 +10,7 @@ import (
 
 	"github.com/epheo/dotvirt/internal/auth"
 	"github.com/epheo/dotvirt/internal/draft"
+	"github.com/epheo/dotvirt/internal/git"
 	"github.com/epheo/dotvirt/internal/model"
 	"github.com/epheo/dotvirt/internal/netgen"
 	"github.com/epheo/dotvirt/internal/project"
@@ -30,7 +31,9 @@ func namedGrantYAML(ns, name, role string, subjects ...netgen.Subject) []byte {
 
 // Turning desktops on in a namespace grants DeskuBe's pool and desktop writes
 // to the project's sync account and its admins, and to nobody else: not its
-// authors nor its viewers.
+// authors nor its viewers. The platform repo declares no namespace web, as
+// where another repo or tool does: the grant goes alone, the portal label
+// being whoever declares it.
 func TestStageDesktops(t *testing.T) {
 	c, plat := desktopsCoordinator(t, map[string][]byte{
 		"rbac/web.yaml":             grantYAML("web", "admin", user("alice"), syncSA("shop")),
@@ -38,6 +41,9 @@ func TestStageDesktops(t *testing.T) {
 		"rbac/web/web-viewers.yaml": namedGrantYAML("web", "web-viewers", "view", user("dave")),
 	})
 	shop := project.ProjectInfo{Name: "shop", Namespaces: []string{"web"}}
+	if _, unserved, _, err := c.DesktopsNeeds(plat, shop, "web"); err != nil || unserved {
+		t.Fatalf("a namespace git does not declare: unserved=%v %v, want no label to stage", unserved, err)
+	}
 	view, err := c.StageDesktops(auth.Identity{Username: "admin"}, plat, shop, "web")
 	if err != nil {
 		t.Fatalf("StageDesktops: %v", err)
@@ -59,6 +65,132 @@ func TestStageDesktops(t *testing.T) {
 	}
 }
 
+// webNamespace is the platform repo's file declaring namespace web, with a
+// comment and its VM Network beside it, and labels when set.
+func webNamespace(labels string) string {
+	return "# the shop's web tier\napiVersion: v1\nkind: Namespace\nmetadata:\n  name: web\n  labels:\n    dotvirt.io/project: shop # its project\n" + labels +
+		"---\napiVersion: k8s.ovn.org/v1\nkind: UserDefinedNetwork\nmetadata:\n  name: web-net\n  namespace: web\nspec:\n  topology: Layer2\n  layer2:\n    role: Primary\n    subnets: [10.0.0.0/24]\n"
+}
+
+// Turning desktops on labels the namespace for DeskuBe's portal in the file
+// the platform repo declares it in, one line added and every other byte
+// kept, its network included; the change asks update on that namespace.
+func TestStageDesktopsLabelsTheNamespace(t *testing.T) {
+	c, plat := desktopsCoordinator(t, map[string][]byte{
+		"rbac/web.yaml":       grantYAML("web", "admin", user("alice"), syncSA("shop")),
+		"namespaces/web.yaml": []byte(webNamespace("")),
+	})
+	shop := project.ProjectInfo{Name: "shop", Namespaces: []string{"web"}}
+	on, unserved, need, err := c.DesktopsNeeds(plat, shop, "web")
+	if err != nil || on || !unserved {
+		t.Fatalf("on=%v unserved=%v %v, want off and unserved", on, unserved, err)
+	}
+	if !slices.Contains(need, Access{Verb: verbUpdate, Resource: "namespaces", Name: "web"}) {
+		t.Errorf("needs %+v, want update on namespace web", need)
+	}
+	view, err := c.StageDesktops(auth.Identity{Username: "admin"}, plat, shop, "web")
+	if err != nil {
+		t.Fatalf("StageDesktops: %v", err)
+	}
+	items := stagedYAML(t, view)
+	if got := slices.Sorted(maps.Keys(items)); !slices.Equal(got, []string{"web", "web-desktops"}) {
+		t.Fatalf("staged %v, want web and web-desktops", got)
+	}
+	if want := webNamespace("    vdi.desku.be/desktops: enabled\n"); items["web"] != want {
+		t.Errorf("namespace staged as\n%s\nwant\n%s", items["web"], want)
+	}
+	entries, err := c.store.List("admin", plat.Name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range entries {
+		if e.Resource == draft.ResourceNamespace && (e.Kind != draft.KindEdit || e.SourceFile != "namespaces/web.yaml" || e.BaseBlob != git.BlobID([]byte(webNamespace("")))) {
+			t.Errorf("namespace entry %+v, want an edit of namespaces/web.yaml pinned to base", e)
+		}
+	}
+}
+
+// Desktops on without the label stage the label alone, through the same
+// action; with it, nothing is left, and a value other than enabled is set.
+func TestDesktopsOnWithoutTheLabel(t *testing.T) {
+	path, grant, err := netgen.DesktopsManifest(netgen.RoleBindingSpec{Namespace: "web", Project: "shop", Kept: []netgen.Subject{user("alice")}, SyncAccount: ptr(syncSA("shop"))})
+	if err != nil {
+		t.Fatal(err)
+	}
+	shop := project.ProjectInfo{Name: "shop", Namespaces: []string{"web"}}
+	for _, c := range []struct {
+		name, labels, want string
+	}{
+		{"unlabeled", "", "    vdi.desku.be/desktops: enabled\n"},
+		{"another value", "    vdi.desku.be/desktops: \"on\"\n", "    vdi.desku.be/desktops: enabled\n"},
+		{"labeled", "    vdi.desku.be/desktops: enabled\n", ""},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			co, plat := desktopsCoordinator(t, map[string][]byte{
+				"rbac/web.yaml":       grantYAML("web", "admin", user("alice"), syncSA("shop")),
+				path:                  grant,
+				"namespaces/web.yaml": []byte(webNamespace(c.labels)),
+			})
+			on, unserved, _, err := co.DesktopsNeeds(plat, shop, "web")
+			if c.want == "" {
+				if !on || unserved || !errors.Is(err, ErrDesktopsOn) {
+					t.Fatalf("on=%v unserved=%v %v, want on, served, ErrDesktopsOn", on, unserved, err)
+				}
+				return
+			}
+			if !on || !unserved || err != nil {
+				t.Fatalf("on=%v unserved=%v %v, want on and unserved", on, unserved, err)
+			}
+			view, err := co.StageDesktops(auth.Identity{Username: "admin"}, plat, shop, "web")
+			if err != nil {
+				t.Fatalf("StageDesktops: %v", err)
+			}
+			items := stagedYAML(t, view)
+			if got := slices.Collect(maps.Keys(items)); !slices.Equal(got, []string{"web"}) {
+				t.Fatalf("staged %v, want the namespace alone", got)
+			}
+			if want := webNamespace(c.want); items["web"] != want {
+				t.Errorf("namespace staged as\n%s\nwant\n%s", items["web"], want)
+			}
+		})
+	}
+}
+
+// The label is laid on base's file, so another change of the namespace staged
+// is refused rather than replaced; the same label staged again is not.
+func TestStageDesktopsKeepsAStagedNamespaceChange(t *testing.T) {
+	c, plat := desktopsCoordinator(t, map[string][]byte{
+		"rbac/web.yaml":       grantYAML("web", "admin", user("alice"), syncSA("shop")),
+		"namespaces/web.yaml": []byte(webNamespace("")),
+	})
+	shop := project.ProjectInfo{Name: "shop", Namespaces: []string{"web"}}
+	id := auth.Identity{Username: "admin"}
+	if _, err := c.StageDesktops(id, plat, shop, "web"); err != nil {
+		t.Fatalf("StageDesktops: %v", err)
+	}
+	if _, err := c.StageDesktops(id, plat, shop, "web"); err != nil {
+		t.Fatalf("staged again: %v", err)
+	}
+	other := draft.Entry{Kind: draft.KindEdit, Resource: draft.ResourceNamespace, Namespace: "web", Name: "web", SourceFile: "namespaces/web.yaml",
+		Manifest: webNamespace("    team: web\n"), BaseBlob: git.BlobID([]byte(webNamespace("")))}
+	if err := c.store.Stage(id.Username, plat.Name, other); err != nil {
+		t.Fatal(err)
+	}
+	_, err := c.StageDesktops(id, plat, shop, "web")
+	if !errors.Is(err, model.ErrConflict) || !strings.Contains(err.Error(), "namespace web has a staged manifest edit waiting") {
+		t.Fatalf("over a staged namespace edit: %v, want a conflict naming it", err)
+	}
+	entries, err := c.store.List(id.Username, plat.Name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range entries {
+		if e.Resource == draft.ResourceNamespace && e.Manifest != other.Manifest {
+			t.Errorf("the staged namespace edit was replaced: %q", e.Manifest)
+		}
+	}
+}
+
 // Staged as git holds it, nothing is left; a person granted admin since gains
 // the grant, which keeps who it already names.
 func TestDesktopsOnceInGit(t *testing.T) {
@@ -72,7 +204,7 @@ func TestDesktopsOnceInGit(t *testing.T) {
 	}
 	c, plat := desktopsCoordinator(t, seed)
 	shop := project.ProjectInfo{Name: "shop", Namespaces: []string{"web"}}
-	on, _, err := c.DesktopsNeeds(plat, shop, "web")
+	on, _, _, err := c.DesktopsNeeds(plat, shop, "web")
 	if !errors.Is(err, ErrDesktopsOn) || !on {
 		t.Fatalf("all held: on=%v %v, want on, ErrDesktopsOn", on, err)
 	}
@@ -118,11 +250,11 @@ func TestDesktopsRefusals(t *testing.T) {
 	})
 	shop := project.ProjectInfo{Name: "shop", Namespaces: []string{"web", "db"}}
 	for _, ns := range []string{"web", "db"} {
-		if _, _, err := c.DesktopsNeeds(plat, shop, ns); !errors.Is(err, ErrDesktopsUngranted) {
+		if _, _, _, err := c.DesktopsNeeds(plat, shop, ns); !errors.Is(err, ErrDesktopsUngranted) {
 			t.Errorf("%s: %v, want ErrDesktopsUngranted", ns, err)
 		}
 	}
-	if _, _, err := c.DesktopsNeeds(plat, shop, "elsewhere"); !errors.Is(err, model.ErrNotFound) {
+	if _, _, _, err := c.DesktopsNeeds(plat, shop, "elsewhere"); !errors.Is(err, model.ErrNotFound) {
 		t.Errorf("a namespace outside the project: %v", err)
 	}
 }
@@ -154,6 +286,55 @@ func TestReleaseRevokesDesktopWrites(t *testing.T) {
 		}
 	}
 	t.Error("the desktop grant kept the released project's sync account")
+}
+
+// The portal label follows the desktop grant: a release that removes the
+// grant removes the label, one that keeps it for others keeps the label.
+func TestReleaseTakesThePortalLabelWithTheDesktopGrant(t *testing.T) {
+	ns := "apiVersion: v1\nkind: Namespace\nmetadata:\n  name: web\n  labels:\n    dotvirt.io/project: legacy\n    vdi.desku.be/desktops: enabled\n"
+	for _, c := range []struct {
+		name    string
+		kept    []netgen.Subject
+		labeled bool
+	}{
+		{"the grant stays for alice", []netgen.Subject{user("alice")}, true},
+		{"the grant goes", nil, false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			path, writes, err := netgen.DesktopsManifest(netgen.RoleBindingSpec{Namespace: "web", Kept: c.kept, SyncAccount: ptr(syncSA("legacy"))})
+			if err != nil {
+				t.Fatal(err)
+			}
+			co, plat := desktopsCoordinator(t, map[string][]byte{
+				"rbac/web.yaml":       grantYAML("web", "admin", append(c.kept, syncSA("legacy"))...),
+				path:                  writes,
+				"namespaces/web.yaml": []byte(ns),
+			})
+			id := auth.Identity{Username: "admin"}
+			if _, _, err := co.ReleaseDeclared(id, plat, project.ProjectInfo{Name: "legacy", Namespaces: []string{"web"}}); err != nil {
+				t.Fatalf("ReleaseDeclared: %v", err)
+			}
+			d, err := co.store.List(id.Username, plat.Name)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var released, grant *draft.Entry
+			for i, e := range d {
+				switch {
+				case e.Resource == draft.ResourceNamespace:
+					released = &d[i]
+				case e.Name == "web-desktops":
+					grant = &d[i]
+				}
+			}
+			if released == nil || grant == nil || (grant.Kind == draft.KindDelete) == c.labeled {
+				t.Fatalf("staged %+v", d)
+			}
+			if labeled := strings.Contains(released.Manifest, "vdi.desku.be/desktops"); labeled != c.labeled || strings.Contains(released.Manifest, "dotvirt.io/project") {
+				t.Errorf("released namespace:\n%s\nwant the portal label %v, the project label gone", released.Manifest, c.labeled)
+			}
+		})
+	}
 }
 
 // A tenant repo declares a pool or a desktop only while Argo syncs it as the
@@ -294,20 +475,25 @@ func TestDesktopsOffIsToldOnlyToTheirWriters(t *testing.T) {
 }
 
 // The Configure tab and the gate read one answer: the namespace's desktop
-// grant in the platform repo.
+// grant in the platform repo. The portal label is no part of it: db carries
+// it without the grant and stays off.
 func TestDesktopsOnIsTheGrantInGit(t *testing.T) {
 	path, grant, err := netgen.DesktopsManifest(netgen.RoleBindingSpec{Namespace: "web", Project: "shop", Kept: []netgen.Subject{user("alice")}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	c, plat := desktopsCoordinator(t, map[string][]byte{"rbac/web.yaml": grantYAML("web", "admin", user("alice")), path: grant})
+	c, plat := desktopsCoordinator(t, map[string][]byte{
+		"rbac/web.yaml":      grantYAML("web", "admin", user("alice")),
+		path:                 grant,
+		"namespaces/db.yaml": []byte("apiVersion: v1\nkind: Namespace\nmetadata:\n  name: db\n  labels:\n    vdi.desku.be/desktops: enabled\n"),
+	})
 	shop := project.ProjectInfo{Name: "shop", Namespaces: []string{"web", "db"}}
 	for ns, want := range map[string]bool{"web": true, "db": false} {
 		on, err := c.DesktopsOn(plat, ns)
 		if err != nil || on != want {
 			t.Errorf("%s: on=%v %v, want %v", ns, on, err, want)
 		}
-		if tab, _, _ := c.DesktopsNeeds(plat, shop, ns); tab != on {
+		if tab, _, _, _ := c.DesktopsNeeds(plat, shop, ns); tab != on {
 			t.Errorf("%s: the Configure tab reads on=%v, the gate %v", ns, tab, on)
 		}
 	}
