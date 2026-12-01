@@ -220,161 +220,171 @@
 				{/if}
 			</Card>
 
-			<div class="grid grid-cols-[repeat(auto-fit,minmax(min(360px,100%),1fr))] items-start gap-4">
-				<Card
-					title="Waiting for a seat"
-					meta={queue.length ? plural(queue.length, 'claim') : undefined}
+			<div class="grid items-start gap-4 lg:grid-cols-[minmax(0,2fr)_minmax(17rem,1fr)]">
+				<div
+					class="grid min-w-0 gap-4 xl:grid-cols-2 xl:[&>*:last-child:nth-child(odd)]:col-span-2"
 				>
-					{#if !listsClaims}
-						<p class="text-[13px] text-ink-muted">
-							Claims here are not shown to you: {plural(count(pool, 'waiting'), 'claim')} waiting.
-						</p>
-					{:else if !queue.length}
-						<p class="text-[13px] text-ink-muted">No one waits.</p>
-					{:else}
-						<ol class="flex flex-col gap-1.5 text-[13px]">
-							{#each queue as c, i (c.name)}
-								<li class="flex justify-between gap-3">
-									<span>{i + 1}. {c.user}</span>
-									<span class="text-ink-muted">
-										{c.created ? `waiting ${since(c.created)}` : 'waiting'}
-									</span>
-								</li>
-							{/each}
-						</ol>
-						<p class="mt-2 text-xs text-ink-faint">
-							They get the next free seat in this order{parts?.idle
-								? `; ${plural(parts.idle, 'held seat')} without a session could be given back`
-								: ''}.
-						</p>
-					{/if}
-				</Card>
-				<Card title="Rules">
-					<dl class="text-[13px]">
-						<div class={ROW}>
-							<dt class="text-ink-muted">Class</dt>
-							<dd class="font-mono text-xs">
-								{#if cls}<a
-										class={LINK}
-										href="/desktops?tab=classes&class={encodeURIComponent(pool.class)}"
-									>
-										{pool.class}
-									</a>{:else}{pool.class}{/if}
-							</dd>
-						</div>
-						<div class={ROW}>
-							<dt class="text-ink-muted">Assignment</dt>
-							<dd>
-								{personal
-									? 'Personal: each person keeps a desktop and its home'
-									: 'Shared: any free desktop, given back when its person leaves'}
-							</dd>
-						</div>
-						<div class={ROW}>
-							<dt class="text-ink-muted">Idle timeout</dt>
-							<dd>
-								{#if !pool.idleTimeout}The class's{#if cls?.idleTimeout}: {cls.idleTimeout === '0s'
-											? 'never'
-											: duration(cls.idleTimeout)}{/if}
-								{:else if pool.idleTimeout === '0s'}Never
-								{:else}
-									{personal ? 'Stopped' : 'Given back'} after {duration(pool.idleTimeout)} without a session
-								{/if}
-							</dd>
-						</div>
-						{#if personal}
+					<Card title="Health">
+						{@const desks = pool.desktops}
+						{@const readyDesks = desks.filter((x) => x.phase === 'Ready').length}
+						{@const failing = desks.filter((x) => desktopState(x).tone === 'danger').length}
+						{@const waits = updatesWaiting({ ...d, pools: [pool], desktops: [] }).length}
+						{@const linked = served({ ...d, pools: [pool], desktops: [] }).namespaces.length > 0}
+						<dl class="text-[13px]">
 							<div class={ROW}>
-								<dt class="text-ink-muted">Release after</dt>
+								<dt class="text-ink-muted">Ready</dt>
 								<dd>
-									{#if !pool.releaseAfter || pool.releaseAfter === '0s'}Never
+									{#if !ready}<span class="text-ink-faint">Not read by DeskuBe yet</span>
+									{:else if ready.status === 'True'}Yes
+									{:else if ready.status === 'False'}No: {why(ready, pool.class)}
+									{:else}Unknown{/if}
+								</dd>
+							</div>
+							{#if listsDesktops}
+								<div class={ROW}>
+									<dt class="text-ink-muted">Desktops</dt>
+									<dd>
+										{readyDesks} of {plural(desks.length, 'desktop')} ready{#if failing}<span
+												class="text-danger-ink"
+											>
+												, {failing} failed
+											</span>{/if}
+									</dd>
+								</div>
+								{#if waits}
+									<div class={ROW}>
+										<dt class="text-ink-muted">Updates</dt>
+										<dd>
+											{plural(waits, 'desktop updates', 'desktops update')} when {waits === 1
+												? 'its session ends'
+												: 'their sessions end'}
+										</dd>
+									</div>
+								{/if}
+								{#if desks.length}
+									<div class={ROW}>
+										<dt class="text-ink-muted">Portal</dt>
+										<dd>{linked ? `Serves ${pool.namespace}` : 'Links none of its desktops'}</dd>
+									</div>
+								{/if}
+							{/if}
+						</dl>
+					</Card>
+
+					<Card
+						title="Waiting for a seat"
+						meta={queue.length ? plural(queue.length, 'claim') : undefined}
+					>
+						{#if !listsClaims}
+							<p class="text-[13px] text-ink-muted">
+								Claims here are not shown to you: {plural(count(pool, 'waiting'), 'claim')} waiting.
+							</p>
+						{:else if !queue.length}
+							<p class="text-[13px] text-ink-muted">No one waits.</p>
+						{:else}
+							<ol class="flex flex-col gap-1.5 text-[13px]">
+								{#each queue as c, i (c.name)}
+									<li class="flex justify-between gap-3">
+										<span>{i + 1}. {c.user}</span>
+										<span class="text-ink-muted">
+											{c.created ? `waiting ${since(c.created)}` : 'waiting'}
+										</span>
+									</li>
+								{/each}
+							</ol>
+							<p class="mt-2 text-xs text-ink-faint">
+								They get the next free seat in this order{parts?.idle
+									? `; ${plural(parts.idle, 'held seat')} without a session could be given back`
+									: ''}.
+							</p>
+						{/if}
+					</Card>
+
+					<Card title="Who may claim">
+						{#if pool.subjects?.length}
+							<ul class="flex flex-wrap gap-1.5 text-[13px]">
+								{#each pool.subjects as s (`${s.kind}/${s.name}`)}
+									<li class="rounded border border-line bg-inset px-2 py-0.5">{s.kind} {s.name}</li>
+								{/each}
+							</ul>
+							<p class="mt-2 text-xs text-ink-faint">
+								{plural(pool.subjects.length, 'subject')} named; {plural(pool.seats, 'seat')}.
+							</p>
+						{:else}
+							<p class="text-[13px] text-ink-muted">
+								No one named: rights granted elsewhere decide.
+							</p>
+						{/if}
+					</Card>
+				</div>
+				<div class="flex min-w-0 flex-col gap-4">
+					<Card title="Rules">
+						<dl class="text-[13px]">
+							<div class={ROW}>
+								<dt class="text-ink-muted">Class</dt>
+								<dd class="font-mono text-xs">
+									{#if cls}<a
+											class={LINK}
+											href="/desktops?tab=classes&class={encodeURIComponent(pool.class)}"
+										>
+											{pool.class}
+										</a>{:else}{pool.class}{/if}
+								</dd>
+							</div>
+							<div class={ROW}>
+								<dt class="text-ink-muted">Assignment</dt>
+								<dd>
+									{personal
+										? 'Personal: each person keeps a desktop and its home'
+										: 'Shared: any free desktop, given back when its person leaves'}
+								</dd>
+							</div>
+							<div class={ROW}>
+								<dt class="text-ink-muted">Idle timeout</dt>
+								<dd>
+									{#if !pool.idleTimeout}The class's{#if cls?.idleTimeout}: {cls.idleTimeout ===
+											'0s'
+												? 'never'
+												: duration(cls.idleTimeout)}{/if}
+									{:else if pool.idleTimeout === '0s'}Never
 									{:else}
-										Claim, desktop and home deleted after {duration(pool.releaseAfter)} without a session
+										{personal ? 'Stopped' : 'Given back'} after {duration(pool.idleTimeout)} without a
+										session
 									{/if}
 								</dd>
 							</div>
-						{/if}
-						<div class={ROW}>
-							<dt class="text-ink-muted">Keeps warm</dt>
-							<dd>
-								{pool.closed
-									? 'None, closed'
-									: pool.keepWarm
-										? plural(pool.keepWarm, 'desktop')
-										: 'None'}
-							</dd>
-						</div>
-						<div class={ROW}>
-							<dt class="text-ink-muted">Closed</dt>
-							<dd>
-								{pool.closed ? 'Yes: claims without a desktop wait' : 'No: new claims open'}
-							</dd>
-						</div>
-					</dl>
-				</Card>
-
-				<Card title="Who may claim">
-					{#if pool.subjects?.length}
-						<ul class="flex flex-wrap gap-1.5 text-[13px]">
-							{#each pool.subjects as s (`${s.kind}/${s.name}`)}
-								<li class="rounded border border-line bg-inset px-2 py-0.5">{s.kind} {s.name}</li>
-							{/each}
-						</ul>
-						<p class="mt-2 text-xs text-ink-faint">
-							{plural(pool.subjects.length, 'subject')} named; {plural(pool.seats, 'seat')}.
-						</p>
-					{:else}
-						<p class="text-[13px] text-ink-muted">No one named: rights granted elsewhere decide.</p>
-					{/if}
-				</Card>
-
-				<Card title="Health">
-					{@const desks = pool.desktops}
-					{@const readyDesks = desks.filter((x) => x.phase === 'Ready').length}
-					{@const failing = desks.filter((x) => desktopState(x).tone === 'danger').length}
-					{@const waits = updatesWaiting({ ...d, pools: [pool], desktops: [] }).length}
-					{@const linked = served({ ...d, pools: [pool], desktops: [] }).namespaces.length > 0}
-					<dl class="text-[13px]">
-						<div class={ROW}>
-							<dt class="text-ink-muted">Ready</dt>
-							<dd>
-								{#if !ready}<span class="text-ink-faint">Not read by DeskuBe yet</span>
-								{:else if ready.status === 'True'}Yes
-								{:else if ready.status === 'False'}No: {why(ready, pool.class)}
-								{:else}Unknown{/if}
-							</dd>
-						</div>
-						{#if listsDesktops}
-							<div class={ROW}>
-								<dt class="text-ink-muted">Desktops</dt>
-								<dd>
-									{readyDesks} of {plural(desks.length, 'desktop')} ready{#if failing}<span
-											class="text-danger-ink"
-										>
-											, {failing} failed
-										</span>{/if}
-								</dd>
-							</div>
-							{#if waits}
+							{#if personal}
 								<div class={ROW}>
-									<dt class="text-ink-muted">Updates</dt>
+									<dt class="text-ink-muted">Release after</dt>
 									<dd>
-										{plural(waits, 'desktop updates', 'desktops update')} when {waits === 1
-											? 'its session ends'
-											: 'their sessions end'}
+										{#if !pool.releaseAfter || pool.releaseAfter === '0s'}Never
+										{:else}
+											Claim, desktop and home deleted after {duration(pool.releaseAfter)} without a session
+										{/if}
 									</dd>
 								</div>
 							{/if}
-							{#if desks.length}
-								<div class={ROW}>
-									<dt class="text-ink-muted">Portal</dt>
-									<dd>{linked ? `Serves ${pool.namespace}` : 'Links none of its desktops'}</dd>
-								</div>
-							{/if}
-						{/if}
-					</dl>
-				</Card>
+							<div class={ROW}>
+								<dt class="text-ink-muted">Keeps warm</dt>
+								<dd>
+									{pool.closed
+										? 'None, closed'
+										: pool.keepWarm
+											? plural(pool.keepWarm, 'desktop')
+											: 'None'}
+								</dd>
+							</div>
+							<div class={ROW}>
+								<dt class="text-ink-muted">Closed</dt>
+								<dd>
+									{pool.closed ? 'Yes: claims without a desktop wait' : 'No: new claims open'}
+								</dd>
+							</div>
+						</dl>
+					</Card>
 
-				<DesktopGit ref={poolRef(pool)} git={pool} who="A project admin" />
+					<DesktopGit ref={poolRef(pool)} git={pool} who="A project admin" />
+				</div>
 			</div>
 
 			<Card
