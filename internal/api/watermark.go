@@ -193,6 +193,32 @@ func (s *Server) routesWatermark(ctx context.Context, id auth.Identity, c *clust
 	return sum & wireMask
 }
 
+// desktopsOnWatermark is whether desktops are on in each namespace of
+// projects where the caller is told so (desktopsCaps), off the reviews the
+// capabilities make: a grant applied or revoked there moves it, and nothing
+// another tenant does. 0 while the cluster serves no DeskuBe.
+func (s *Server) desktopsOnWatermark(ctx context.Context, id auth.Identity, c *cluster.Client, projects []project.ProjectInfo) uint64 {
+	if s.desktops == nil || s.unserved(ctx, model.KindVdiPool)[model.KindVdiPool] {
+		return 0
+	}
+	var t term
+	var sum uint64
+	for _, p := range projects {
+		for _, ns := range p.Namespaces {
+			if !s.capable(ctx, id, c, tellsDesktopsOn(ns)) {
+				continue
+			}
+			on, err := s.draft.DesktopsOn(p, ns)
+			state := map[bool]string{true: "on", false: "off"}[on]
+			if err != nil {
+				state = "unknown"
+			}
+			sum += t.start("desktops-on").str(ns, state).sum()
+		}
+	}
+	return sum & wireMask
+}
+
 // desktopsWatermark covers what the caller's desktops pull reads, from its
 // own rights: each kind where it may list it, the kinds it may not list
 // beside those, whether the kinds it reads are synced or stale, the file

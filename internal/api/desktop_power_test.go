@@ -67,7 +67,8 @@ func powerServer(t *testing.T) *Server {
 	}
 	repos := git.NewRepoSet(t.Context(), "", "", nil, false, nil, time.Hour)
 	kinds := tenancy.Policy{Allowed: []tenancy.GroupKind{{Group: desktops.Group, Kind: "VdiPool"}, {Group: desktops.Group, Kind: "VdiInstance"}}}
-	co := changeset.New(store, repos, nil, nil, nil, nil, "main", "dotvirt/proposed").WithTenantKinds(kinds)
+	fc.sar = syncWritesPools("openshift-gitops", "team-a-dev")
+	co := changeset.New(store, repos, nil, nil, nil, nil, "main", "dotvirt/proposed").WithSyncNamespace("openshift-gitops").WithTenantKinds(kinds)
 	s := desktopsServerWith(t, fc, &desktopsSource{held: true}, co, Config{BaseBranch: "main", TenantKinds: kinds})
 	co.UseAuthorizer(s)
 	co.WithDesktops(s.desktops)

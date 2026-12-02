@@ -121,17 +121,13 @@ func (c *Client) OperatorDeployment(ctx context.Context, name, installNS string)
 		if sa == "" {
 			sa = "default"
 		}
-		review, err := c.kube.AuthorizationV1().SubjectAccessReviews().Create(ctx, &authzv1.SubjectAccessReview{Spec: authzv1.SubjectAccessReviewSpec{
-			User:   "system:serviceaccount:" + d.Namespace + ":" + sa,
-			Groups: []string{"system:serviceaccounts", "system:serviceaccounts:" + d.Namespace, "system:authenticated"},
-			ResourceAttributes: &authzv1.ResourceAttributes{
-				Verb: "patch", Group: "dotvirt.io", Resource: "dotvirts", Subresource: "status", Namespace: installNS,
-			},
-		}}, metav1.CreateOptions{})
+		ok, err := c.AccountMay(ctx, d.Namespace, sa, authzv1.ResourceAttributes{
+			Verb: "patch", Group: "dotvirt.io", Resource: "dotvirts", Subresource: "status", Namespace: installNS,
+		})
 		if err != nil {
 			return OperatorInfo{}, err
 		}
-		if !review.Status.Allowed {
+		if !ok {
 			continue
 		}
 		info := OperatorInfo{Namespace: d.Namespace, ServiceAccount: sa}

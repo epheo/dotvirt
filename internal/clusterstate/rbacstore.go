@@ -12,6 +12,8 @@ import (
 	rbacv1 "k8s.io/api/rbac/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/client-go/tools/cache"
+
+	"github.com/epheo/dotvirt/pkg/tenancy"
 )
 
 // rbacSignal is the sink of one signal-only RBAC watch: dotvirt never reads
@@ -327,10 +329,13 @@ func groupDigest(obj any) (grant, bool) {
 	return grant{fp: fingerprint(u.Object["users"])}, true
 }
 
+// platformSubject reports whether sub is the platform's own. A project's
+// sync account is not, wherever Argo CD runs: whether desktops are on reads
+// its grants.
 func platformSubject(sub rbacv1.Subject) bool {
 	switch sub.Kind {
 	case rbacv1.ServiceAccountKind:
-		return platformNamespace(sub.Namespace)
+		return platformNamespace(sub.Namespace) && !strings.HasPrefix(sub.Name, tenancy.AppProjectPrefix)
 	case rbacv1.GroupKind:
 		ns, ok := strings.CutPrefix(sub.Name, "system:serviceaccounts:")
 		return ok && platformNamespace(ns)

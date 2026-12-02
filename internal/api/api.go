@@ -188,11 +188,10 @@ type Draft interface {
 	SyncAccessNeeds(commitProj, target project.ProjectInfo) ([]changeset.Access, error)
 	PublishingNeeds(commitProj, target project.ProjectInfo, pt changeset.PublishTarget) (changeset.PublishPlan, []changeset.Access, error)
 	PublishNamespaceNeeds(commitProj, target project.ProjectInfo, pt changeset.PublishTarget) ([]changeset.Access, error)
-	DesktopsNeeds(commitProj, target project.ProjectInfo, ns string) (on, unserved bool, need []changeset.Access, err error)
-	// DesktopsOn reports whether commitProj, the platform repo, turns
-	// desktops on in ns: the one answer the gate refuses a pool or a desktop
-	// by.
-	DesktopsOn(commitProj project.ProjectInfo, ns string) (bool, error)
+	DesktopsNeeds(commitProj, target project.ProjectInfo, ns string) (unserved bool, need []changeset.Access, err error)
+	// DesktopsOn reports whether desktops are on in ns, a namespace of proj:
+	// the one answer the gate refuses a pool or a desktop by.
+	DesktopsOn(proj project.ProjectInfo, ns string) (bool, error)
 	// Grants are the RoleBindings commitProj, the platform repo, declares in
 	// namespaces: who a project already grants, read from git alone.
 	Grants(commitProj project.ProjectInfo, namespaces []string) ([]changeset.Grant, error)
@@ -292,6 +291,7 @@ type Server struct {
 	views         *ttlcache.Cache[viewMemo]         // per-identity view (auth.Identity.Key), derived from ssar
 	cands         atomic.Pointer[candidates]        // project namespaces and projects at the last namespace version
 	ssar          *ttlcache.Cache[ssarVerdict]      // per-(token, question) SSAR verdict, RBAC-version-stamped
+	accountFails  *ttlcache.Cache[grantStamps]      // AccountMay's failed reviews, by the grant version they failed at
 	kinds         atomic.Pointer[kindIndex]         // discovery's answer for the repos' kinds
 	kindFill      *ttlcache.Cache[*kindIndex]       // single-flights its refresh
 	proposals     *ttlcache.Cache[[]model.Proposal] // per-project open-PR set; written by the refresher, read on broadcast
@@ -388,6 +388,7 @@ func NewServer(d Deps) *Server {
 		repos:         d.Repos,
 		views:         ttlcache.New[viewMemo](visibleTTL),
 		ssar:          ttlcache.New[ssarVerdict](visibleTTL),
+		accountFails:  ttlcache.New[grantStamps](unwatchedTTL),
 		kindFill:      ttlcache.New[*kindIndex](kindProbe),
 		proposals:     ttlcache.New[[]model.Proposal](proposalsCacheTTL),
 		options:       ttlcache.New[model.Options](optionsTTL),

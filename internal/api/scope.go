@@ -558,7 +558,12 @@ func (s *Server) can(ctx context.Context, id auth.Identity, c *cluster.Client, q
 
 // canUntil is can with when its verdict stops serving.
 func (s *Server) canUntil(ctx context.Context, id auth.Identity, c *cluster.Client, q question) (bool, time.Time, error) {
-	tk := id.Key()
+	return s.verdict(ctx, id.Key(), q, c.Review)
+}
+
+// verdict is q's answer for whoever tk keys, asked of the apiserver by
+// ask, behind can's cache.
+func (s *Server) verdict(ctx context.Context, tk string, q question, ask func(context.Context, authzv1.ResourceAttributes) (bool, error)) (bool, time.Time, error) {
 	if ok, until, held := s.cached(tk, q); held {
 		return ok, until, nil
 	}
@@ -566,7 +571,7 @@ func (s *Server) canUntil(ctx context.Context, id auth.Identity, c *cluster.Clie
 	k := verdictKey(tk, q)
 	e, err := review(ctx, s.ssar, k, ver, func(ctx context.Context) (ssarVerdict, error) {
 		start := time.Now()
-		ok, err := c.Review(ctx, authzv1.ResourceAttributes{
+		ok, err := ask(ctx, authzv1.ResourceAttributes{
 			Verb: q.Verb, Group: q.Group, Resource: q.Resource, Subresource: q.Subresource, Namespace: q.Namespace, Name: q.Name,
 		})
 		if err != nil {

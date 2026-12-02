@@ -188,8 +188,7 @@
 								{/if}
 							{:else if unseen}
 								<span class="text-ink-muted">
-									You may not see whether desktops are on here: that needs listing its role
-									bindings.
+									You may not see whether desktops are on here: that needs reviewing access there.
 								</span>
 							{/if}
 							{#if c?.desktopsUngranted?.includes(n.namespace)}

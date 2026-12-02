@@ -8,7 +8,6 @@ import (
 
 	"github.com/epheo/dotvirt/internal/auth"
 	"github.com/epheo/dotvirt/internal/model"
-	"github.com/epheo/dotvirt/internal/netgen"
 	"github.com/epheo/dotvirt/internal/project"
 	"github.com/epheo/dotvirt/pkg/tenancy"
 )
@@ -153,11 +152,7 @@ func TestResyncWeighsTheObjectsOwnDocument(t *testing.T) {
 		"team-a/listed.yaml":  []byte(named("listed") + "---\n" + listed),
 		"team-a/nested.yaml":  []byte(named("nested") + "---\n" + nested),
 	})
-	path, grant, err := netgen.DesktopsManifest(netgen.RoleBindingSpec{Namespace: "team-a", Project: "team-a", Kept: []netgen.Subject{user("alice")}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	c := newTestCoordinator(t, false).WithPlatformRepo(seedBareFiles(t, map[string][]byte{path: grant})).
+	c := newTestCoordinator(t, false).WithSyncNamespace("openshift-gitops").
 		WithTenantKinds(tenancy.Policy{Allowed: []tenancy.GroupKind{{Group: "vdi.desku.be", Kind: "VdiInstance"}}})
 	r := &rbac{}
 	c.UseAuthorizer(r)

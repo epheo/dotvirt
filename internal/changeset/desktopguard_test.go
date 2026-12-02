@@ -43,7 +43,7 @@ func desktopRig(t *testing.T) (c *Coordinator, proj project.ProjectInfo, first s
 	gitRun(t, work, "commit", "-qam", "solo idles out, lab grows")
 	gitRun(t, work, "push", "-q", "origin", "main")
 
-	c = newTestCoordinator(t, false).WithTenantKinds(tenancy.Policy{Allowed: []tenancy.GroupKind{
+	c = newTestCoordinator(t, false).WithSyncNamespace("openshift-gitops").WithTenantKinds(tenancy.Policy{Allowed: []tenancy.GroupKind{
 		{Group: "vdi.desku.be", Kind: "VdiPool"}, {Group: "vdi.desku.be", Kind: "VdiInstance"},
 	}})
 	proj = project.ProjectInfo{Name: "team-a", Repo: bare}

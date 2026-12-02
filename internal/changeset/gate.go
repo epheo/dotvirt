@@ -80,6 +80,9 @@ type Authorizer interface {
 	// routes weigh it; anyone else reads an object's own document of a
 	// file. A failed review reads as no.
 	ReadsRepo(id auth.Identity, proj project.ProjectInfo) bool
+	// AccountMay reports whether ServiceAccount namespace/name may make a,
+	// as Kubernetes answers it by whatever grants it.
+	AccountMay(namespace, name string, a Access) (bool, error)
 }
 
 // readsRepo is the authorizer's ReadsRepo, no without one.

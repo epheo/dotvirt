@@ -42,14 +42,13 @@ func manageServer(t *testing.T, on bool, src *desktopsSource) *Server {
 		"team-a-dev/desktop-pools/lab.yaml": manageLab,
 	})
 	merged := map[string]string{"desktop-classes/workstation.yaml": classManifest("workstation", 1)}
-	if on {
-		path, grant := desktopsOnFile(t)
-		merged[path] = grant
-	}
 	platform, _, _ := seedCommits(t, map[string]string{"side.yaml": "x: 1\n"}, merged)
 	fc := newFakeCluster(t)
 	fc.namespaces[0].Annotations["dotvirt.io/repo"] = tenant
 	fc.readsVMs = func(token, ns string) bool { return ns == "team-a-dev" }
+	if on {
+		fc.sar = syncWritesPools("openshift-gitops", "team-a-dev")
+	}
 	fc.ssar = func(token string, a *authzv1.ResourceAttributes) bool {
 		desk := a.Group == desktops.Group && a.Namespace == "team-a-dev" && (a.Resource == "vdipools" || a.Resource == "vdiinstances" || a.Resource == "vdiclaims")
 		switch token {
@@ -77,7 +76,7 @@ func manageServer(t *testing.T, on bool, src *desktopsSource) *Server {
 	}
 	repos := git.NewRepoSet(t.Context(), "", "", nil, false, nil, time.Hour)
 	kinds := tenancy.Policy{Allowed: []tenancy.GroupKind{{Group: desktops.Group, Kind: "VdiPool"}, {Group: desktops.Group, Kind: "VdiInstance"}}}
-	co := changeset.New(store, repos, nil, nil, nil, nil, "main", "dotvirt/proposed").WithTenantKinds(kinds).WithPlatformRepo(platform)
+	co := changeset.New(store, repos, nil, nil, nil, nil, "main", "dotvirt/proposed").WithSyncNamespace("openshift-gitops").WithTenantKinds(kinds).WithPlatformRepo(platform)
 	s := desktopsServerWith(t, fc, src, co, Config{BaseBranch: "main", TenantKinds: kinds, PlatformRepo: platform})
 	co.UseAuthorizer(s)
 	co.WithDesktops(s.desktops)

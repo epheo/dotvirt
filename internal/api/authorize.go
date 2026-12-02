@@ -13,6 +13,7 @@ import (
 	"sync"
 	"time"
 
+	authzv1 "k8s.io/api/authorization/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"sigs.k8s.io/yaml"
@@ -285,6 +286,12 @@ var (
 	ssarDesktopClaims = ssarRef{desktops.Group, desktops.GVRClaim.Resource}
 	ssarDesktopPools  = ssarRef{desktops.Group, desktops.GVRPool.Resource}
 )
+
+// tellsDesktopsOn is asking Kubernetes in ns what another account may do,
+// the question whether desktops are on there is: who may ask it is told.
+func tellsDesktopsOn(ns string) action {
+	return ask(verbCreate, ssarRef{"authorization.k8s.io", "localsubjectaccessreviews"}, ns)
+}
 
 // claimEntitlement is what DeskuBe's vdiclaim-entitlement policy asks, beside
 // verb on claim c itself (patch: a start or stop, delete: a release), of
@@ -574,6 +581,38 @@ func (s *Server) Authorize(id auth.Identity, need []changeset.Access) error {
 			model.ErrForbidden, strings.Join(denied, ", or "))
 	}
 	return nil
+}
+
+// AccountMay implements changeset.Authorizer: whether ServiceAccount
+// namespace/name may make a, asked by dotvirt's SA and cached as a caller's
+// review is. Its keys hold no token hash, so no caller's verdict answers it.
+// Every frame asks it where desktops on is told, so a failed review is held
+// as unknown for unwatchedTTL, or until a grant move reaches it: an
+// operand role without the right would otherwise send one failing review
+// per namespace per frame.
+func (s *Server) AccountMay(namespace, name string, a changeset.Access) (bool, error) {
+	if s.clusterF == nil {
+		return false, unavailable(errors.New("cluster not configured"))
+	}
+	tk := "account:" + namespace + "/" + name
+	ver := grantStamps{ns: s.grantVersion(a.Namespace)}
+	if failed, ok := s.accountFails.Get(verdictKey(tk, a)); ok && failed == ver {
+		return false, fmt.Errorf("%w: cluster access", model.ErrUnavailable)
+	}
+	sa, err := s.clusterF.SA()
+	if err != nil {
+		return false, unavailable(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), authorizeTimeout)
+	defer cancel()
+	ok, _, err := s.verdict(ctx, tk, a, func(ctx context.Context, attrs authzv1.ResourceAttributes) (bool, error) {
+		return sa.AccountMay(ctx, namespace, name, attrs)
+	})
+	if err != nil {
+		s.accountFails.Put(verdictKey(tk, a), ver)
+		return false, unavailable(err)
+	}
+	return ok, nil
 }
 
 // Tellable implements changeset.Authorizer: what id's token would read in

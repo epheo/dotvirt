@@ -64,7 +64,7 @@ func TestReadsOfOneObjectReturnItsOwnDocument(t *testing.T) {
 		}
 		return rec.Body.String()
 	}
-	sibling := []string{"team-a-prod", "name: db", "cores: 8", "cache", "db-prod", "5432"}
+	sibling := []string{"team-a-prod", "name: db", "cores: 8", "cache", "db-prod", "opens 5432"}
 
 	// Download manifest: the VM's own document, or the whole file.
 	if got := read(tenantToken, "/api/vms/team-a-dev/web/manifest", http.StatusOK, sibling...); got != vmManifest("team-a-dev", "web", 2) {

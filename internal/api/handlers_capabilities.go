@@ -249,8 +249,8 @@ func (s *Server) namespaceCaps(ctx context.Context, sc scope, ns string) model.N
 	// then what the caller could author is weighed apart, and only said. A
 	// removal is held back by neither, as the gate weighs it.
 	rule := s.tenantKindRule()
-	off, offKnown := s.desktopsOff(ns, un)
-	var listsGrants bool
+	off, offKnown := s.desktopsOff(sc.proj, ns, un)
+	var told bool
 	var held [2]model.ObjectCaps
 	var undeclarable [2]bool
 	for i, d := range []struct {
@@ -269,7 +269,7 @@ func (s *Server) namespaceCaps(ctx context.Context, sc scope, ns string) model.N
 		fields = append(fields, capField{&d.dst.Delete, kindAction(verbDelete, d.kind, ns)})
 	}
 	if off && offKnown {
-		fields = append(fields, capField{&listsGrants, kindAction(verbList, model.KindRB, ns)})
+		fields = append(fields, capField{&told, tellsDesktopsOn(ns)})
 	}
 	s.fill(ctx, sc.id, sc.cluster, fields)
 	var could bool
@@ -278,7 +278,7 @@ func (s *Server) namespaceCaps(ctx context.Context, sc scope, ns string) model.N
 		could = could || authors
 		out.DesktopsHeld = out.DesktopsHeld || undeclarable[i] && authors
 	}
-	out.DesktopsOff = off && offKnown && (could || listsGrants)
+	out.DesktopsOff = off && offKnown && (could || told)
 	out.DesktopsUnknown = !offKnown && could
 	out.RepoRead = s.readsRepo(ctx, sc, ns) == nil
 	out.Project.RepoRead = s.readsRepo(ctx, sc, "") == nil
@@ -291,16 +291,15 @@ func (s *Server) namespaceCaps(ctx context.Context, sc scope, ns string) model.N
 	return out
 }
 
-// desktopsOff reports whether desktops are not on in ns, as the gate reads
-// it. known is false where the platform repo could not say: that offers no
-// pool or desktop, and says only that it could not be read, the cause logged.
-// Nothing is weighed without a platform repo, nor where the cluster serves
-// neither kind.
-func (s *Server) desktopsOff(ns string, un map[model.Kind]bool) (off, known bool) {
-	if s.cfg.PlatformRepo == "" || un[model.KindVdiPool] && un[model.KindVdiInstance] {
+// desktopsOff reports whether desktops are not on in ns, a namespace of
+// proj, as the gate reads it. known is false where that could not be read:
+// that offers no pool or desktop, and says only so, the cause logged.
+// Nothing is weighed where the cluster serves neither kind.
+func (s *Server) desktopsOff(proj project.ProjectInfo, ns string, un map[model.Kind]bool) (off, known bool) {
+	if un[model.KindVdiPool] && un[model.KindVdiInstance] {
 		return false, true
 	}
-	on, err := s.draft.DesktopsOn(s.platformProject(), ns)
+	on, err := s.draft.DesktopsOn(proj, ns)
 	if err != nil {
 		log.Printf("api: desktops: whether they are on in %s: %v", ns, err)
 		return true, false
@@ -311,11 +310,13 @@ func (s *Server) desktopsOff(ns string, un map[model.Kind]bool) (off, known bool
 // desktopsCaps answers the desktops route over each namespace of project full
 // as handleDesktopsOn weighs it: DeskuBe served, the whole project in view or
 // any namespace claimable, and the gate's accesses allowed. DesktopsOn is
-// what Kubernetes shows the caller: the namespace's desktop grant, told only
-// to one who may list rolebindings there, the others' namespaces being
-// DesktopsUnseen; DesktopsUnserved is told with it. None of the three names
-// a namespace hidden from the caller, whatever it may list there. Run after
-// projectCaps, whose SyncAccess it reads.
+// the gate's answer, told only to one who may ask Kubernetes it there
+// (tellsDesktopsOn), and asked only then; the others' namespaces are
+// DesktopsUnseen. DesktopsUnserved is told with it. None of the three names
+// a namespace hidden from the caller, whatever it may list there. A
+// namespace on by a grant the platform repo does not hold waits on nothing,
+// said only where on is told. Run after projectCaps, whose SyncAccess it
+// reads.
 func (s *Server) desktopsCaps(ctx context.Context, sc scope, full project.ProjectInfo, out *model.ProjectCaps) {
 	if s.unserved(ctx, model.KindVdiPool)[model.KindVdiPool] {
 		return
@@ -327,16 +328,23 @@ func (s *Server) desktopsCaps(ctx context.Context, sc scope, full project.Projec
 		if !visible && !whole {
 			continue
 		}
-		on, unserved, need, err := s.draft.DesktopsNeeds(s.platformProject(), full, ns)
+		unserved, need, err := s.draft.DesktopsNeeds(s.platformProject(), full, ns)
+		told := visible && s.capable(ctx, id, c, tellsDesktopsOn(ns))
+		var on bool
+		if told {
+			var onErr error
+			if on, onErr = s.draft.DesktopsOn(full, ns); onErr != nil {
+				log.Printf("api: desktops: whether they are on in %s: %v", ns, onErr)
+			}
+		}
 		if visible {
-			listed := s.capable(ctx, id, c, kindAction(verbList, model.KindRB, ns))
 			switch {
-			case !listed:
+			case !told:
 				out.DesktopsUnseen = append(out.DesktopsUnseen, ns)
 			case on:
 				out.DesktopsOn = append(out.DesktopsOn, ns)
 			}
-			if listed && unserved {
+			if told && unserved {
 				out.DesktopsUnserved = append(out.DesktopsUnserved, ns)
 			}
 		}
@@ -352,7 +360,7 @@ func (s *Server) desktopsCaps(ctx context.Context, sc scope, full project.Projec
 		}
 		switch {
 		case errors.Is(err, changeset.ErrDesktopsUngranted):
-			if out.SyncAccess {
+			if out.SyncAccess && !on {
 				out.DesktopsUngranted = append(out.DesktopsUngranted, ns)
 			}
 		case s.needsAllowed(ctx, id, c, need, err):

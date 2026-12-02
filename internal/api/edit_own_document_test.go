@@ -229,7 +229,9 @@ func TestRestoreToAReaderOfTheObjectAloneIsItsOwnDocument(t *testing.T) {
 		},
 	)
 	s, store := teamAServer(t, repo, false)
-	leaks := []string{"team-a-prod", "vault-keys", "5432", "runbook", "name: db", "cores: 8", "cache", "batch"}
+	// Each is text only a hidden document holds: a bare number could be in
+	// any commit hash the view names.
+	leaks := []string{"team-a-prod", "vault-keys", "opens 5432", "runbook", "name: db", "cores: 8", "cache", "batch"}
 	restore := func(token, vm, hash string) (int, string) {
 		t.Helper()
 		rec := do(s, token, http.MethodPost, "/api/vms/team-a-dev/"+vm+"/restore", `{"hash":"`+hash+`"}`)

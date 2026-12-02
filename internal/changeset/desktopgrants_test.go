@@ -138,7 +138,7 @@ func TestGrantsAreAskedAgainstGitAndWhatRuns(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			r := &rbac{}
-			c := newTestCoordinator(t, false).WithTenantKinds(desktopKinds).WithDesktops(tc.live)
+			c := newTestCoordinator(t, false).WithSyncNamespace("openshift-gitops").WithTenantKinds(desktopKinds).WithDesktops(tc.live)
 			c.UseAuthorizer(r)
 			id := auth.Identity{Username: "alice"}
 			for _, w := range []struct{ resource, name, yaml string }{
@@ -178,7 +178,7 @@ func TestFirstOwnerAndNewSubjectsAskTheWriter(t *testing.T) {
 		known:    true,
 	}
 	r := &rbac{}
-	c := newTestCoordinator(t, false).WithTenantKinds(desktopKinds).WithDesktops(live)
+	c := newTestCoordinator(t, false).WithSyncNamespace("openshift-gitops").WithTenantKinds(desktopKinds).WithDesktops(live)
 	c.UseAuthorizer(r)
 	commits, err := c.ObjectHistory(proj, []model.Kind{model.KindVdiInstance}, "team-a", "solo", 10, true)
 	if err != nil || len(commits) != 2 {
