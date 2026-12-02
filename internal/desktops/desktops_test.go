@@ -908,3 +908,37 @@ func TestNoSessionYetIsALastActiveStillAtReady(t *testing.T) {
 		}
 	}
 }
+
+// The class names, and what a desktop runs with of its class, are told only
+// once their kind has synced: nil and unknown before. A desktop's own
+// placement reads as canonical JSON, so DeskuBe's equal ones compare equal.
+func TestClassReadsWaitForTheirKind(t *testing.T) {
+	s, _ := newSnapshot(t)
+	if s.ClassNames() != nil {
+		t.Fatal("class names told before the classes synced")
+	}
+	if _, _, _, _, known := s.LiveClass(GVRInstance, "team-a", "alice"); known {
+		t.Fatal("a desktop's class told before the desktops synced")
+	}
+	for _, tb := range []cache.Store{s.classes, s.instances} {
+		if err := tb.Replace(nil, ""); err != nil {
+			t.Fatal(err)
+		}
+	}
+	mustAdd(t, s.classes, obj("", "workstation", map[string]any{"spec": map[string]any{"image": "quay.io/deskube/desktop:1"}}))
+	if got := s.ClassNames(); !slices.Equal(got, []string{"workstation"}) {
+		t.Fatalf("class names = %v", got)
+	}
+	d := desktop("team-a", "alice", nil)
+	spec := d.Object["spec"].(map[string]any)
+	spec["nestedSandboxes"] = true
+	spec["placement"] = map[string]any{"priorityClassName": "low", "nodeSelector": map[string]any{"gpu": "yes"}}
+	mustAdd(t, s.instances, d)
+	class, sandboxes, placement, runs, known := s.LiveClass(GVRInstance, "team-a", "alice")
+	if !known || !runs || class != spec["className"] || !sandboxes || placement != `{"nodeSelector":{"gpu":"yes"},"priorityClassName":"low"}` {
+		t.Errorf("alice runs %q %v %q (runs %v, known %v)", class, sandboxes, placement, runs, known)
+	}
+	if _, _, _, runs, known := s.LiveClass(GVRInstance, "team-a", "ghost"); runs || !known {
+		t.Errorf("a desktop that does not run: runs %v, known %v", runs, known)
+	}
+}

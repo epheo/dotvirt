@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"slices"
 	"strings"
+	"sync"
 
 	"github.com/epheo/dotvirt/internal/auth"
 	"github.com/epheo/dotvirt/internal/changeset"
@@ -42,6 +43,14 @@ func (s *Server) handleCapabilities(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		writeJSON(w, model.Capabilities{Desktops: &caps})
+		return
+	}
+	if ns := r.URL.Query().Get("classes"); ns != "" {
+		sc, ok := s.resolveProject(w, r, byNamespace(ns))
+		if !ok {
+			return
+		}
+		writeJSON(w, model.Capabilities{Classes: &model.ClassCaps{Namespace: ns, Usable: s.usableClasses(r.Context(), sc, ns)}})
 		return
 	}
 	if ns := r.URL.Query().Get("namespace"); ns != "" {
@@ -280,9 +289,6 @@ func (s *Server) namespaceCaps(ctx context.Context, sc scope, ns string) model.N
 	}
 	out.DesktopsOff = off && offKnown && (could || told)
 	out.DesktopsUnknown = !offKnown && could
-	if !off && (out.DesktopPool.Create || out.Desktop.Create) {
-		out.DesktopClasses = s.usableClasses(ctx, sc, ns)
-	}
 	out.RepoRead = s.readsRepo(ctx, sc, ns) == nil
 	out.Project.RepoRead = s.readsRepo(ctx, sc, "") == nil
 	out.Project.TemplateEdit, _ = s.projectAuthor(ctx, sc.id, sc.cluster, sc.proj.Namespaces)
@@ -311,8 +317,9 @@ func (s *Server) desktopsOff(proj project.ProjectInfo, ns string, un map[model.K
 }
 
 // usableClasses are the classes the caller and sc's project's sync account
-// may both use in ns, as the gate asks of a pool or a desktop naming one;
-// nil for a caller who may not list classes, or while they are loading.
+// may both use in ns, as the gate asks of a pool or a desktop naming one:
+// nil for a caller who may not list classes, while they are loading, or
+// when a review failed, so the form names none it cannot vouch for.
 func (s *Server) usableClasses(ctx context.Context, sc scope, ns string) []string {
 	if s.desktops == nil || !s.capable(ctx, sc.id, sc.cluster, kindAction(verbList, model.KindVdiClass, "")) {
 		return nil
@@ -321,13 +328,33 @@ func (s *Server) usableClasses(ctx context.Context, sc scope, ns string) []strin
 	if names == nil {
 		return nil
 	}
-	out := []string{}
-	for _, class := range names {
-		mine := s.capable(ctx, sc.id, sc.cluster, action{{Verb: "use", Group: desktops.Group, Resource: desktops.GVRClass.Resource, Namespace: ns, Name: class}})
-		if !mine {
+	acts := make([]action, len(names))
+	for i, class := range names {
+		acts[i] = action{{Verb: "use", Group: desktops.Group, Resource: desktops.GVRClass.Resource, Namespace: ns, Name: class}}
+	}
+	mine := s.capableAll(ctx, sc.id, sc.cluster, acts)
+	syncs := make([]bool, len(names))
+	failed := make([]bool, len(names))
+	var wg sync.WaitGroup
+	sem := make(chan struct{}, authConcurrency)
+	for i, class := range names {
+		if !mine[i] {
 			continue
 		}
-		if sync, err := s.draft.ClassUsable(sc.proj, ns, class); err == nil && sync {
+		wg.Go(func() {
+			sem <- struct{}{}
+			defer func() { <-sem }()
+			ok, err := s.draft.ClassUsable(sc.proj, ns, class)
+			syncs[i], failed[i] = ok, err != nil
+		})
+	}
+	wg.Wait()
+	out := []string{}
+	for i, class := range names {
+		if failed[i] {
+			return nil
+		}
+		if mine[i] && syncs[i] {
 			out = append(out, class)
 		}
 	}

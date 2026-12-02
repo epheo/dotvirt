@@ -478,7 +478,7 @@ func fileAccess(rule KindRule, proj project.ProjectInfo, idx declaredIndex, ch f
 		need = append(need, a...)
 		need = append(need, desktopGrants(o, held, ch.live)...)
 		if desk {
-			need = append(need, classUse(o, held)...)
+			need = append(need, classUse(o, classBaseOf(o, held, ch.live))...)
 		}
 		var had []string
 		if inFile {

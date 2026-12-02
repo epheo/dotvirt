@@ -2,13 +2,12 @@ import { CLASS_FIRST, CLASS_UNUSABLE } from '#lib/desktopstage.js';
 import { CLUSTER_NS } from '#lib/gates.js';
 import { FirstDesktopClassName } from '#lib/model.gen.js';
 import { platformChange } from '#lib/platformchange.svelte.js';
-import { caps } from '#lib/state/caps.svelte.js';
+import { api } from '#lib/api.js';
 import { desktops } from '#lib/state/desktops.svelte.js';
 
 // The classes a new pool's or desktop's form picks from: those the caller
 // reads, by name, that it and the project's sync account may use in
-// namespace once its capabilities say so, or null where it may not list
-// them. Where it reads none, DeskuBe's own may be on its way, staged in the
+// namespace once the server says so, or null where it may not list them. Where it reads none, DeskuBe's own may be on its way, staged in the
 // caller's platform draft or proposed in their PR: a pool or a desktop may
 // name it already, as DeskuBe makes its desktops once the class exists. The
 // class git holds for an object being edited stays offered: keeping it asks
@@ -19,10 +18,27 @@ export function classOffer(namespace: () => string, held: () => string = () => '
 			? desktops.value.classes.map((c) => c.name)
 			: null,
 	);
-	const usable = $derived(namespace() ? (caps.ns(namespace())?.desktopClasses ?? null) : null);
-	const known = $derived(
-		read && usable ? read.filter((c) => usable.includes(c) || c === held()) : read,
-	);
+	// Asked per namespace picked, never per row: each class is two reviews.
+	let usable = $state<string[] | null>(null);
+	$effect(() => {
+		const ns = namespace();
+		usable = null;
+		if (!ns) return;
+		let current = true;
+		api.classCapabilities(ns).then(
+			(c) => {
+				if (current) usable = c.classes?.usable ?? null;
+			},
+			() => {},
+		);
+		return () => {
+			current = false;
+		};
+	});
+	const known = $derived.by(() => {
+		const may = usable;
+		return read && may ? read.filter((c) => may.includes(c) || c === held()) : read;
+	});
 	const empty = $derived(read?.length === 0);
 	// Classes there, none of them usable here.
 	const withheld = $derived(!!read?.length && known?.length === 0);

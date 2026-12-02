@@ -457,10 +457,15 @@ func TestNamingAClassAsksUseOnIt(t *testing.T) {
 
 	r := &rbac{}
 	co, proj, _, _ := desktopsOnRig(t, true, r)
-	co.UseAuthorizer(&accountRights{Authorizer: r, may: func(string) bool { return true }, uses: func(class string) bool { return class != "gpu" }})
+	// The sync account uses every class but gpu, and never creates one.
+	co.UseAuthorizer(&accountRights{Authorizer: r, may: func(string) bool { return true }, uses: func(class string) bool { return class != "gpu" && class != "" }})
 	_, err := co.StageCreate(id, proj, draft.ResourceDesktopPool, json.RawMessage(`{"namespace":"team-a","name":"render","class":"gpu","seats":2}`))
-	if !errors.Is(err, ErrClassUnusable) || !strings.Contains(err.Error(), "gpu in team-a, as Argo CD applies it: a cluster admin labels a ClusterRole granting use on it dotvirt.io/aggregate-to-tenant-desktops") {
+	if !errors.Is(err, ErrClassUnusable) || !strings.Contains(err.Error(), "it names class gpu, which it may not use in team-a: a cluster admin grants that use, by a ClusterRole labelled dotvirt.io/aggregate-to-tenant-desktops") {
 		t.Errorf("a class the sync account may not use: %v", err)
+	}
+	_, err = co.StageUpdateManifest(id, proj, "desktop", "team-a", "solo", model.UpdateManifestRequest{YAML: soloManifest("", soloSpec+"  nestedSandboxes: true\n")})
+	if !errors.Is(err, ErrClassUnusable) || !strings.HasSuffix(err.Error(), "name a class that sets it") {
+		t.Errorf("a desktop's own sandboxes, by who may create classes: %v, want refused for Argo CD's account", err)
 	}
 	r.refuse(func(a Access) bool { return a.Resource == "vdiclasses" })
 	_, err = co.StageCreate(id, proj, draft.ResourceDesktopPool, json.RawMessage(`{"namespace":"team-a","name":"render","class":"gpu","seats":2}`))
@@ -578,5 +583,31 @@ func TestDesktopsOnIsTheSyncAccountsRight(t *testing.T) {
 	bare.UseAuthorizer(unasked)
 	if on, err := bare.DesktopsOn(shop, "db"); on || err != nil || len(unasked.asked) != 0 {
 		t.Errorf("no sync account: on=%v %v, asked %q; want off, unasked", on, err, unasked.asked)
+	}
+}
+
+// Adopting a pool or a desktop asks no use of the class it runs with: Argo
+// CD's first apply keeps it, and DeskuBe asks nothing then. While what runs
+// is not known, git holds nothing of it, and its class is asked.
+func TestAdoptingADesktopKeepsItsClass(t *testing.T) {
+	carol := model.Adoptable{
+		Namespace: "team-a", Name: "carol", Kind: model.KindVdiInstance.Kind, Path: model.KindVdiInstance.RepoPath("team-a", "carol"),
+		Manifest: []byte(strings.ReplaceAll(soloManifest("", "  className: cad\n  owner: carol\n"), "name: solo", "name: carol")),
+	}
+	for _, c := range []struct {
+		name string
+		live runningDesktops
+		want error
+	}{
+		{"running cad", runningDesktops{classes: map[string]string{"team-a/carol": "cad"}, known: true}, nil},
+		{"what runs unknown", runningDesktops{}, ErrClassUnusable},
+	} {
+		r := &rbac{}
+		co, proj, _, _ := desktopsOnRig(t, true, r)
+		co.WithDesktops(c.live)
+		co.UseAuthorizer(&accountRights{Authorizer: r, may: func(string) bool { return true }, uses: func(string) bool { return false }})
+		if _, err := co.AdoptObject(auth.Identity{Username: "alice"}, proj, carol); !errors.Is(err, c.want) || c.want == nil && err != nil {
+			t.Errorf("%s: adopted %v, want %v", c.name, err, c.want)
+		}
 	}
 }

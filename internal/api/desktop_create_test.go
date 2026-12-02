@@ -370,19 +370,26 @@ func TestDeclaredDesktopsResyncAlone(t *testing.T) {
 	}
 }
 
-// A new pool's or desktop's form picks from the classes its maker and the
-// project's sync account may both use there, told only to who may make one
-// there and list the classes.
+// A new pool's or desktop's form asks which classes its maker and the
+// project's sync account may both use there: none where the sync account may
+// use none, null to who may not list the classes.
 func TestDesktopFormsOfferTheUsableClasses(t *testing.T) {
-	s := deskServer(t, desktopKinds, true, nil)
-	for token, want := range map[string][]string{
-		"picker":       {"workstation"},
-		"picker-nouse": {},
-		"author":       nil,
-	} {
-		c := decodeBody[model.Capabilities](t, do(s, token, http.MethodGet, "/api/capabilities?namespace=team-a-dev", "")).Namespace
-		if c == nil || !slices.Equal(c.DesktopClasses, want) || (c.DesktopClasses == nil) != (want == nil) {
-			t.Errorf("%s is offered %#v, want %#v", token, c, want)
+	for _, on := range []bool{true, false} {
+		s := deskServer(t, desktopKinds, on, nil)
+		for token, want := range map[string][]string{
+			"picker":       {"workstation"},
+			"picker-nouse": {},
+			"author":       nil,
+		} {
+			if !on && want != nil {
+				want = []string{}
+			}
+			rec := do(s, token, http.MethodGet, "/api/capabilities?classes=team-a-dev", "")
+			wantStatus(t, rec, http.StatusOK)
+			c := decodeBody[model.Capabilities](t, rec).Classes
+			if c == nil || c.Namespace != "team-a-dev" || !slices.Equal(c.Usable, want) || (c.Usable == nil) != (want == nil) {
+				t.Errorf("sync account on=%v, %s is offered %+v, want %#v", on, token, c, want)
+			}
 		}
 	}
 }

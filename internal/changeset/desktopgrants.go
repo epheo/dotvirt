@@ -1,6 +1,9 @@
 package changeset
 
 import (
+	"encoding/json"
+	"k8s.io/apimachinery/pkg/runtime/schema"
+
 	"reflect"
 
 	"github.com/epheo/dotvirt/internal/desktops"
@@ -21,6 +24,7 @@ import (
 type DesktopsLive interface {
 	LiveOwner(namespace, name string) (owner string, known bool)
 	LiveSubjects(namespace, name string) (subjects []model.DesktopSubject, known bool)
+	LiveClass(kind schema.GroupVersionResource, namespace, name string) (class string, sandboxes bool, placement string, runs, known bool)
 }
 
 // claimVerbs are the verbs of DeskuBe's claim user role, which a desktop's
@@ -101,27 +105,71 @@ func desktopGrants(o object, held map[string]any, live DesktopsLive) []Access {
 	return nil
 }
 
-// classUse is what DeskuBe's class policy asks of whoever writes o, a staged
-// pool or desktop, beside held, git's (nil for none): use on the class it
-// names, by name in its namespace, where git holds another or none; and, for
-// a desktop that turns on nested sandboxes or sets a placement git does not
-// hold, create on VdiClasses, cluster wide, as writing them in a class takes.
-func classUse(o object, held map[string]any) []Access {
-	spec, _ := o.body["spec"].(map[string]any)
+// classBase is what DeskuBe's class policy weighs a write of a pool or a
+// desktop against: its class, and a desktop's own nested sandboxes and
+// placement (canonical JSON, "" unset).
+type classBase struct {
+	class     string
+	sandboxes bool
+	placement string
+}
+
+// classBaseOf is o as it runs, DeskuBe's old object: none where it does not
+// run, or where Argo replaces it, a create then. While the snapshot may be
+// behind it is held, what git holds (nil for none).
+func classBaseOf(o object, held map[string]any, live DesktopsLive) classBase {
+	if replaced(o) {
+		return classBase{}
+	}
+	gvr := desktops.GVRPool
+	if o.kind == model.KindVdiInstance {
+		gvr = desktops.GVRInstance
+	}
+	if live != nil {
+		if class, sandboxes, placement, runs, known := live.LiveClass(gvr, o.ref.Namespace, o.ref.Name); known {
+			if !runs {
+				return classBase{}
+			}
+			return classBase{class: class, sandboxes: sandboxes, placement: placement}
+		}
+	}
 	was, _ := held["spec"].(map[string]any)
+	class, _ := was["className"].(string)
+	return classBase{class: class, sandboxes: was["nestedSandboxes"] == true, placement: canonicalJSON(was["placement"])}
+}
+
+// classUse is what DeskuBe's class policy asks of whoever writes o, a staged
+// pool or desktop, over base: use on the class it names, by name in its
+// namespace, where base holds another or none; and, for a desktop that turns
+// on nested sandboxes or sets a placement base does not hold, create on
+// VdiClasses, cluster wide, as writing them in a class takes.
+func classUse(o object, base classBase) []Access {
+	spec, _ := o.body["spec"].(map[string]any)
 	var need []Access
-	if class, _ := spec["className"].(string); class != "" && class != was["className"] {
+	if class, _ := spec["className"].(string); class != "" && class != base.class {
 		need = append(need, Access{Verb: verbUse, Group: desktops.Group, Resource: desktops.GVRClass.Resource, Namespace: o.ref.Namespace, Name: class})
 	}
 	if o.kind != model.KindVdiInstance {
 		return need
 	}
-	sandboxes := spec["nestedSandboxes"] == true && was["nestedSandboxes"] != true
-	placed := spec["placement"] != nil && !reflect.DeepEqual(spec["placement"], was["placement"])
-	if sandboxes || placed {
+	sandboxes := spec["nestedSandboxes"] == true && !base.sandboxes
+	placement := canonicalJSON(spec["placement"])
+	if sandboxes || placement != "" && placement != base.placement {
 		need = append(need, Access{Verb: verbCreate, Group: desktops.Group, Resource: desktops.GVRClass.Resource})
 	}
 	return need
+}
+
+// canonicalJSON is v as JSON with sorted keys, "" for none.
+func canonicalJSON(v any) string {
+	if v == nil {
+		return ""
+	}
+	out, err := json.Marshal(v)
+	if err != nil {
+		return ""
+	}
+	return string(out)
 }
 
 // sameSubjects compares two lists as DeskuBe does, an unset one empty.

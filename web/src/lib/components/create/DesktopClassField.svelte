@@ -50,8 +50,10 @@
 		</select>
 		{#if offer.withheld}
 			<span class={HELP}>
-				Each class asks use on it, here. A cluster admin grants it: a ClusterRole granting use on
-				the class, labelled {TENANT_DESKTOPS_AGGREGATE}: "true".
+				Each class asks use on it, here, of you and of the project's account Argo CD applies as. A
+				cluster admin grants it: a ClusterRole granting use on the class, labelled
+				{TENANT_DESKTOPS_AGGREGATE}: "true" for every namespace with desktops on, or bound in this
+				one alone.
 			</span>
 		{/if}
 	{:else}

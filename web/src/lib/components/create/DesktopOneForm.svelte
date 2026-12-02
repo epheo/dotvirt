@@ -101,7 +101,8 @@
 		return stageReasons({
 			guard,
 			place: held === CHECKING ? '' : held,
-			cls: offer.reason,
+			// One made of an image alone names no class, and asks no use.
+			cls: was?.image && !request.class ? '' : offer.reason,
 			who: request.owner || was ? '' : PICK_OWNER,
 			fields,
 		});
