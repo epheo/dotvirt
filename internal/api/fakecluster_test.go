@@ -149,11 +149,12 @@ func (fc *fakeCluster) called(method, path string) bool {
 }
 
 // syncWritesPools is a sar under which team-a's sync account, in syncNS,
-// may create pools in namespaces: desktops are on there.
+// may create pools and use every class in namespaces: desktops are on there.
 func syncWritesPools(syncNS string, namespaces ...string) func(string, *authzv1.ResourceAttributes) bool {
 	return func(user string, a *authzv1.ResourceAttributes) bool {
+		writes := a.Verb == "create" && a.Resource == "vdipools" || a.Verb == "use" && a.Resource == "vdiclasses"
 		return user == "system:serviceaccount:"+syncNS+":dotvirt-p-team-a" &&
-			a.Verb == "create" && a.Group == "vdi.desku.be" && a.Resource == "vdipools" && slices.Contains(namespaces, a.Namespace)
+			writes && a.Group == "vdi.desku.be" && slices.Contains(namespaces, a.Namespace)
 	}
 }
 
@@ -797,6 +798,11 @@ func (d *planeDraft) DesktopsNeeds(project.ProjectInfo, project.ProjectInfo, str
 // fails with desktopsErr when set.
 func (d *planeDraft) DesktopsOn(_ project.ProjectInfo, ns string) (bool, error) {
 	return !slices.Contains(d.desktopsOff, ns), d.desktopsErr
+}
+
+// ClassUsable lets every class be used wherever desktops are on.
+func (d *planeDraft) ClassUsable(proj project.ProjectInfo, ns, _ string) (bool, error) {
+	return d.DesktopsOn(proj, ns)
 }
 
 // Grants declares none: a test of who a project grants runs a real

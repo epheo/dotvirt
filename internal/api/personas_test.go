@@ -90,6 +90,7 @@ func personaRoles(t *testing.T, platform string) map[string][]rbacv1.PolicyRule 
 		t.Fatal(err)
 	}
 	defer func() { _ = f.Close() }()
+	var parts []rbacv1.PolicyRule
 	dec := utilyaml.NewYAMLOrJSONDecoder(f, 4096)
 	for {
 		var r rbacv1.ClusterRole
@@ -101,7 +102,12 @@ func personaRoles(t *testing.T, platform string) map[string][]rbacv1.PolicyRule 
 		if r.Name != "" {
 			roles[r.Name] = r.Rules
 		}
+		if r.Labels[tenancy.TenantDesktopsAggregate] == "true" {
+			parts = append(parts, r.Rules...)
+		}
 	}
+	// Kubernetes fills the aggregate from the roles labelled into it.
+	roles[tenancy.TenantDesktopsRole] = parts
 	return roles
 }
 
@@ -146,6 +152,10 @@ func personaGrants(desktops bool) map[string]map[string][]string {
 	}
 }
 
+// platformClasses is the class role docs/personas.md has a platform label
+// into dotvirt-tenant-desktops: use on every class.
+var platformClasses = rbacv1.PolicyRule{Verbs: []string{"use"}, APIGroups: []string{"vdi.desku.be"}, Resources: []string{"vdiclasses"}}
+
 // deskubeAggregated are the rules DeskuBe aggregates into view, and so into
 // edit and admin: its pool, claim and desktop viewer roles, never its pairing
 // viewer, as a pending pairing carries its PIN.
@@ -166,6 +176,7 @@ func personaServer(t *testing.T, platform string, desktops bool) *Server {
 		for _, r := range []string{"view", "edit", "admin"} {
 			roles[r] = append(slices.Clone(roles[r]), deskubeAggregated...)
 		}
+		roles[tenancy.TenantDesktopsRole] = append(slices.Clone(roles[tenancy.TenantDesktopsRole]), platformClasses)
 	}
 	byToken := map[string][]personaGrant{}
 	for token, bound := range personaGrants(desktops) {

@@ -52,11 +52,17 @@ const TenantGatewayViewRole = "dotvirt-tenant-gateway-view"
 
 // TenantDesktopsRole is DeskuBe's pool and desktop writes, claim verbs and
 // pairing requests in a namespace with desktops on, which DeskuBe asks of
-// whoever sets a pool's subjects or a desktop's owner.
+// whoever sets a pool's subjects or a desktop's owner, and the class roles a
+// platform aggregates into it (TenantDesktopsAggregate).
 // Bound there to the subjects of the namespace's admin grant, its project's
 // sync account among them (DesktopsBinding). dotvirt ships it so no binding
 // names the prefix a DeskuBe install gives its own roles.
 const TenantDesktopsRole = "dotvirt-tenant-desktops"
+
+// TenantDesktopsAggregate labels a ClusterRole into TenantDesktopsRole: a
+// platform labels its class roles (use on vdiclasses, by name) with it, and
+// every namespace with desktops on may use those classes.
+const TenantDesktopsAggregate = "dotvirt.io/aggregate-to-tenant-desktops"
 
 // ProjectGrantRoles are the ClusterRoles a project grant in the platform repo
 // binds, the parts of the project personas: admin with TenantEgressRole,

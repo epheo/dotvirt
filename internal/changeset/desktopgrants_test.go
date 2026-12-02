@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"k8s.io/apimachinery/pkg/runtime/schema"
 	"sigs.k8s.io/yaml"
 
 	"github.com/epheo/dotvirt/internal/auth"
@@ -104,6 +105,7 @@ func TestGrantsAreWhatDeskuBeAsks(t *testing.T) {
 type runningDesktops struct {
 	owners   map[string]string
 	subjects map[string][]model.DesktopSubject
+	classes  map[string]string
 	known    bool
 }
 
@@ -112,6 +114,9 @@ func (f runningDesktops) LiveOwner(ns, name string) (string, bool) {
 }
 func (f runningDesktops) LiveSubjects(ns, name string) ([]model.DesktopSubject, bool) {
 	return f.subjects[ns+"/"+name], f.known
+}
+func (f runningDesktops) LiveClass(_ schema.GroupVersionResource, ns, name string) (string, bool, string, bool, bool) {
+	return f.classes[ns+"/"+name], false, "", f.classes[ns+"/"+name] != "", f.known
 }
 
 // A write that leaves an owner or subjects as git holds them and as they run
@@ -229,3 +234,71 @@ func TestFirstOwnerAndNewSubjectsAskTheWriter(t *testing.T) {
 }
 
 var desktopKinds = tenancy.Policy{Allowed: []tenancy.GroupKind{{Group: "vdi.desku.be", Kind: "VdiPool"}, {Group: "vdi.desku.be", Kind: "VdiInstance"}}}
+
+// classUse asks what DeskuBe's class policy asks over the object as it runs:
+// a class named anew, nested sandboxes turned on, a placement set or
+// changed; never one kept, nor one removed.
+func TestClassUseIsAskedOverWhatRuns(t *testing.T) {
+	desk := func(spec map[string]any) object {
+		return object{kind: model.KindVdiInstance, ref: model.ObjectRef{Kind: "VdiInstance", Namespace: "team-a", Name: "solo"}, body: map[string]any{"spec": spec}}
+	}
+	use := func(class string) []Access {
+		return []Access{{Verb: verbUse, Group: "vdi.desku.be", Resource: "vdiclasses", Namespace: "team-a", Name: class}}
+	}
+	create := []Access{{Verb: verbCreate, Group: "vdi.desku.be", Resource: "vdiclasses"}}
+	near := map[string]any{"nodeSelector": map[string]any{"zone": "a"}, "priorityClassName": "low"}
+	far := map[string]any{"nodeSelector": map[string]any{"zone": "b"}}
+	runs := classBase{class: "cad", sandboxes: true, placement: canonicalJSON(near)}
+	for name, c := range map[string]struct {
+		spec map[string]any
+		base classBase
+		want []Access
+	}{
+		"a new desktop naming a class": {map[string]any{"className": "cad"}, classBase{}, use("cad")},
+		"its class kept":               {map[string]any{"className": "cad", "nestedSandboxes": true, "placement": near}, runs, nil},
+		"its class changed":            {map[string]any{"className": "gpu", "nestedSandboxes": true, "placement": near}, runs, use("gpu")},
+		"its class removed":            {map[string]any{"image": "quay.io/x:1"}, runs, nil},
+		"sandboxes turned on":          {map[string]any{"className": "cad", "nestedSandboxes": true}, classBase{class: "cad"}, create},
+		"sandboxes kept on":            {map[string]any{"className": "cad", "nestedSandboxes": true}, classBase{class: "cad", sandboxes: true}, nil},
+		"sandboxes turned off":         {map[string]any{"className": "cad"}, classBase{class: "cad", sandboxes: true}, nil},
+		"a placement set":              {map[string]any{"className": "cad", "placement": near}, classBase{class: "cad"}, create},
+		"a placement changed":          {map[string]any{"className": "cad", "nestedSandboxes": true, "placement": far}, runs, create},
+		"a placement kept, reordered":  {map[string]any{"className": "cad", "nestedSandboxes": true, "placement": map[string]any{"priorityClassName": "low", "nodeSelector": map[string]any{"zone": "a"}}}, runs, nil},
+		"a placement removed":          {map[string]any{"className": "cad", "nestedSandboxes": true}, runs, nil},
+	} {
+		if got := classUse(desk(c.spec), c.base); !slices.Equal(got, c.want) {
+			t.Errorf("%s: asked %+v, want %+v", name, got, c.want)
+		}
+	}
+	// A pool weighs its class alone.
+	pool := object{kind: model.KindVdiPool, ref: model.ObjectRef{Kind: "VdiPool", Namespace: "team-a", Name: "lab"}, body: map[string]any{"spec": map[string]any{"className": "cad", "placement": near}}}
+	if got := classUse(pool, classBase{class: "cad"}); len(got) != 0 {
+		t.Errorf("a pool keeping its class asked %+v", got)
+	}
+}
+
+// What runs is DeskuBe's old object: a class kept there asks nothing, whatever
+// git holds; one that does not run, or that Argo replaces, is a create; while
+// what runs is not known, git's version stands in for it.
+func TestClassBaseIsWhatRuns(t *testing.T) {
+	o := object{kind: model.KindVdiPool, ref: model.ObjectRef{Kind: "VdiPool", Namespace: "team-a", Name: "lab"}, body: map[string]any{"spec": map[string]any{"className": "cad"}}}
+	held := map[string]any{"spec": map[string]any{"className": "office"}}
+	running := runningDesktops{classes: map[string]string{"team-a/lab": "cad"}, known: true}
+	if b, _ := classBaseOf(o, held, running); b.class != "cad" {
+		t.Errorf("running cad, git office: base %+v, want what runs", b)
+	}
+	if b, _ := classBaseOf(o, held, runningDesktops{known: true}); b.class != "" {
+		t.Errorf("not running: base %+v, want none", b)
+	}
+	if b, known := classBaseOf(o, held, runningDesktops{}); b.class != "office" || !known {
+		t.Errorf("behind: base %+v, want git's", b)
+	}
+	if _, known := classBaseOf(o, nil, runningDesktops{}); known {
+		t.Error("behind, and git holds none: known, want unknown")
+	}
+	forced := o
+	forced.body = map[string]any{"metadata": map[string]any{"annotations": map[string]any{"argocd.argoproj.io/sync-options": "Replace=true"}}, "spec": o.body["spec"]}
+	if b, _ := classBaseOf(forced, held, running); b.class != "" {
+		t.Errorf("replaced by Argo: base %+v, want none", b)
+	}
+}

@@ -60,7 +60,10 @@
 	let owners = $state<DesktopSubject[]>(was?.owner ? [{ kind: 'User', name: was.owner }] : []);
 	let cls = $state(was?.class ?? '');
 	let running = $state(was ? was.running : true);
-	const offer = classOffer();
+	const offer = classOffer(
+		() => namespace,
+		() => was?.class ?? '',
+	);
 
 	// Made of a class alone: a class carries what its image needs to run,
 	// which a bare image would leave unset. One made of an image is its
@@ -98,7 +101,8 @@
 		return stageReasons({
 			guard,
 			place: held === CHECKING ? '' : held,
-			cls: offer.reason,
+			// One made of an image alone names no class, and asks no use.
+			cls: was?.image && !request.class ? '' : offer.reason,
 			who: request.owner || was ? '' : PICK_OWNER,
 			fields,
 		});

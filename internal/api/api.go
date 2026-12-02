@@ -192,6 +192,9 @@ type Draft interface {
 	// DesktopsOn reports whether desktops are on in ns, a namespace of proj:
 	// the one answer the gate refuses a pool or a desktop by.
 	DesktopsOn(proj project.ProjectInfo, ns string) (bool, error)
+	// ClassUsable reports whether proj's sync account may use class in ns,
+	// as the gate asks of a pool or a desktop naming it.
+	ClassUsable(proj project.ProjectInfo, ns, class string) (bool, error)
 	// Grants are the RoleBindings commitProj, the platform repo, declares in
 	// namespaces: who a project already grants, read from git alone.
 	Grants(commitProj project.ProjectInfo, namespaces []string) ([]changeset.Grant, error)

@@ -50,6 +50,20 @@ export interface Capabilities {
   cluster?: ClusterCaps;
   namespace?: NamespaceCaps;
   desktops?: DesktopCaps;
+  classes?: ClassCaps;
+}
+/**
+ * ClassCaps are the classes a new pool or desktop in Namespace may name, its
+ * form's alone to ask.
+ */
+export interface ClassCaps {
+  namespace: string;
+  /**
+   * Usable are those the caller and the project's sync account, which Argo
+   * CD applies as, may both use there; null where the caller may not list
+   * classes or a review failed.
+   */
+  usable: string[] | null;
 }
 /**
  * DesktopCaps are the acts on one desktop, and those on Claim, the claim

@@ -11,6 +11,17 @@ type Capabilities struct {
 	Cluster   *ClusterCaps   `json:"cluster,omitempty"`
 	Namespace *NamespaceCaps `json:"namespace,omitempty"`
 	Desktops  *DesktopCaps   `json:"desktops,omitempty"`
+	Classes   *ClassCaps     `json:"classes,omitempty"`
+}
+
+// ClassCaps are the classes a new pool or desktop in Namespace may name, its
+// form's alone to ask.
+type ClassCaps struct {
+	Namespace string `json:"namespace"`
+	// Usable are those the caller and the project's sync account, which Argo
+	// CD applies as, may both use there; null where the caller may not list
+	// classes or a review failed.
+	Usable []string `json:"usable" tstype:"string[] | null"`
 }
 
 // DesktopCaps are the acts on one desktop, and those on Claim, the claim

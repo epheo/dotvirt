@@ -13,7 +13,9 @@ package desktops
 import (
 	"cmp"
 	"context"
+	"encoding/json"
 	"log"
+	"maps"
 	"net/url"
 	"slices"
 	"strings"
@@ -454,6 +456,38 @@ func (s *Snapshot) LiveOwner(namespace, name string) (owner string, known bool) 
 	return d.Owner, true
 }
 
+// LiveClass is what DeskuBe's class policy weighs a write of the pool or the
+// desktop of kind namespace/name against, as it runs: its className, and a
+// desktop's own nestedSandboxes and placement (canonical JSON, "" unset).
+// runs is false for none; known is false while the kind may be behind.
+func (s *Snapshot) LiveClass(kind schema.GroupVersionResource, namespace, name string) (class string, sandboxes bool, placement string, runs, known bool) {
+	if !s.Fresh(kind) {
+		return "", false, "", false, false
+	}
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	switch kind {
+	case GVRPool:
+		p, ok := s.pools.Rows[namespace+"/"+name]
+		return p.Class, false, "", ok, true
+	case GVRInstance:
+		d, ok := s.instances.Rows[namespace+"/"+name]
+		return d.Class, d.Sandboxes, d.Placement, ok, true
+	}
+	return "", false, "", false, false
+}
+
+// canonical is raw as JSON with sorted keys, "" for none: two placements
+// compare equal as DeskuBe compares them, whatever wrote them.
+func canonical(raw json.RawMessage) string {
+	var v any
+	if len(raw) == 0 || json.Unmarshal(raw, &v) != nil || v == nil {
+		return ""
+	}
+	out, _ := json.Marshal(v)
+	return string(out)
+}
+
 // LiveSubjects are the subjects of pool namespace/name as it runs, none for
 // no such pool; known is false while the pools may be behind.
 func (s *Snapshot) LiveSubjects(namespace, name string) (subjects []model.DesktopSubject, known bool) {
@@ -517,6 +551,16 @@ func (s *Snapshot) PoolDesktops(namespace, name string) (desks []string, ok bool
 	}
 	slices.Sort(desks)
 	return desks, true
+}
+
+// ClassNames are the classes, sorted; nil while their watch may be behind.
+func (s *Snapshot) ClassNames() []string {
+	if !s.Fresh(GVRClass) {
+		return nil
+	}
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return slices.Sorted(maps.Keys(s.classes.Rows))
 }
 
 // NamingClass is every desktop and every pool naming class, sorted, as a
@@ -737,6 +781,8 @@ type instanceDoc struct {
 		Running     *bool                       `json:"running"`
 		IdleTimeout *metav1.Duration            `json:"idleTimeout"`
 		Resources   corev1.ResourceRequirements `json:"resources"`
+		Sandboxes   bool                        `json:"nestedSandboxes"`
+		Placement   json.RawMessage             `json:"placement"`
 	} `json:"spec"`
 	Status struct {
 		Phase        string               `json:"phase"`
@@ -790,6 +836,8 @@ func decodeInstance(u *unstructured.Unstructured) (model.Desktop, bool) {
 		Pooled:       PoolHeld(u),
 		ClaimUID:     u.GetLabels()[claimUIDLabel],
 		Links:        webLinks(doc.Status.Links),
+		Sandboxes:    doc.Spec.Sandboxes,
+		Placement:    canonical(doc.Spec.Placement),
 	}
 	var ready string
 	for _, c := range doc.Status.Conditions {

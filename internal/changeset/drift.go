@@ -157,7 +157,7 @@ func (c *Coordinator) AdoptObjects(id auth.Identity, proj project.ProjectInfo, w
 		// So are pools and desktops where desktops are not on. Told to who may
 		// create them there: the route kept those alone.
 		if k == model.KindVdiPool || k == model.KindVdiInstance {
-			err := c.desktopsAreOn(proj, []string{o.Namespace})
+			err := c.desktopsAreOn(proj, []string{o.Namespace}, nil)
 			if errors.Is(err, ErrDesktopsOff) {
 				off = err
 				continue
@@ -226,7 +226,7 @@ func (c *Coordinator) Resync(ctx context.Context, id auth.Identity, proj project
 		return model.ResyncResult{}, err
 	}
 	if kind != model.KindVM {
-		if err := c.desktopsAreOn(proj, []string{namespace}); err != nil {
+		if err := c.desktopsAreOn(proj, []string{namespace}, need); err != nil {
 			return model.ResyncResult{}, err
 		}
 	}

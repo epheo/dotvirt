@@ -409,6 +409,9 @@ func TestDesktopObjectRoutes(t *testing.T) {
 			return true
 		}
 		desk := a.Group == desktops.Group && a.Namespace == "team-a-dev" && (a.Resource == "vdipools" || a.Resource == "vdiinstances")
+		if a.Resource == "vdiclasses" && a.Verb == "use" && a.Namespace == "team-a-dev" && token != poolsOnly {
+			return true
+		}
 		switch token {
 		case owner:
 			return a.Namespace == "team-a-dev"

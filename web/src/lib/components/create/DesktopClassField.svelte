@@ -7,6 +7,8 @@
 	import { PLATFORM_PROJECT } from '#lib/state/drafts.svelte.js';
 	import { FIELD, HELP, LABEL } from './sheet.svelte.js';
 
+	const TENANT_DESKTOPS_AGGREGATE = 'dotvirt.io/aggregate-to-tenant-desktops';
+
 	// The class desktops are made of, picked from the classes the caller
 	// reads, or DeskuBe's own once staged or proposed where none exists
 	// (FirstClassNotice adds it). A caller who may not list classes types one
@@ -44,8 +46,16 @@
 		</span>
 	{:else if offer.none}
 		<select {id} class={FIELD} disabled>
-			<option value="">No class yet</option>
+			<option value="">{offer.withheld ? 'No class may be used here' : 'No class yet'}</option>
 		</select>
+		{#if offer.withheld}
+			<span class={HELP}>
+				Each class asks use on it, here, of you and of the project's account Argo CD applies as. A
+				cluster admin grants it: a ClusterRole granting use on the class, labelled
+				{TENANT_DESKTOPS_AGGREGATE}: "true" for every namespace with desktops on, or bound in this
+				one alone.
+			</span>
+		{/if}
 	{:else}
 		<select {id} class="{FIELD} font-mono" bind:value>
 			<option value="">Pick a class</option>

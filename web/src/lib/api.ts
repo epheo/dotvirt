@@ -462,6 +462,9 @@ export const api = {
 		get<gen.Event[]>(`/api/desktops/${enc(namespace)}/${enc(name)}/events`),
 	desktopHomes: (namespace: string, pool: string) =>
 		get<gen.DesktopHomes>(`/api/desktoppools/${enc(namespace)}/${enc(pool)}/homes`),
+	// The classes a new pool or desktop in namespace may name: its form's alone.
+	classCapabilities: (namespace: string) =>
+		get<gen.Capabilities>(`/api/capabilities${qs({ classes: namespace })}`),
 	// The acts on one desktop in namespace, and on claim, the claim holding it.
 	desktopCapabilities: (namespace: string, desktop: string, claim = '') =>
 		get<gen.Capabilities>(`/api/capabilities${qs({ desktops: namespace, desktop, claim })}`),

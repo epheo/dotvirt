@@ -198,6 +198,11 @@ type Desktop struct {
 	Sync       SyncStatus `json:"sync,omitempty"`
 	Health     string     `json:"health,omitempty"`
 	SyncError  string     `json:"syncError,omitempty"`
+	// Sandboxes and Placement are its own spec.nestedSandboxes, and its
+	// spec.placement as canonical JSON ("" when unset): what DeskuBe's class
+	// policy weighs a write of it against. Never sent.
+	Sandboxes bool   `json:"-"`
+	Placement string `json:"-"`
 }
 
 // DesktopClaim is a person's claim on a desktop: through a pool, or on one

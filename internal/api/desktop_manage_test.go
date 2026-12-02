@@ -50,7 +50,7 @@ func manageServer(t *testing.T, on bool, src *desktopsSource) *Server {
 		fc.sar = syncWritesPools("openshift-gitops", "team-a-dev")
 	}
 	fc.ssar = func(token string, a *authzv1.ResourceAttributes) bool {
-		desk := a.Group == desktops.Group && a.Namespace == "team-a-dev" && (a.Resource == "vdipools" || a.Resource == "vdiinstances" || a.Resource == "vdiclaims")
+		desk := a.Group == desktops.Group && a.Namespace == "team-a-dev" && (a.Resource == "vdipools" || a.Resource == "vdiinstances" || a.Resource == "vdiclaims" || a.Resource == "vdiclasses" && a.Verb == "use")
 		switch token {
 		case adminToken:
 			return true

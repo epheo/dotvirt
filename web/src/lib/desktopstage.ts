@@ -5,6 +5,7 @@
 const GUARD_STALE = 'Reinstall the guard first';
 const GUARD_MISSING = 'Install the guard first';
 export const CLASS_FIRST = 'Add a class first';
+export const CLASS_UNUSABLE = 'No class may be used here';
 export const PICK_CLAIMERS = 'Pick who may claim one';
 export const PICK_OWNER = 'Pick its owner';
 

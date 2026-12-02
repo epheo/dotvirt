@@ -6,6 +6,7 @@ import (
 	"slices"
 
 	"github.com/epheo/dotvirt/internal/auth"
+	"github.com/epheo/dotvirt/internal/desktops"
 	"github.com/epheo/dotvirt/internal/draft"
 	"github.com/epheo/dotvirt/internal/model"
 	"github.com/epheo/dotvirt/internal/netgen"
@@ -41,21 +42,39 @@ var ErrDesktopsOff = fmt.Errorf("%w: desktops are not on", model.ErrInvalid)
 // they are not: Argo CD's own controllers may not write pools. The portal
 // label is no part of it: desktops run without it, only no portal links them.
 func (c *Coordinator) DesktopsOn(proj project.ProjectInfo, ns string) (bool, error) {
+	return c.syncMay(proj, Access{Verb: verbCreate, Group: model.KindVdiPool.Group, Resource: model.KindVdiPool.Plural, Namespace: ns})
+}
+
+// ErrClassUnusable refuses a pool or a desktop the project's sync account,
+// which Argo CD applies as, may not write as staged: DeskuBe's class policy
+// would refuse its apply.
+var ErrClassUnusable = fmt.Errorf("%w: the project's sync account may not apply it", model.ErrInvalid)
+
+// ClassUsable reports whether proj's sync account may use class in ns: name
+// it on a pool or a desktop there, which DeskuBe asks of Argo CD's apply.
+// Desktops off, it may not.
+func (c *Coordinator) ClassUsable(proj project.ProjectInfo, ns, class string) (bool, error) {
+	return c.syncMay(proj, Access{Verb: verbUse, Group: desktops.Group, Resource: desktops.GVRClass.Resource, Namespace: ns, Name: class})
+}
+
+// syncMay reports whether proj's sync account may make a: none without one.
+func (c *Coordinator) syncMay(proj project.ProjectInfo, a Access) (bool, error) {
 	account, ok := tenancy.SyncAccount(proj.Name)
 	if !ok || c.syncNS == "" {
 		return false, nil
 	}
 	if c.authz == nil {
-		return false, fmt.Errorf("%w: no authorizer is configured, so whether desktops are on cannot be read", model.ErrUnavailable)
+		return false, fmt.Errorf("%w: no authorizer is configured, so what the project's sync account may do cannot be read", model.ErrUnavailable)
 	}
-	return c.authz.AccountMay(c.syncNS, account, Access{Verb: verbCreate, Group: model.KindVdiPool.Group, Resource: model.KindVdiPool.Plural, Namespace: ns})
+	return c.authz.AccountMay(c.syncNS, account, a)
 }
 
 // desktopsAreOn refuses a write to proj of a pool or a desktop in one of
-// namespaces where desktops are not on. The gate asks it past the caller's
-// rights, so whether desktops are on goes only to whoever may write one
-// there, as the capabilities tell it only to who may list rolebindings.
-func (c *Coordinator) desktopsAreOn(proj project.ProjectInfo, namespaces []string) error {
+// namespaces where desktops are not on, and one naming a class, by the use on
+// it need holds, that the project's sync account may not use there. The gate
+// asks it past the caller's rights, so either goes only to whoever may write
+// one there.
+func (c *Coordinator) desktopsAreOn(proj project.ProjectInfo, namespaces []string, need []Access) error {
 	if proj.Name == project.PlatformName {
 		return nil
 	}
@@ -66,6 +85,22 @@ func (c *Coordinator) desktopsAreOn(proj project.ProjectInfo, namespaces []strin
 			return err
 		case !on:
 			return fmt.Errorf("%w for %s: a platform admin turns them on from the project's Configure tab", ErrDesktopsOff, ns)
+		}
+	}
+	for _, a := range need {
+		if a.Group != desktops.Group || a.Resource != desktops.GVRClass.Resource {
+			continue
+		}
+		may, err := c.syncMay(proj, a)
+		switch {
+		case err != nil:
+			return err
+		case may:
+		case a.Verb == verbUse:
+			return fmt.Errorf("%w: it names class %s, which it may not use in %s: a cluster admin grants that use, by a ClusterRole labelled %s: \"true\" for every namespace with desktops on, or bound in %s alone where only some may use it",
+				ErrClassUnusable, a.Name, a.Namespace, tenancy.TenantDesktopsAggregate, a.Namespace)
+		default:
+			return fmt.Errorf("%w: a desktop's own spec.nestedSandboxes or spec.placement takes create on VdiClasses, which it does not hold: name a class that sets it", ErrClassUnusable)
 		}
 	}
 	return nil

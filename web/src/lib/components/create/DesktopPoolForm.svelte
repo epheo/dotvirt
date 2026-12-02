@@ -72,7 +72,10 @@
 	let idleTimeout = $state(was?.idleTimeout ?? '');
 	let claimers = $state<DesktopSubject[]>(was?.subjects ?? []);
 	let closed = $state(!!was?.closed);
-	const offer = classOffer();
+	const offer = classOffer(
+		() => namespace,
+		() => was?.class ?? '',
+	);
 
 	const request = $derived.by((): DesktopPoolCreate => {
 		const req: DesktopPoolCreate = {
