@@ -849,7 +849,7 @@ func TestADashboardsStatusIsRead(t *testing.T) {
 	mustAdd(t, s.claims, obj("team-a", "carol", map[string]any{
 		"metadata": map[string]any{"name": "carol", "namespace": "team-a", "creationTimestamp": "2026-11-28T08:00:00Z"},
 		"spec":     map[string]any{"poolName": "lab", "user": "carol"},
-		"status":   map[string]any{"phase": "Waiting", "position": int64(1), "releaseAt": "2026-12-01T00:00:00Z"},
+		"status":   map[string]any{"phase": "Waiting", "position": int64(1), "releaseAt": "2026-12-01T00:00:00Z", "reason": "QuotaExceeded"},
 	}))
 	o := s.Overview(everything("team-a"), nil)
 	got := o.Desktops[0]
@@ -865,7 +865,7 @@ func TestADashboardsStatusIsRead(t *testing.T) {
 	if c.IdleTimeout != "30m0s" || c.Size == nil || c.Size.CPU != 2 || c.Size.Memory != 4<<30 || len(c.Size.GPU) != 1 || c.Size.GPU["nvidia.com/gpu"] != 1 {
 		t.Fatalf("class = %+v %+v", c, c.Size)
 	}
-	if cl := o.Claims[0]; cl.Created != "2026-11-28T08:00:00Z" || cl.ReleaseAt != "2026-12-01T00:00:00Z" || cl.Position != 1 {
+	if cl := o.Claims[0]; cl.Created != "2026-11-28T08:00:00Z" || cl.ReleaseAt != "2026-12-01T00:00:00Z" || cl.Position != 1 || cl.Reason != "QuotaExceeded" {
 		t.Fatalf("claim = %+v", cl)
 	}
 	if err := s.instances.Update(desktop("team-a", "brave", map[string]any{"sessionState": "free"})); err != nil {

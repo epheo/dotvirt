@@ -1,13 +1,14 @@
 <script lang="ts">
 	import { untrack, type Snippet } from 'svelte';
-	import { api, type DesktopCreate, type DesktopSubject } from '#lib/api.js';
+	import { api, type DesktopCreate, type DesktopSubject, type NamespaceQuota } from '#lib/api.js';
 	import { classOffer } from '#lib/classoffer.svelte.js';
 	import { allDesktops } from '#lib/desktops.js';
 	import { guardReason, PICK_OWNER, stageReasons } from '#lib/desktopstage.js';
 	import { clusterGate, desktopGitGate, desktopPlaceHeld, desktopsOffPlace } from '#lib/gates.js';
 	import { adminObjects } from '#lib/state/adminobjects.svelte.js';
 	import { CHECKING } from '#lib/state/caps.svelte.js';
-	import { action } from '#lib/resource.svelte.js';
+	import { quotaShort } from '#lib/quotafit.js';
+	import { action, resource } from '#lib/resource.svelte.js';
 	import { desktops } from '#lib/state/desktops.svelte.js';
 	import { inventory } from '#lib/state/inventory.svelte.js';
 	import { ui, type DesktopInitial } from '#lib/state/ui.svelte.js';
@@ -60,6 +61,18 @@
 	let owners = $state<DesktopSubject[]>(was?.owner ? [{ kind: 'User', name: was.owner }] : []);
 	let cls = $state(was?.class ?? '');
 	let running = $state(was ? was.running : true);
+	// What the namespace's quotas leave for one more desktop, running.
+	const quotas = resource<NamespaceQuota[]>(
+		() => namespace,
+		() => api.quotas({ namespace }),
+	);
+	const short = $derived(
+		quotaShort(
+			quotas.failed ? [] : (quotas.data ?? []),
+			desktops.value?.classes.find((c) => c.name === cls.trim())?.size,
+			was ? 0 : 1,
+		),
+	);
 	const offer = classOffer(
 		() => namespace,
 		() => was?.class ?? '',
@@ -192,6 +205,12 @@
 
 		<FirstClassNotice {offer} />
 		<DesktopClassField id="dd-class" bind:value={cls} {offer} />
+		{#if short.length}
+			<p class="text-xs text-warn-ink">
+				{namespace}'s quota has no room for it, running: {short.join('; ')}. DeskuBe holds back what
+				is past it until there is room.
+			</p>
+		{/if}
 
 		<label class="flex items-center gap-2 text-[13px] text-ink">
 			<input type="checkbox" bind:checked={running} class="size-4" />

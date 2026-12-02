@@ -126,6 +126,28 @@ describe('pools', () => {
 	});
 });
 
+describe('quota', () => {
+	it('says a desktop a quota holds back waits, in DeskuBe words, whatever its phase', () => {
+		const held = (reason: string) =>
+			desktopState(
+				desktop('a', {
+					phase: 'Starting',
+					conditions: [
+						{ type: 'Ready', status: 'False', reason: 'Aggregate' },
+						{ type: 'PodReady', status: 'False', reason, message: 'CPU in team-a-dev' },
+					],
+				}),
+			);
+		expect(held('QuotaExceeded')).toMatchObject({
+			tone: 'warn',
+			label: 'Waiting for room',
+			message: 'CPU in team-a-dev',
+		});
+		expect(held('QuotaUnmet')).toMatchObject({ tone: 'warn', label: 'Held by its quota' });
+		expect(held('ImagePullBackOff')).toMatchObject({ tone: 'info', label: 'Starting' });
+	});
+});
+
 describe('restart', () => {
 	const noClass = [{ type: 'Ready', status: 'False', reason: 'ClassNotFound' }];
 	it('is said beside the phase, never in its place', () => {

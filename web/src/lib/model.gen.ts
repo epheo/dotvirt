@@ -760,6 +760,11 @@ export interface DesktopClaim {
   position?: number /* int32 */;
   message?: string;
   /**
+   * Reason is DeskuBe's word for why it waits: QuotaExceeded where the
+   * namespace's quota has no room for its desktop.
+   */
+  reason?: string;
+  /**
    * LastUsed is when the claim got its desktop, or was last started or
    * stopped: where a pool's release counts from.
    */

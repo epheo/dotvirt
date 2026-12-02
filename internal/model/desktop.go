@@ -222,6 +222,9 @@ type DesktopClaim struct {
 	Phase    string `json:"phase,omitempty"` // Waiting | Bound | Refused
 	Position int32  `json:"position,omitempty"`
 	Message  string `json:"message,omitempty"`
+	// Reason is DeskuBe's word for why it waits: QuotaExceeded where the
+	// namespace's quota has no room for its desktop.
+	Reason string `json:"reason,omitempty"`
 	// LastUsed is when the claim got its desktop, or was last started or
 	// stopped: where a pool's release counts from.
 	LastUsed string `json:"lastUsed,omitempty"`

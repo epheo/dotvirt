@@ -5,6 +5,7 @@
 		type DesktopAssignment,
 		type DesktopPoolCreate,
 		type DesktopSubject,
+		type NamespaceQuota,
 	} from '#lib/api.js';
 	import { classOffer } from '#lib/classoffer.svelte.js';
 	import { POOL_NAME_HINT, poolRefusals } from '#lib/desktopspec.js';
@@ -13,7 +14,8 @@
 	import { clusterGate, desktopGitGate, desktopPlaceHeld, desktopsOffPlace } from '#lib/gates.js';
 	import { adminObjects } from '#lib/state/adminobjects.svelte.js';
 	import { CHECKING } from '#lib/state/caps.svelte.js';
-	import { action } from '#lib/resource.svelte.js';
+	import { quotaShort } from '#lib/quotafit.js';
+	import { action, resource } from '#lib/resource.svelte.js';
 	import { desktops } from '#lib/state/desktops.svelte.js';
 	import { inventory } from '#lib/state/inventory.svelte.js';
 	import { ui, type DesktopInitial } from '#lib/state/ui.svelte.js';
@@ -72,6 +74,18 @@
 	let idleTimeout = $state(was?.idleTimeout ?? '');
 	let claimers = $state<DesktopSubject[]>(was?.subjects ?? []);
 	let closed = $state(!!was?.closed);
+	// What the namespace's quotas leave for the seats it adds, all running.
+	const quotas = resource<NamespaceQuota[]>(
+		() => namespace,
+		() => api.quotas({ namespace }),
+	);
+	const short = $derived(
+		quotaShort(
+			quotas.failed ? [] : (quotas.data ?? []),
+			desktops.value?.classes.find((c) => c.name === cls.trim())?.size,
+			(seats ?? 0) - (was?.seats ?? 0),
+		),
+	);
 	const offer = classOffer(
 		() => namespace,
 		() => was?.class ?? '',
@@ -207,6 +221,13 @@
 				{/if}
 			</div>
 		</div>
+
+		{#if short.length}
+			<p class="text-xs text-warn-ink">
+				{namespace}'s quota has no room for its seats, all running: {short.join('; ')}. DeskuBe
+				holds back what is past it until there is room.
+			</p>
+		{/if}
 
 		<fieldset class="min-w-0">
 			<legend class="mb-2 {LABEL}">Mode</legend>
