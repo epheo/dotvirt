@@ -295,3 +295,4 @@ func (f scopeOnly) ClusterScoped(group, kind string) bool                     { 
 func (scopeOnly) ProjectNamespace(string) (bool, bool)                        { return false, true }
 func (scopeOnly) Tellable(auth.Identity, []model.ObjectRef) []model.ObjectRef { return nil }
 func (scopeOnly) ReadsRepo(auth.Identity, project.ProjectInfo) bool           { return true }
+func (scopeOnly) AccountMay(string, string, Access) (bool, error)             { return false, nil }

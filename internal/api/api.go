@@ -188,11 +188,10 @@ type Draft interface {
 	SyncAccessNeeds(commitProj, target project.ProjectInfo) ([]changeset.Access, error)
 	PublishingNeeds(commitProj, target project.ProjectInfo, pt changeset.PublishTarget) (changeset.PublishPlan, []changeset.Access, error)
 	PublishNamespaceNeeds(commitProj, target project.ProjectInfo, pt changeset.PublishTarget) ([]changeset.Access, error)
-	DesktopsNeeds(commitProj, target project.ProjectInfo, ns string) (on, unserved bool, need []changeset.Access, err error)
-	// DesktopsOn reports whether commitProj, the platform repo, turns
-	// desktops on in ns: the one answer the gate refuses a pool or a desktop
-	// by.
-	DesktopsOn(commitProj project.ProjectInfo, ns string) (bool, error)
+	DesktopsNeeds(commitProj, target project.ProjectInfo, ns string) (unserved bool, need []changeset.Access, err error)
+	// DesktopsOn reports whether desktops are on in ns, a namespace of proj:
+	// the one answer the gate refuses a pool or a desktop by.
+	DesktopsOn(proj project.ProjectInfo, ns string) (bool, error)
 	// Grants are the RoleBindings commitProj, the platform repo, declares in
 	// namespaces: who a project already grants, read from git alone.
 	Grants(commitProj project.ProjectInfo, namespaces []string) ([]changeset.Grant, error)

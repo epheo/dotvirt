@@ -28,6 +28,7 @@ func (allowAll) ClusterScoped(string, string) bool                              
 func (allowAll) ProjectNamespace(string) (bool, bool)                               { return false, true }
 func (allowAll) Tellable(_ auth.Identity, refs []model.ObjectRef) []model.ObjectRef { return refs }
 func (allowAll) ReadsRepo(auth.Identity, project.ProjectInfo) bool                  { return true }
+func (allowAll) AccountMay(string, string, Access) (bool, error)                    { return true, nil }
 
 // rbac grants every access deny does not, recording what it was asked.
 type rbac struct {
@@ -39,6 +40,7 @@ type rbac struct {
 func (*rbac) ClusterScoped(string, string) bool                           { return false }
 func (*rbac) Tellable(auth.Identity, []model.ObjectRef) []model.ObjectRef { return nil }
 func (*rbac) ReadsRepo(auth.Identity, project.ProjectInfo) bool           { return true }
+func (*rbac) AccountMay(string, string, Access) (bool, error)             { return true, nil }
 
 // ProjectNamespace reads the test projects' namespaces: alpha, beta, gamma.
 func (*rbac) ProjectNamespace(ns string) (bool, bool) {

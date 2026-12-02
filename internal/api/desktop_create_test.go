@@ -17,7 +17,6 @@ import (
 	"github.com/epheo/dotvirt/internal/draft"
 	"github.com/epheo/dotvirt/internal/git"
 	"github.com/epheo/dotvirt/internal/model"
-	"github.com/epheo/dotvirt/internal/netgen"
 	"github.com/epheo/dotvirt/internal/tasks"
 	"github.com/epheo/dotvirt/pkg/tenancy"
 )
@@ -45,14 +44,13 @@ func deskServer(t *testing.T, kinds tenancy.Policy, on bool, rs changeset.Resync
 		"team-a-dev/desktop-pools/eng.yaml": poolManifest("eng", 2),
 	})
 	merged := map[string]string{"desktop-classes/office.yaml": classManifest("office", 1)}
-	if on {
-		path, grant := desktopsOnFile(t)
-		merged[path] = grant
-	}
 	platform, _, _ := seedCommits(t, map[string]string{"side.yaml": "x: 1\n"}, merged)
 	fc := newFakeCluster(t)
 	fc.namespaces[0].Annotations["dotvirt.io/repo"] = tenant
 	fc.readsVMs = func(token, ns string) bool { return ns == "team-a-dev" }
+	if on {
+		fc.sar = syncWritesPools("team-a-dev")
+	}
 	fc.ssar = func(token string, a *authzv1.ResourceAttributes) bool {
 		desk := a.Group == desktops.Group
 		switch token {
@@ -74,23 +72,11 @@ func deskServer(t *testing.T, kinds tenancy.Policy, on bool, rs changeset.Resync
 		t.Fatal(err)
 	}
 	repos := git.NewRepoSet(t.Context(), "", "", nil, false, nil, time.Hour)
-	co := changeset.New(store, repos, nil, rs, nil, nil, "main", "dotvirt/proposed").WithTenantKinds(kinds).WithPlatformRepo(platform)
+	co := changeset.New(store, repos, nil, rs, nil, nil, "main", "dotvirt/proposed").WithSyncNamespace("openshift-gitops").WithTenantKinds(kinds).WithPlatformRepo(platform)
 	s := desktopsServerWith(t, fc, &desktopsSource{held: true}, co, Config{BaseBranch: "main", TenantKinds: kinds, PlatformRepo: platform})
 	co.UseAuthorizer(s)
 	co.WithDesktops(s.desktops)
 	return s
-}
-
-// desktopsOnFile is the platform repo's file turning desktops on in
-// team-a-dev.
-func desktopsOnFile(t *testing.T) (path, content string) {
-	t.Helper()
-	path, grant, err := netgen.DesktopsManifest(netgen.RoleBindingSpec{Namespace: "team-a-dev", Project: "team-a",
-		Kept: []netgen.Subject{{Kind: "User", APIGroup: "rbac.authorization.k8s.io", Name: "alice"}}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	return path, string(grant)
 }
 
 const (

@@ -379,9 +379,9 @@ export interface ProjectCaps {
    */
   desktops?: string[];
   /**
-   * DesktopsOn are the namespaces whose desktop grant git holds, told only
-   * to a caller who may list rolebindings there; DesktopsUnseen are those
-   * where the caller may not.
+   * DesktopsOn are the namespaces where the project's sync account may
+   * create pools, told only to a caller who may list rolebindings there;
+   * DesktopsUnseen are those where the caller may not.
    */
   desktopsOn?: string[];
   desktopsUnseen?: string[];

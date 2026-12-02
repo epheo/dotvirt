@@ -391,9 +391,8 @@ func TestDesktopObjectRoutes(t *testing.T) {
 		},
 		map[string]string{"team-a-dev/desktop-pools/lab.yaml": poolManifest("lab", 4)},
 	)
-	grantPath, grant := desktopsOnFile(t)
 	platform, pc, _ := seedCommits(t, map[string]string{"side.yaml": "x: 1\n"},
-		map[string]string{"desktop-classes/workstation.yaml": classManifest("workstation", 1), grantPath: grant},
+		map[string]string{"desktop-classes/workstation.yaml": classManifest("workstation", 1)},
 		map[string]string{"desktop-classes/workstation.yaml": classManifest("workstation", 2)},
 	)
 
@@ -404,6 +403,7 @@ func TestDesktopObjectRoutes(t *testing.T) {
 	fc := newFakeCluster(t)
 	fc.namespaces[0].Annotations["dotvirt.io/repo"] = repo
 	fc.readsVMs = func(token, ns string) bool { return token != adminToken && ns == "team-a-dev" }
+	fc.sar = syncWritesPools("team-a-dev")
 	fc.ssar = func(token string, a *authzv1.ResourceAttributes) bool {
 		if token == adminToken {
 			return true
@@ -446,7 +446,7 @@ func TestDesktopObjectRoutes(t *testing.T) {
 	}
 	repos := git.NewRepoSet(t.Context(), "", "", nil, false, nil, time.Hour)
 	kinds := tenancy.Policy{Allowed: []tenancy.GroupKind{{Group: desktops.Group, Kind: "VdiPool"}, {Group: desktops.Group, Kind: "VdiInstance"}}}
-	co := changeset.New(store, repos, nil, nil, nil, nil, "main", "dotvirt/proposed").WithTenantKinds(kinds).WithPlatformRepo(platform)
+	co := changeset.New(store, repos, nil, nil, nil, nil, "main", "dotvirt/proposed").WithSyncNamespace("openshift-gitops").WithTenantKinds(kinds).WithPlatformRepo(platform)
 	s := desktopsServerWith(t, fc, &desktopsSource{held: true}, co, Config{BaseBranch: "main", PlatformRepo: platform, TenantKinds: kinds})
 	co.UseAuthorizer(s)
 
@@ -702,7 +702,8 @@ func TestDesktopGrantsAskTheCallerWhatDeskuBeAsks(t *testing.T) {
 	}
 	repos := git.NewRepoSet(t.Context(), "", "", nil, false, nil, time.Hour)
 	kinds := tenancy.Policy{Allowed: []tenancy.GroupKind{{Group: desktops.Group, Kind: "VdiPool"}, {Group: desktops.Group, Kind: "VdiInstance"}}}
-	co := changeset.New(store, repos, nil, nil, nil, nil, "main", "dotvirt/proposed").WithTenantKinds(kinds)
+	fc.sar = syncWritesPools("team-a-dev")
+	co := changeset.New(store, repos, nil, nil, nil, nil, "main", "dotvirt/proposed").WithSyncNamespace("openshift-gitops").WithTenantKinds(kinds)
 	s := fc.server(co, Config{BaseBranch: "main", TenantKinds: kinds})
 	co.UseAuthorizer(s)
 

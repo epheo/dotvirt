@@ -3,6 +3,7 @@ package changeset
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"maps"
 	"slices"
 	"strings"
@@ -41,7 +42,7 @@ func TestStageDesktops(t *testing.T) {
 		"rbac/web/web-viewers.yaml": namedGrantYAML("web", "web-viewers", "view", user("dave")),
 	})
 	shop := project.ProjectInfo{Name: "shop", Namespaces: []string{"web"}}
-	if _, unserved, _, err := c.DesktopsNeeds(plat, shop, "web"); err != nil || unserved {
+	if unserved, _, err := c.DesktopsNeeds(plat, shop, "web"); err != nil || unserved {
 		t.Fatalf("a namespace git does not declare: unserved=%v %v, want no label to stage", unserved, err)
 	}
 	view, err := c.StageDesktops(auth.Identity{Username: "admin"}, plat, shop, "web")
@@ -81,9 +82,9 @@ func TestStageDesktopsLabelsTheNamespace(t *testing.T) {
 		"namespaces/web.yaml": []byte(webNamespace("")),
 	})
 	shop := project.ProjectInfo{Name: "shop", Namespaces: []string{"web"}}
-	on, unserved, need, err := c.DesktopsNeeds(plat, shop, "web")
-	if err != nil || on || !unserved {
-		t.Fatalf("on=%v unserved=%v %v, want off and unserved", on, unserved, err)
+	unserved, need, err := c.DesktopsNeeds(plat, shop, "web")
+	if err != nil || !unserved {
+		t.Fatalf("unserved=%v %v, want unserved", unserved, err)
 	}
 	if !slices.Contains(need, Access{Verb: verbUpdate, Resource: "namespaces", Name: "web"}) {
 		t.Errorf("needs %+v, want update on namespace web", need)
@@ -131,15 +132,15 @@ func TestDesktopsOnWithoutTheLabel(t *testing.T) {
 				path:                  grant,
 				"namespaces/web.yaml": []byte(webNamespace(c.labels)),
 			})
-			on, unserved, _, err := co.DesktopsNeeds(plat, shop, "web")
+			unserved, _, err := co.DesktopsNeeds(plat, shop, "web")
 			if c.want == "" {
-				if !on || unserved || !errors.Is(err, ErrDesktopsOn) {
-					t.Fatalf("on=%v unserved=%v %v, want on, served, ErrDesktopsOn", on, unserved, err)
+				if unserved || !errors.Is(err, ErrDesktopsOn) {
+					t.Fatalf("unserved=%v %v, want served, ErrDesktopsOn", unserved, err)
 				}
 				return
 			}
-			if !on || !unserved || err != nil {
-				t.Fatalf("on=%v unserved=%v %v, want on and unserved", on, unserved, err)
+			if !unserved || err != nil {
+				t.Fatalf("unserved=%v %v, want unserved", unserved, err)
 			}
 			view, err := co.StageDesktops(auth.Identity{Username: "admin"}, plat, shop, "web")
 			if err != nil {
@@ -204,9 +205,8 @@ func TestDesktopsOnceInGit(t *testing.T) {
 	}
 	c, plat := desktopsCoordinator(t, seed)
 	shop := project.ProjectInfo{Name: "shop", Namespaces: []string{"web"}}
-	on, _, _, err := c.DesktopsNeeds(plat, shop, "web")
-	if !errors.Is(err, ErrDesktopsOn) || !on {
-		t.Fatalf("all held: on=%v %v, want on, ErrDesktopsOn", on, err)
+	if _, _, err := c.DesktopsNeeds(plat, shop, "web"); !errors.Is(err, ErrDesktopsOn) {
+		t.Fatalf("all held: %v, want ErrDesktopsOn", err)
 	}
 
 	seed["rbac/web.yaml"] = grantYAML("web", "admin", user("alice"), user("bob"), syncSA("shop"))
@@ -250,11 +250,11 @@ func TestDesktopsRefusals(t *testing.T) {
 	})
 	shop := project.ProjectInfo{Name: "shop", Namespaces: []string{"web", "db"}}
 	for _, ns := range []string{"web", "db"} {
-		if _, _, _, err := c.DesktopsNeeds(plat, shop, ns); !errors.Is(err, ErrDesktopsUngranted) {
+		if _, _, err := c.DesktopsNeeds(plat, shop, ns); !errors.Is(err, ErrDesktopsUngranted) {
 			t.Errorf("%s: %v, want ErrDesktopsUngranted", ns, err)
 		}
 	}
-	if _, _, _, err := c.DesktopsNeeds(plat, shop, "elsewhere"); !errors.Is(err, model.ErrNotFound) {
+	if _, _, err := c.DesktopsNeeds(plat, shop, "elsewhere"); !errors.Is(err, model.ErrNotFound) {
 		t.Errorf("a namespace outside the project: %v", err)
 	}
 }
@@ -379,19 +379,24 @@ func desktopsOnRig(t *testing.T, on bool, rights Authorizer) (c *Coordinator, pr
 	last = head(t, work)
 	gitRun(t, work, "push", "-q", "origin", "main")
 
-	platform := map[string][]byte{"rbac/team-a.yaml": grantYAML("team-a", "admin", user("alice"))}
-	if on {
-		path, grant, err := netgen.DesktopsManifest(netgen.RoleBindingSpec{Namespace: "team-a", Project: "team-a", Kept: []netgen.Subject{user("alice")}})
-		if err != nil {
-			t.Fatal(err)
-		}
-		platform[path] = grant
-	}
-	c = newTestCoordinator(t, true).WithPlatformRepo(seedBareFiles(t, platform)).WithTenantKinds(tenancy.Policy{Allowed: []tenancy.GroupKind{
+	c = newTestCoordinator(t, true).WithSyncNamespace("openshift-gitops").WithTenantKinds(tenancy.Policy{Allowed: []tenancy.GroupKind{
 		{Group: "vdi.desku.be", Kind: "VdiPool"}, {Group: "vdi.desku.be", Kind: "VdiInstance"},
 	}})
-	c.UseAuthorizer(rights)
+	c.UseAuthorizer(&accountRights{Authorizer: rights, may: func(string) bool { return on }})
 	return c, project.ProjectInfo{Name: "team-a", Repo: bare}, first, last
+}
+
+// accountRights is rights but for a ServiceAccount's, which may answers by
+// namespace, recording each question.
+type accountRights struct {
+	Authorizer
+	may   func(ns string) bool
+	asked []string
+}
+
+func (r *accountRights) AccountMay(namespace, name string, a Access) (bool, error) {
+	r.asked = append(r.asked, fmt.Sprintf("%s/%s %s %s/%s in %s", namespace, name, a.Verb, a.Group, a.Resource, a.Namespace))
+	return r.may(a.Namespace), nil
 }
 
 // A pool, or a desktop made one by one, goes into git only where desktops
@@ -474,27 +479,34 @@ func TestDesktopsOffIsToldOnlyToTheirWriters(t *testing.T) {
 	}
 }
 
-// The Configure tab and the gate read one answer: the namespace's desktop
-// grant in the platform repo. The portal label is no part of it: db carries
-// it without the grant and stays off.
-func TestDesktopsOnIsTheGrantInGit(t *testing.T) {
+// Desktops are on where Kubernetes lets the project's sync account create
+// pools, whatever the platform repo holds: web's grant there is not on. With
+// no sync account they are off, and nothing is asked.
+func TestDesktopsOnIsTheSyncAccountsRight(t *testing.T) {
 	path, grant, err := netgen.DesktopsManifest(netgen.RoleBindingSpec{Namespace: "web", Project: "shop", Kept: []netgen.Subject{user("alice")}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	c, plat := desktopsCoordinator(t, map[string][]byte{
-		"rbac/web.yaml":      grantYAML("web", "admin", user("alice")),
-		path:                 grant,
-		"namespaces/db.yaml": []byte("apiVersion: v1\nkind: Namespace\nmetadata:\n  name: db\n  labels:\n    vdi.desku.be/desktops: enabled\n"),
-	})
+	c, _ := desktopsCoordinator(t, map[string][]byte{"rbac/web.yaml": grantYAML("web", "admin", user("alice")), path: grant})
+	rights := &accountRights{Authorizer: allowAll{}, may: func(ns string) bool { return ns == "db" }}
+	c.UseAuthorizer(rights)
 	shop := project.ProjectInfo{Name: "shop", Namespaces: []string{"web", "db"}}
-	for ns, want := range map[string]bool{"web": true, "db": false} {
-		on, err := c.DesktopsOn(plat, ns)
-		if err != nil || on != want {
-			t.Errorf("%s: on=%v %v, want %v", ns, on, err, want)
+	for _, ns := range []string{"web", "db"} {
+		if on, err := c.DesktopsOn(shop, ns); err != nil || on != (ns == "db") {
+			t.Errorf("%s: on=%v %v, want %v", ns, on, err, ns == "db")
 		}
-		if tab, _, _, _ := c.DesktopsNeeds(plat, shop, ns); tab != on {
-			t.Errorf("%s: the Configure tab reads on=%v, the gate %v", ns, tab, on)
-		}
+	}
+	if want := []string{
+		"openshift-gitops/dotvirt-p-shop create vdi.desku.be/vdipools in web",
+		"openshift-gitops/dotvirt-p-shop create vdi.desku.be/vdipools in db",
+	}; !slices.Equal(rights.asked, want) {
+		t.Errorf("asked %q, want %q", rights.asked, want)
+	}
+
+	bare := newTestCoordinator(t, false)
+	unasked := &accountRights{Authorizer: allowAll{}, may: func(string) bool { return true }}
+	bare.UseAuthorizer(unasked)
+	if on, err := bare.DesktopsOn(shop, "db"); on || err != nil || len(unasked.asked) != 0 {
+		t.Errorf("no sync account: on=%v %v, asked %q; want off, unasked", on, err, unasked.asked)
 	}
 }

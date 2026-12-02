@@ -1,6 +1,7 @@
 package api
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -56,6 +57,9 @@ type fakeCluster struct {
 	// readsVMs grants list on what a namespace shows, VMs first, in one namespace, the visibility
 	// probe, ahead of ssar.
 	readsVMs func(token, namespace string) bool
+	// sar decides a SubjectAccessReview of user, unless a route registered
+	// for it does; nil denies every one.
+	sar func(user string, a *authzv1.ResourceAttributes) bool
 	// ssarFail fails a review with the status it returns, ahead of the rest;
 	// 0 lets the review through.
 	ssarFail func(a *authzv1.ResourceAttributes) int
@@ -144,6 +148,15 @@ func (fc *fakeCluster) called(method, path string) bool {
 	return false
 }
 
+// syncWritesPools is a sar under which team-a's sync account may create
+// pools in namespaces: desktops are on there.
+func syncWritesPools(namespaces ...string) func(string, *authzv1.ResourceAttributes) bool {
+	return func(user string, a *authzv1.ResourceAttributes) bool {
+		return strings.HasPrefix(user, "system:serviceaccount:") && strings.HasSuffix(user, ":dotvirt-p-team-a") &&
+			a.Verb == "create" && a.Group == "vdi.desku.be" && a.Resource == "vdipools" && slices.Contains(namespaces, a.Namespace)
+	}
+}
+
 func writeObj(w http.ResponseWriter, v any) {
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(v)
@@ -219,6 +232,27 @@ func (fc *fakeCluster) serve(w http.ResponseWriter, r *http.Request) {
 		writeObj(w, authzv1.SelfSubjectAccessReview{
 			TypeMeta: metav1.TypeMeta{Kind: "SelfSubjectAccessReview", APIVersion: "authorization.k8s.io/v1"},
 			Status:   authzv1.SubjectAccessReviewStatus{Allowed: allow},
+		})
+		return
+	case "/apis/authorization.k8s.io/v1/subjectaccessreviews":
+		body, _ := io.ReadAll(r.Body)
+		obj, _, err := scheme.Codecs.UniversalDeserializer().Decode(body, nil, &authzv1.SubjectAccessReview{})
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		spec := obj.(*authzv1.SubjectAccessReview).Spec
+		fc.mu.Lock()
+		sar, own := fc.sar, fc.routes[r.Method+" "+r.URL.Path]
+		fc.mu.Unlock()
+		if own != nil {
+			r.Body = io.NopCloser(bytes.NewReader(body))
+			own(w, r)
+			return
+		}
+		writeObj(w, authzv1.SubjectAccessReview{
+			TypeMeta: metav1.TypeMeta{Kind: "SubjectAccessReview", APIVersion: "authorization.k8s.io/v1"},
+			Status:   authzv1.SubjectAccessReviewStatus{Allowed: sar != nil && sar(spec.User, spec.ResourceAttributes)},
 		})
 		return
 	case "/apis/authorization.k8s.io/v1/selfsubjectrulesreviews":
@@ -751,8 +785,8 @@ func (d *planeDraft) PublishingNeeds(project.ProjectInfo, project.ProjectInfo, c
 func (d *planeDraft) PublishNamespaceNeeds(project.ProjectInfo, project.ProjectInfo, changeset.PublishTarget) ([]changeset.Access, error) {
 	return nil, nil
 }
-func (d *planeDraft) DesktopsNeeds(project.ProjectInfo, project.ProjectInfo, string) (bool, bool, []changeset.Access, error) {
-	return false, false, nil, nil
+func (d *planeDraft) DesktopsNeeds(project.ProjectInfo, project.ProjectInfo, string) (bool, []changeset.Access, error) {
+	return false, nil, nil
 }
 
 // DesktopsOn reads desktops on wherever desktopsOff does not name, and

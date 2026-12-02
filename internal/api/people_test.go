@@ -79,6 +79,7 @@ func peopleServer(t *testing.T, served bool) (*Server, *fakeCluster) {
 		return false
 	}
 	fc.ssar = lists
+	fc.sar = syncWritesPools("team-a-dev")
 	kinds := []model.Kind{model.KindVdiPool, model.KindVdiInstance, model.KindVdiClass}
 	if served {
 		kinds = append(kinds, userKind, groupKind)
@@ -115,7 +116,7 @@ func peopleServer(t *testing.T, served bool) (*Server, *fakeCluster) {
 		t.Fatal(err)
 	}
 	repos := git.NewRepoSet(t.Context(), "", "", nil, false, nil, time.Hour)
-	co := changeset.New(store, repos, nil, nil, nil, nil, "main", "dotvirt/proposed").WithPlatformRepo(platform)
+	co := changeset.New(store, repos, nil, nil, nil, nil, "main", "dotvirt/proposed").WithSyncNamespace("openshift-gitops").WithPlatformRepo(platform)
 	s := desktopsServerWith(t, fc, &desktopsSource{}, co, Config{BaseBranch: "main", PlatformRepo: platform})
 	co.UseAuthorizer(s)
 	return s, fc

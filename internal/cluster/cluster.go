@@ -176,6 +176,22 @@ func (c *Client) Review(ctx context.Context, attrs authzv1.ResourceAttributes) (
 	return res.Status.Allowed, nil
 }
 
+// AccountMay reports whether ServiceAccount namespace/name may perform the
+// action attrs describe, via a SubjectAccessReview under this client's
+// identity. As Review, an error is returned, not read as "no".
+func (c *Client) AccountMay(ctx context.Context, namespace, name string, attrs authzv1.ResourceAttributes) (bool, error) {
+	user := "system:serviceaccount:" + namespace + ":" + name
+	res, err := c.kube.AuthorizationV1().SubjectAccessReviews().Create(ctx, &authzv1.SubjectAccessReview{Spec: authzv1.SubjectAccessReviewSpec{
+		User:               user,
+		Groups:             []string{"system:serviceaccounts", "system:serviceaccounts:" + namespace, "system:authenticated"},
+		ResourceAttributes: &attrs,
+	}}, metav1.CreateOptions{})
+	if err != nil {
+		return false, fmt.Errorf("access review of %s for %s %s in %q: %w", user, attrs.Verb, attrs.Resource, attrs.Namespace, err)
+	}
+	return res.Status.Allowed, nil
+}
+
 // Can reports whether this token may perform verb on group/resource in
 // namespace ("" for cluster scope).
 func (c *Client) Can(ctx context.Context, verb, group, resource, namespace string) (bool, error) {

@@ -13,11 +13,14 @@ import (
 	"github.com/epheo/dotvirt/pkg/tenancy"
 )
 
-// Turning desktops on in a project namespace grants there what DeskuBe asks
-// of whoever declares its pools and desktops: one grant in the platform repo,
-// beside the namespace's admin grant it follows, as the egress grant does.
-// It labels the namespace for DeskuBe's portal too, where the platform repo
-// declares it.
+// Desktops are on in a project namespace where the project's sync account
+// may create pools: Argo CD applies the project's pools and desktops as it.
+// Kubernetes answers that by whatever grants it, so a namespace a provider
+// sets up is on as one dotvirt turns on. Turning them on here grants what
+// DeskuBe asks of whoever declares its pools and desktops: one grant in the
+// platform repo, beside the namespace's admin grant it follows, as the egress
+// grant does. It labels the namespace for DeskuBe's portal too, where the
+// platform repo declares it.
 
 // ErrDesktopsOn answers a namespace whose desktop grant the platform repo
 // holds as rendered, and labeled for the portal: nothing to stage.
@@ -29,43 +32,35 @@ var ErrDesktopsOn = fmt.Errorf("%w: desktops are already on", model.ErrInvalid)
 var ErrDesktopsUngranted = fmt.Errorf("%w: desktops follow the namespace's admin grant, which the platform repo does not hold", model.ErrInvalid)
 
 // ErrDesktopsOff refuses a pool, or a desktop made one by one, staged where
-// desktops are not on: Argo CD applies it as the project's sync account,
-// which may write them only where the platform repo grants it.
+// desktops are not on: Argo CD would apply it as an account that may not
+// write it there.
 var ErrDesktopsOff = fmt.Errorf("%w: desktops are not on", model.ErrInvalid)
 
-// DesktopsOn reports whether desktops are on in ns: commitProj, the platform
-// repo, holds ns's desktop grant. The project's Configure tab, the
-// capabilities and the gate all read this one answer. The portal label is
-// no part of it: desktops run without it, only no portal links them, and a
-// namespace declared outside the platform repo never carries it there.
-func (c *Coordinator) DesktopsOn(commitProj project.ProjectInfo, ns string) (bool, error) {
-	grants, err := c.grantSource(commitProj)
-	if err != nil {
-		return false, err
+// DesktopsOn reports whether desktops are on in ns, a namespace of proj. The
+// capabilities and the gate read this one answer. Without a sync account
+// they are not: Argo CD's own controllers may not write pools. The portal
+// label is no part of it: desktops run without it, only no portal links them.
+func (c *Coordinator) DesktopsOn(proj project.ProjectInfo, ns string) (bool, error) {
+	account, ok := tenancy.SyncAccount(proj.Name)
+	if !ok || c.syncNS == "" {
+		return false, nil
 	}
-	return grants.desktopsOn(ns)
-}
-
-func (g grantSource) desktopsOn(ns string) (bool, error) {
-	path, _, err := g.declared(model.ObjectRef{Kind: model.KindRB.Kind, Namespace: ns, Name: tenancy.DesktopsBinding(ns)}, false)
-	return path != "", err
+	if c.authz == nil {
+		return false, fmt.Errorf("%w: no authorizer is configured, so whether desktops are on cannot be read", model.ErrUnavailable)
+	}
+	return c.authz.AccountMay(c.syncNS, account, Access{Verb: verbCreate, Group: model.KindVdiPool.Group, Resource: model.KindVdiPool.Plural, Namespace: ns})
 }
 
 // desktopsAreOn refuses a write to proj of a pool or a desktop in one of
-// namespaces where desktops are not on. It weighs none in the platform repo,
-// or without one. The gate asks it past the caller's rights, so whether
-// desktops are on goes only to whoever may write one there, as the Configure
-// tab tells it only to who may list rolebindings.
+// namespaces where desktops are not on. The gate asks it past the caller's
+// rights, so whether desktops are on goes only to whoever may write one
+// there, as the capabilities tell it only to who may list rolebindings.
 func (c *Coordinator) desktopsAreOn(proj project.ProjectInfo, namespaces []string) error {
-	if len(namespaces) == 0 || c.platformRepo == "" || proj.Name == project.PlatformName {
+	if proj.Name == project.PlatformName {
 		return nil
 	}
-	grants, err := c.grantSource(project.ProjectInfo{Name: project.PlatformName, Repo: c.platformRepo})
-	if err != nil {
-		return fmt.Errorf("whether desktops are on is read from the platform repo: %w", err)
-	}
 	for _, ns := range namespaces {
-		on, err := grants.desktopsOn(ns)
+		on, err := c.DesktopsOn(proj, ns)
 		switch {
 		case err != nil:
 			return err
@@ -83,7 +78,7 @@ func (c *Coordinator) desktopsAreOn(proj project.ProjectInfo, namespaces []strin
 // (netgen.DesktopsManifest), beside the subjects it already declares, and
 // the label DeskuBe's portal serves ns by (grantSource.portal).
 func (c *Coordinator) StageDesktops(id auth.Identity, commitProj, target project.ProjectInfo, ns string) (model.DraftView, error) {
-	_, _, entries, err := c.desktopsPlan(commitProj, target, ns)
+	_, entries, err := c.desktopsPlan(commitProj, target, ns)
 	if err != nil {
 		return model.DraftView{}, err
 	}
@@ -105,51 +100,46 @@ func (c *Coordinator) StageDesktops(id auth.Identity, commitProj, target project
 	return c.stage(id, commitProj, entries...)
 }
 
-// DesktopsNeeds is StageDesktops's accesses, unstaged, whether git holds
-// ns's desktop grant (on), which stands beside ErrDesktopsOn and
-// ErrDesktopsUngranted, and whether the stage labels ns for DeskuBe's portal
-// (unserved).
-func (c *Coordinator) DesktopsNeeds(commitProj, target project.ProjectInfo, ns string) (on, unserved bool, need []Access, err error) {
-	on, unserved, entries, err := c.desktopsPlan(commitProj, target, ns)
+// DesktopsNeeds is StageDesktops's accesses, unstaged, and whether the stage
+// labels ns for DeskuBe's portal (unserved).
+func (c *Coordinator) DesktopsNeeds(commitProj, target project.ProjectInfo, ns string) (unserved bool, need []Access, err error) {
+	unserved, entries, err := c.desktopsPlan(commitProj, target, ns)
 	if err != nil {
-		return on, false, nil, err
+		return false, nil, err
 	}
 	need, err = c.needs(commitProj, entries)
-	return on, unserved, need, err
+	return unserved, need, err
 }
 
-func (c *Coordinator) desktopsPlan(commitProj, target project.ProjectInfo, ns string) (on, unserved bool, entries []draft.Entry, err error) {
+func (c *Coordinator) desktopsPlan(commitProj, target project.ProjectInfo, ns string) (unserved bool, entries []draft.Entry, err error) {
 	if err := tenantName(target.Name); err != nil {
-		return false, false, nil, err
+		return false, nil, err
 	}
 	if !slices.Contains(target.Namespaces, ns) {
-		return false, false, nil, fmt.Errorf("%w: namespace %s of project %s", model.ErrNotFound, ns, target.Name)
+		return false, nil, fmt.Errorf("%w: namespace %s of project %s", model.ErrNotFound, ns, target.Name)
 	}
 	grants, err := c.grantSource(commitProj)
 	if err != nil {
-		return false, false, nil, err
-	}
-	if on, err = grants.desktopsOn(ns); err != nil {
-		return false, false, nil, err
+		return false, nil, err
 	}
 	spec, ok, err := grants.adminGrant(ns, target.Name)
 	switch {
 	case err != nil:
-		return on, false, nil, err
+		return false, nil, err
 	case !ok:
-		return on, false, nil, fmt.Errorf("%w in %s", ErrDesktopsUngranted, ns)
+		return false, nil, fmt.Errorf("%w in %s", ErrDesktopsUngranted, ns)
 	}
 	if entries, err = grants.follow(ns, tenancy.DesktopsBinding(ns), spec, netgen.DesktopsManifest, true); err != nil {
-		return on, false, nil, err
+		return false, nil, err
 	}
 	portal, err := grants.portal(ns)
 	if err != nil {
-		return on, false, nil, err
+		return false, nil, err
 	}
 	if entries = append(entries, portal...); len(entries) == 0 {
-		return on, false, nil, fmt.Errorf("%w in %s", ErrDesktopsOn, ns)
+		return false, nil, fmt.Errorf("%w in %s", ErrDesktopsOn, ns)
 	}
-	return on, len(portal) > 0, entries, nil
+	return len(portal) > 0, entries, nil
 }
 
 // portal stages ns's Namespace labeled for DeskuBe's portal, in place in the

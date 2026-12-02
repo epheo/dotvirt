@@ -367,25 +367,22 @@ func TestPublishingOnFollowsGatewayReads(t *testing.T) {
 	}
 }
 
-// "On" is what Kubernetes shows the caller: only one who may list rolebindings
-// in the namespace is told its desktop grant is there; the others are told
-// they may not see it, whatever git holds.
+// "On" is told only to one who may list rolebindings in the namespace; the
+// others are told they may not see it, whether the project's sync account
+// may create pools there or not.
 func TestDesktopsOnFollowsBindingReads(t *testing.T) {
-	path, binding, err := netgen.DesktopsManifest(netgen.RoleBindingSpec{
-		Namespace: "team-a-dev", Project: "team-a", Kept: []netgen.Subject{{Kind: "User", APIGroup: "rbac.authorization.k8s.io", Name: "alice"}},
-		SyncAccount: netgen.ServiceAccountSubject("dotvirt-sync", "dotvirt-p-team-a"),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, files := range []map[string]string{nil, {path: string(binding)}} {
-		g := newCoordinatorRig(t, files)
+	for _, on := range []bool{false, true} {
+		g := coordinatorRigWith(t, func(g *gateRig) {
+			if on {
+				g.fc.sar = syncWritesPools("team-a-dev")
+			}
+		})
 		if _, nc := g.caps(g.token(nil), "team-a-dev"); !slices.Equal(nc.Project.DesktopsUnseen, []string{"team-a-dev"}) || len(nc.Project.DesktopsOn) != 0 {
-			t.Errorf("git holds %d files: unseen %v, on %v, want unseen alone", len(files), nc.Project.DesktopsUnseen, nc.Project.DesktopsOn)
+			t.Errorf("on=%v: unseen %v, on %v, want unseen alone", on, nc.Project.DesktopsUnseen, nc.Project.DesktopsOn)
 		}
 		_, nc := g.caps(g.token([]grant{kind(verbList, model.KindRB, "team-a-dev")}), "team-a-dev")
-		if on := slices.Contains(nc.Project.DesktopsOn, "team-a-dev"); on != (files != nil) || len(nc.Project.DesktopsUnseen) != 0 || len(nc.Project.Desktops) != 0 {
-			t.Errorf("git holds %d files: on %v, unseen %v, offered %v", len(files), nc.Project.DesktopsOn, nc.Project.DesktopsUnseen, nc.Project.Desktops)
+		if told := slices.Contains(nc.Project.DesktopsOn, "team-a-dev"); told != on || len(nc.Project.DesktopsUnseen) != 0 || len(nc.Project.Desktops) != 0 {
+			t.Errorf("on=%v: told on %v, unseen %v, offered %v", on, nc.Project.DesktopsOn, nc.Project.DesktopsUnseen, nc.Project.Desktops)
 		}
 	}
 }
@@ -401,7 +398,7 @@ func TestDesktopsUnservedOffersTheLabel(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	g := newCoordinatorRig(t, map[string]string{
+	g := coordinatorRigWith(t, func(g *gateRig) { g.fc.sar = syncWritesPools("team-a-dev") }, map[string]string{
 		path:                         string(binding),
 		"namespaces/team-a-dev.yaml": "apiVersion: v1\nkind: Namespace\nmetadata:\n  name: team-a-dev\n  labels:\n    dotvirt.io/project: team-a\n",
 	})
@@ -449,23 +446,18 @@ func TestDesktopsUnservedOffersTheLabel(t *testing.T) {
 
 // Desktops off is told in a namespace's capabilities as the Configure tab
 // tells it, to who may list rolebindings there, and as staging one tells
-// it, to who could write a pool or a desktop there; never to anyone else,
-// whatever git holds.
+// it, to who could write a pool or a desktop there; never to anyone else.
 func TestDesktopsOffIsToldAsTheyWouldHearIt(t *testing.T) {
-	path, binding, err := netgen.DesktopsManifest(netgen.RoleBindingSpec{Namespace: "team-a-dev", Project: "team-a", Kept: []netgen.Subject{{Kind: "User", Name: "alice"}}})
-	if err != nil {
-		t.Fatal(err)
-	}
 	var author []grant
 	for _, k := range []model.Kind{model.KindVdiPool, model.KindVdiInstance} {
 		author = append(author, kind(verbCreate, k, "team-a-dev"), kind(verbUpdate, k, "team-a-dev"))
 	}
 	for _, on := range []bool{false, true} {
-		files := map[string]string{}
-		if on {
-			files[path] = string(binding)
-		}
-		g := newCoordinatorRig(t, files)
+		g := coordinatorRigWith(t, func(g *gateRig) {
+			if on {
+				g.fc.sar = syncWritesPools("team-a-dev")
+			}
+		})
 		for _, c := range []struct {
 			who    string
 			grants []grant

@@ -238,9 +238,9 @@ type ProjectCaps struct {
 	// namespace's admins and its repo, or what that grant lacks. Empty where
 	// the cluster serves no DeskuBe.
 	Desktops []string `json:"desktops,omitempty"`
-	// DesktopsOn are the namespaces whose desktop grant git holds, told only
-	// to a caller who may list rolebindings there; DesktopsUnseen are those
-	// where the caller may not.
+	// DesktopsOn are the namespaces where the project's sync account may
+	// create pools, told only to a caller who may list rolebindings there;
+	// DesktopsUnseen are those where the caller may not.
 	DesktopsOn     []string `json:"desktopsOn,omitempty"`
 	DesktopsUnseen []string `json:"desktopsUnseen,omitempty"`
 	// DesktopsUnserved are the namespaces the platform repo declares without

@@ -13,6 +13,7 @@ import (
 	"sync"
 	"time"
 
+	authzv1 "k8s.io/api/authorization/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"sigs.k8s.io/yaml"
@@ -574,6 +575,28 @@ func (s *Server) Authorize(id auth.Identity, need []changeset.Access) error {
 			model.ErrForbidden, strings.Join(denied, ", or "))
 	}
 	return nil
+}
+
+// AccountMay implements changeset.Authorizer: whether ServiceAccount
+// namespace/name may make a, asked by dotvirt's SA and cached as a caller's
+// review is. Its keys hold no token hash, so no caller's verdict answers it.
+func (s *Server) AccountMay(namespace, name string, a changeset.Access) (bool, error) {
+	if s.clusterF == nil {
+		return false, unavailable(errors.New("cluster not configured"))
+	}
+	sa, err := s.clusterF.SA()
+	if err != nil {
+		return false, unavailable(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), authorizeTimeout)
+	defer cancel()
+	ok, _, err := s.verdict(ctx, "account:"+namespace+"/"+name, a, func(ctx context.Context, attrs authzv1.ResourceAttributes) (bool, error) {
+		return sa.AccountMay(ctx, namespace, name, attrs)
+	})
+	if err != nil {
+		return false, unavailable(err)
+	}
+	return ok, nil
 }
 
 // Tellable implements changeset.Authorizer: what id's token would read in
