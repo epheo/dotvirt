@@ -328,3 +328,24 @@ func TestFrameRejectsARevokedToken(t *testing.T) {
 func wideView(visible map[string]bool) callerView {
 	return callerView{names: visible, memo: viewMemo{ns: visible, wideReads: allReads}}
 }
+
+// The grants watermark moves with a grant move where the caller sees, or
+// cluster-wide, and never with one in a namespace it does not see.
+func TestGrantsWatermarkFollowsGrantMoves(t *testing.T) {
+	s := newFakeCluster(t).server(nil, Config{})
+	visible := map[string]bool{"team-a-dev": true}
+	before := s.grantsWatermark(visible)
+	s.bus.PublishKey(eventbus.RBACChanged, "team-b-dev")
+	if s.grantsWatermark(visible) != before {
+		t.Error("a grant move in a namespace the caller does not see moved it")
+	}
+	s.bus.PublishKey(eventbus.RBACChanged, "team-a-dev")
+	moved := s.grantsWatermark(visible)
+	if moved == before {
+		t.Error("a grant move in team-a-dev left it")
+	}
+	s.bus.Publish(eventbus.RBACChanged)
+	if s.grantsWatermark(visible) == moved {
+		t.Error("a cluster-wide grant move left it")
+	}
+}

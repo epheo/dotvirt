@@ -3260,6 +3260,13 @@ export interface Inventory {
    */
   desktopsVersion?: number /* uint64 */;
   /**
+   * GrantsVersion moves with a grant move in a namespace the caller sees,
+   * or cluster-wide: what the caller may do there, or what a project's
+   * sync account may (desktops on), may have moved, so the capabilities
+   * are asked again.
+   */
+  grantsVersion?: number /* uint64 */;
+  /**
    * Adoptable proposes existing tenants: namespaces with VMs but no project
    * label. Present only for callers with namespace-create authority (the
    * adoption gate) - the candidate scan is cluster-wide, so the SSAR is what

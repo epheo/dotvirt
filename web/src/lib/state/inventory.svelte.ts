@@ -162,6 +162,8 @@ class InventoryStore {
 	readonly routesVersion = $derived(this.inventory?.routesVersion ?? 0);
 	// The desktops pull's watermark; absent while the cluster serves no DeskuBe.
 	readonly desktopsVersion = $derived(this.inventory?.desktopsVersion ?? 0);
+	// Moves with a grant move where the caller sees, or cluster-wide.
+	readonly grantsVersion = $derived(this.inventory?.grantsVersion ?? 0);
 	// Namespaces in projects that have a repo, whether or not the caller may author there.
 	readonly repoNamespaces = $derived(
 		this.projects.filter((p) => p.repo).flatMap((p) => p.namespaces.map((n) => n.namespace)),

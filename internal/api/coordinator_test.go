@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"maps"
 	"net/http"
 	"net/http/httptest"
@@ -11,6 +12,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -364,6 +366,38 @@ func TestPublishingOnFollowsGatewayReads(t *testing.T) {
 	_, nc := g.caps(g.token([]grant{kind(verbList, model.KindGateway, "team-a-publish")}), "team-a-dev")
 	if !nc.Project.PublishingOn || nc.Project.Publishing || nc.Project.PublishNamespace != "team-a-publish" {
 		t.Errorf("publishingOn %v, publishing %v, in %q: want on in team-a-publish, nothing to stage", nc.Project.PublishingOn, nc.Project.Publishing, nc.Project.PublishNamespace)
+	}
+}
+
+// A sync account's rights are asked by dotvirt's own account, once per
+// account and question, apart from any other account's; a refused review
+// is unavailable, never a no.
+func TestAccountMayAsksAsTheConsole(t *testing.T) {
+	fc := newFakeCluster(t)
+	var asked atomic.Int32
+	fc.sar = func(user string, a *authzv1.ResourceAttributes) bool {
+		asked.Add(1)
+		return user == "system:serviceaccount:sync:dotvirt-p-team-a" && a.Namespace == "team-a-dev"
+	}
+	s := fc.server(nil, Config{BaseBranch: "main"})
+	pools := changeset.Access{Verb: verbCreate, Group: "vdi.desku.be", Resource: "vdipools", Namespace: "team-a-dev"}
+	for range 2 {
+		if ok, err := s.AccountMay("sync", "dotvirt-p-team-a", pools); !ok || err != nil {
+			t.Fatalf("team-a's account: %v %v, want allowed", ok, err)
+		}
+	}
+	if ok, err := s.AccountMay("sync", "dotvirt-p-team-b", pools); ok || err != nil {
+		t.Errorf("team-b's account: %v %v, want denied", ok, err)
+	}
+	if n := asked.Load(); n != 2 {
+		t.Errorf("asked %d reviews, want one per account", n)
+	}
+	fc.on(http.MethodPost, "/apis/authorization.k8s.io/v1/subjectaccessreviews", func(w http.ResponseWriter, _ *http.Request) {
+		writeStatus(w, http.StatusForbidden, metav1.StatusReasonForbidden)
+	})
+	pools.Namespace = "team-a-prod"
+	if _, err := s.AccountMay("sync", "dotvirt-p-team-a", pools); !errors.Is(err, model.ErrUnavailable) {
+		t.Errorf("a refused review: %v, want unavailable", err)
 	}
 }
 

@@ -151,11 +151,11 @@
 	});
 
 	// What the caller may do can move with a merge (a grant, a new platform
-	// object) or a network or policy change: the same fingerprints drop every
-	// cached answer, and each control asks again.
+	// object), a network or policy change, or a grant applied: the same
+	// fingerprints drop every cached answer, and each control asks again.
 	$effect(() => {
 		if (!session.user) return;
-		void `${inventory.networksVersion}|${inventory.tasksVersion}|${inventory.replicationVersion !== 0}|${inventory.routesVersion !== 0}`;
+		void `${inventory.networksVersion}|${inventory.tasksVersion}|${inventory.grantsVersion}|${inventory.replicationVersion !== 0}|${inventory.routesVersion !== 0}`;
 		untrack(() => caps.invalidate());
 	});
 

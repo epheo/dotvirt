@@ -102,7 +102,9 @@ It stages one RoleBinding in the platform repo, beside the namespace's admin gra
 It also labels the namespace `vdi.desku.be/desktops: enabled` in its file in the platform repo, the label DeskuBe's portal serves by; a namespace declared elsewhere takes that label there.
 That asks update on the Namespace too, so only whoever may update a Namespace opts it in to the portal.
 
-Turn desktops on before any pool or desktop is staged in the namespace: until git holds that grant, the project's account may not apply one, so dotvirt refuses to stage it.
+Desktops are on in a namespace where the project's sync account may create pools, whatever grants it: this RoleBinding once Argo CD applies it, or one a provider makes when it sets the namespace up.
+A provider may also refuse the portal label from the platform repo; desktops are then turned on from its side alone, and dotvirt reads them on.
+Turn desktops on before any pool or desktop is staged in the namespace: until the project's account may apply one, dotvirt refuses to stage it.
 A new pool's or desktop's form does not place one there: where its namespace is picked, it says desktops are off, with the one click that stages turning them on for whoever may, else who can, then whether that is staged or proposed, linking the PR.
 That is told to whoever may list the namespace's role bindings, or could make a pool or a desktop there.
 Classes need no such step: the platform repo's account writes them cluster-wide.

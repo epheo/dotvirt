@@ -58,7 +58,7 @@ type fakeCluster struct {
 	// probe, ahead of ssar.
 	readsVMs func(token, namespace string) bool
 	// sar decides a SubjectAccessReview of user, unless a route registered
-	// for it does; nil denies every one.
+	// for it does; nil denies every one. Only dotvirt's own account may ask.
 	sar func(user string, a *authzv1.ResourceAttributes) bool
 	// ssarFail fails a review with the status it returns, ahead of the rest;
 	// 0 lets the review through.
@@ -248,6 +248,10 @@ func (fc *fakeCluster) serve(w http.ResponseWriter, r *http.Request) {
 		if own != nil {
 			r.Body = io.NopCloser(bytes.NewReader(body))
 			own(w, r)
+			return
+		}
+		if bearer(r) != "sa-token" {
+			writeStatus(w, http.StatusForbidden, metav1.StatusReasonForbidden)
 			return
 		}
 		writeObj(w, authzv1.SubjectAccessReview{

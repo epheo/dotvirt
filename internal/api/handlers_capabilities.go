@@ -314,7 +314,8 @@ func (s *Server) desktopsOff(proj project.ProjectInfo, ns string, un map[model.K
 // others' namespaces being DesktopsUnseen; DesktopsUnserved is told with it.
 // None of the three names a namespace hidden from the caller, whatever it
 // may list there. A namespace on by a grant the platform repo does not hold
-// waits on nothing. Run after projectCaps, whose SyncAccess it reads.
+// waits on nothing, told so only where on is told. Run after projectCaps,
+// whose SyncAccess it reads.
 func (s *Server) desktopsCaps(ctx context.Context, sc scope, full project.ProjectInfo, out *model.ProjectCaps) {
 	if s.unserved(ctx, model.KindVdiPool)[model.KindVdiPool] {
 		return
@@ -331,8 +332,8 @@ func (s *Server) desktopsCaps(ctx context.Context, sc scope, full project.Projec
 		if onErr != nil {
 			log.Printf("api: desktops: whether they are on in %s: %v", ns, onErr)
 		}
+		listed := visible && s.capable(ctx, id, c, kindAction(verbList, model.KindRB, ns))
 		if visible {
-			listed := s.capable(ctx, id, c, kindAction(verbList, model.KindRB, ns))
 			switch {
 			case !listed:
 				out.DesktopsUnseen = append(out.DesktopsUnseen, ns)
@@ -355,7 +356,7 @@ func (s *Server) desktopsCaps(ctx context.Context, sc scope, full project.Projec
 		}
 		switch {
 		case errors.Is(err, changeset.ErrDesktopsUngranted):
-			if out.SyncAccess && !on && onErr == nil {
+			if out.SyncAccess && !(on && listed) {
 				out.DesktopsUngranted = append(out.DesktopsUngranted, ns)
 			}
 		case s.needsAllowed(ctx, id, c, need, err):

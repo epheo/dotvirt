@@ -13,6 +13,7 @@ import (
 	"github.com/epheo/dotvirt/internal/auth"
 	"github.com/epheo/dotvirt/internal/cluster"
 	"github.com/epheo/dotvirt/internal/desktops"
+	"github.com/epheo/dotvirt/internal/eventbus"
 	"github.com/epheo/dotvirt/internal/model"
 	"github.com/epheo/dotvirt/internal/project"
 	"github.com/epheo/dotvirt/internal/tasks"
@@ -189,6 +190,20 @@ func (s *Server) routesWatermark(ctx context.Context, id auth.Identity, c *clust
 	var sum uint64
 	for h := range s.routesReadable(ctx, id, c, slices.Collect(maps.Keys(visible))) {
 		sum += t.start("routes").str(h.Namespace, h.Resource).num(s.gateways.Gen(h.Namespace, h.Resource)).sum()
+	}
+	return sum & wireMask
+}
+
+// grantsWatermark is the grant levels of the namespaces the caller sees and
+// the cluster-wide one: bus reads alone. A binding naming only platform
+// ServiceAccounts moves none (clusterstate.rbacSignal); the review cache's
+// TTL bounds it.
+func (s *Server) grantsWatermark(visible map[string]bool) uint64 {
+	var t term
+	sum := t.start("grants-cluster").num(s.bus.BroadVersion(eventbus.RBACChanged)).sum()
+	for ns := range visible {
+		g := s.grantVersion(ns)
+		sum += t.start("grants").str(ns).num(g.mark).num(g.other).sum()
 	}
 	return sum & wireMask
 }
