@@ -117,7 +117,8 @@ func (c *Coordinator) ResyncNeeds(proj project.ProjectInfo, kind model.Kind, nam
 		return nil, err
 	}
 	need = append(need, desktopGrants(o, o.body, c.desktops)...)
-	return append(need, classUse(o, classBaseOf(o, o.body, c.desktops))...), nil
+	classes, err := classNeeds(o, o.body, c.desktops)
+	return append(need, classes...), err
 }
 
 // resyncObject is the object of kind namespace/name as its own document in

@@ -1,14 +1,13 @@
 package changeset
 
 import (
-	"k8s.io/apimachinery/pkg/runtime/schema"
-
 	"os"
 	"regexp"
 	"slices"
 	"strings"
 	"testing"
 
+	"k8s.io/apimachinery/pkg/runtime/schema"
 	"sigs.k8s.io/yaml"
 
 	"github.com/epheo/dotvirt/internal/auth"
@@ -285,18 +284,21 @@ func TestClassBaseIsWhatRuns(t *testing.T) {
 	o := object{kind: model.KindVdiPool, ref: model.ObjectRef{Kind: "VdiPool", Namespace: "team-a", Name: "lab"}, body: map[string]any{"spec": map[string]any{"className": "cad"}}}
 	held := map[string]any{"spec": map[string]any{"className": "office"}}
 	running := runningDesktops{classes: map[string]string{"team-a/lab": "cad"}, known: true}
-	if b := classBaseOf(o, held, running); b.class != "cad" {
+	if b, _ := classBaseOf(o, held, running); b.class != "cad" {
 		t.Errorf("running cad, git office: base %+v, want what runs", b)
 	}
-	if b := classBaseOf(o, held, runningDesktops{known: true}); b.class != "" {
+	if b, _ := classBaseOf(o, held, runningDesktops{known: true}); b.class != "" {
 		t.Errorf("not running: base %+v, want none", b)
 	}
-	if b := classBaseOf(o, held, runningDesktops{}); b.class != "office" {
+	if b, known := classBaseOf(o, held, runningDesktops{}); b.class != "office" || !known {
 		t.Errorf("behind: base %+v, want git's", b)
+	}
+	if _, known := classBaseOf(o, nil, runningDesktops{}); known {
+		t.Error("behind, and git holds none: known, want unknown")
 	}
 	forced := o
 	forced.body = map[string]any{"metadata": map[string]any{"annotations": map[string]any{"argocd.argoproj.io/sync-options": "Replace=true"}}, "spec": o.body["spec"]}
-	if b := classBaseOf(forced, held, running); b.class != "" {
+	if b, _ := classBaseOf(forced, held, running); b.class != "" {
 		t.Errorf("replaced by Argo: base %+v, want none", b)
 	}
 }

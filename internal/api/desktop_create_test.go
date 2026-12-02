@@ -60,6 +60,9 @@ func deskServer(t *testing.T, kinds tenancy.Policy, on bool, rs changeset.Resync
 			return a.Namespace == "team-a-dev"
 		case "classes":
 			return desk && a.Resource == "vdiclasses" && a.Namespace == ""
+		case "class-viewer":
+			return a.Resource == "vdiclasses" && (a.Verb == verbList && a.Namespace == "" || a.Verb == "use") ||
+				a.Verb == verbList && a.Namespace == "team-a-dev" && desk
 		case "picker", "picker-nouse":
 			if a.Resource == "vdiclasses" {
 				return a.Verb == verbList && a.Namespace == "" || token == "picker" && a.Verb == "use" && a.Namespace == "team-a-dev"
@@ -372,7 +375,8 @@ func TestDeclaredDesktopsResyncAlone(t *testing.T) {
 
 // A new pool's or desktop's form asks which classes its maker and the
 // project's sync account may both use there: none where the sync account may
-// use none, null to who may not list the classes.
+// use none, null to who may not list the classes, and to who may make
+// nothing there, whatever classes it may use.
 func TestDesktopFormsOfferTheUsableClasses(t *testing.T) {
 	for _, on := range []bool{true, false} {
 		s := deskServer(t, desktopKinds, on, nil)
@@ -380,6 +384,7 @@ func TestDesktopFormsOfferTheUsableClasses(t *testing.T) {
 			"picker":       {"workstation"},
 			"picker-nouse": {},
 			"author":       nil,
+			"class-viewer": nil,
 		} {
 			if !on && want != nil {
 				want = []string{}

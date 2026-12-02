@@ -588,7 +588,7 @@ func TestDesktopsOnIsTheSyncAccountsRight(t *testing.T) {
 
 // Adopting a pool or a desktop asks no use of the class it runs with: Argo
 // CD's first apply keeps it, and DeskuBe asks nothing then. While what runs
-// is not known, git holds nothing of it, and its class is asked.
+// is not known, and git holds nothing of it, it waits to be read.
 func TestAdoptingADesktopKeepsItsClass(t *testing.T) {
 	carol := model.Adoptable{
 		Namespace: "team-a", Name: "carol", Kind: model.KindVdiInstance.Kind, Path: model.KindVdiInstance.RepoPath("team-a", "carol"),
@@ -600,7 +600,7 @@ func TestAdoptingADesktopKeepsItsClass(t *testing.T) {
 		want error
 	}{
 		{"running cad", runningDesktops{classes: map[string]string{"team-a/carol": "cad"}, known: true}, nil},
-		{"what runs unknown", runningDesktops{}, ErrClassUnusable},
+		{"what runs unknown", runningDesktops{}, model.ErrUnavailable},
 	} {
 		r := &rbac{}
 		co, proj, _, _ := desktopsOnRig(t, true, r)

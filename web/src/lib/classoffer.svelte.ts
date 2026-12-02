@@ -11,7 +11,8 @@ import { desktops } from '#lib/state/desktops.svelte.js';
 // caller's platform draft or proposed in their PR: a pool or a desktop may
 // name it already, as DeskuBe makes its desktops once the class exists. The
 // class git holds for an object being edited stays offered: keeping it asks
-// no use. Call during component init.
+// no use.
+// Call during component init.
 export function classOffer(namespace: () => string, held: () => string = () => '') {
 	const read = $derived(
 		desktops.value?.synced && desktops.may?.classes

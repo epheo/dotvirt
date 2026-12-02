@@ -319,9 +319,15 @@ func (s *Server) desktopsOff(proj project.ProjectInfo, ns string, un map[model.K
 // usableClasses are the classes the caller and sc's project's sync account
 // may both use in ns, as the gate asks of a pool or a desktop naming one:
 // nil for a caller who may not list classes, while they are loading, or
-// when a review failed, so the form names none it cannot vouch for.
+// when a review failed, so the form names none it cannot vouch for. What
+// the sync account may do is told as desktops on is: only to who could make
+// a pool or a desktop there, or may ask Kubernetes it (tellsDesktopsOn).
 func (s *Server) usableClasses(ctx context.Context, sc scope, ns string) []string {
 	if s.desktops == nil || !s.capable(ctx, sc.id, sc.cluster, kindAction(verbList, model.KindVdiClass, "")) {
+		return nil
+	}
+	told := []action{kindAction(verbCreate, model.KindVdiPool, ns), kindAction(verbCreate, model.KindVdiInstance, ns), tellsDesktopsOn(ns)}
+	if ok, _ := s.anyAllowed(ctx, sc.id, sc.cluster, told); !ok {
 		return nil
 	}
 	names := s.desktops.ClassNames()

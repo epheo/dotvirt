@@ -2,9 +2,10 @@ package changeset
 
 import (
 	"encoding/json"
-	"k8s.io/apimachinery/pkg/runtime/schema"
-
+	"fmt"
 	"reflect"
+
+	"k8s.io/apimachinery/pkg/runtime/schema"
 
 	"github.com/epheo/dotvirt/internal/desktops"
 	"github.com/epheo/dotvirt/internal/model"
@@ -116,26 +117,43 @@ type classBase struct {
 
 // classBaseOf is o as it runs, DeskuBe's old object: none where it does not
 // run, or where Argo replaces it, a create then. While the snapshot may be
-// behind it is held, what git holds (nil for none).
-func classBaseOf(o object, held map[string]any, live DesktopsLive) classBase {
+// behind it is held, what git holds; known is false where git holds none
+// either, so nothing says whether o runs.
+func classBaseOf(o object, held map[string]any, live DesktopsLive) (base classBase, known bool) {
 	if replaced(o) {
-		return classBase{}
+		return classBase{}, true
 	}
 	gvr := desktops.GVRPool
 	if o.kind == model.KindVdiInstance {
 		gvr = desktops.GVRInstance
 	}
 	if live != nil {
-		if class, sandboxes, placement, runs, known := live.LiveClass(gvr, o.ref.Namespace, o.ref.Name); known {
-			if !runs {
-				return classBase{}
-			}
-			return classBase{class: class, sandboxes: sandboxes, placement: placement}
+		class, sandboxes, placement, runs, known := live.LiveClass(gvr, o.ref.Namespace, o.ref.Name)
+		switch {
+		case known && !runs:
+			return classBase{}, true
+		case known:
+			return classBase{class: class, sandboxes: sandboxes, placement: placement}, true
+		case held == nil:
+			return classBase{}, false
 		}
 	}
 	was, _ := held["spec"].(map[string]any)
 	class, _ := was["className"].(string)
-	return classBase{class: class, sandboxes: was["nestedSandboxes"] == true, placement: canonicalJSON(was["placement"])}
+	return classBase{class: class, sandboxes: was["nestedSandboxes"] == true, placement: canonicalJSON(was["placement"])}, true
+}
+
+// classNeeds is classUse over what o runs with, refused while that cannot be
+// read and the write would ask something: the snapshot is behind and git
+// holds none of o.
+func classNeeds(o object, held map[string]any, live DesktopsLive) ([]Access, error) {
+	base, known := classBaseOf(o, held, live)
+	need := classUse(o, base)
+	if !known && len(need) > 0 {
+		return nil, fmt.Errorf("%w: the cluster's desktops are still loading, so what %s %s runs with cannot be read yet; try again in a moment",
+			model.ErrUnavailable, o.ref.Kind, o.ref.Name)
+	}
+	return need, nil
 }
 
 // classUse is what DeskuBe's class policy asks of whoever writes o, a staged
