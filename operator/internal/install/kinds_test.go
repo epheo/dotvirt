@@ -16,7 +16,8 @@ import (
 	"github.com/epheo/dotvirt/pkg/tenancy"
 )
 
-// readRoles decodes every ClusterRole in path, by name.
+// readRoles decodes every ClusterRole in path, by name, an aggregated one with
+// the rules of the roles its selectors match, as Kubernetes fills it.
 func readRoles(t *testing.T, path string) map[string][]rbacv1.PolicyRule {
 	t.Helper()
 	f, err := os.Open(path)
@@ -25,6 +26,7 @@ func readRoles(t *testing.T, path string) map[string][]rbacv1.PolicyRule {
 	}
 	defer func() { _ = f.Close() }()
 	roles := map[string][]rbacv1.PolicyRule{}
+	var all []*rbacv1.ClusterRole
 	dec := utilyaml.NewYAMLOrJSONDecoder(f, 4096)
 	for {
 		role := &rbacv1.ClusterRole{}
@@ -34,6 +36,23 @@ func readRoles(t *testing.T, path string) map[string][]rbacv1.PolicyRule {
 			t.Fatalf("%s: %v", path, err)
 		}
 		roles[role.Name] = role.Rules
+		all = append(all, role)
+	}
+	for _, agg := range all {
+		if agg.AggregationRule == nil {
+			continue
+		}
+		for _, sel := range agg.AggregationRule.ClusterRoleSelectors {
+			for _, part := range all {
+				matches := len(sel.MatchLabels) > 0
+				for k, v := range sel.MatchLabels {
+					matches = matches && part.Labels[k] == v
+				}
+				if part != agg && matches {
+					roles[agg.Name] = append(roles[agg.Name], part.Rules...)
+				}
+			}
+		}
 	}
 	return roles
 }

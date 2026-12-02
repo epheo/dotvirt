@@ -277,6 +277,13 @@ export interface NamespaceCaps {
    * both stay false. Told to a caller who could author one here but for it.
    */
   desktopsUnknown?: boolean;
+  /**
+   * DesktopClasses are the classes a new pool or desktop here may name:
+   * the caller and the project's sync account, which Argo CD applies as,
+   * may use each here. Told to a caller who may make one here and list
+   * the classes, empty where none may be used; null otherwise.
+   */
+  desktopClasses: string[] | null;
   project: ProjectCaps;
 }
 /**

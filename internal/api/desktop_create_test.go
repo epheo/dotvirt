@@ -55,11 +55,16 @@ func deskServer(t *testing.T, kinds tenancy.Policy, on bool, rs changeset.Resync
 		desk := a.Group == desktops.Group
 		switch token {
 		case "author":
-			return a.Namespace == "team-a-dev" && desk && (a.Resource == "vdipools" || a.Resource == "vdiinstances")
+			return a.Namespace == "team-a-dev" && desk && (a.Resource == "vdipools" || a.Resource == "vdiinstances" || a.Resource == "vdiclasses" && a.Verb == "use")
 		case "admin":
 			return a.Namespace == "team-a-dev"
 		case "classes":
 			return desk && a.Resource == "vdiclasses" && a.Namespace == ""
+		case "picker", "picker-nouse":
+			if a.Resource == "vdiclasses" {
+				return a.Verb == verbList && a.Namespace == "" || token == "picker" && a.Verb == "use" && a.Namespace == "team-a-dev"
+			}
+			return a.Namespace == "team-a-dev" && desk && (a.Resource == "vdipools" || a.Resource == "vdiinstances")
 		case "viewer":
 			return a.Verb == verbList && desk && (a.Namespace == "team-a-dev" || a.Resource == "vdiclasses")
 		}
@@ -361,6 +366,23 @@ func TestDeclaredDesktopsResyncAlone(t *testing.T) {
 		}
 		if want := []string{"ghost false", "eng " + strconv.FormatBool(on)}; !slices.Equal(pools, want) {
 			t.Errorf("desktops on=%v: feed %v, want %v", on, pools, want)
+		}
+	}
+}
+
+// A new pool's or desktop's form picks from the classes its maker and the
+// project's sync account may both use there, told only to who may make one
+// there and list the classes.
+func TestDesktopFormsOfferTheUsableClasses(t *testing.T) {
+	s := deskServer(t, desktopKinds, true, nil)
+	for token, want := range map[string][]string{
+		"picker":       {"workstation"},
+		"picker-nouse": {},
+		"author":       nil,
+	} {
+		c := decodeBody[model.Capabilities](t, do(s, token, http.MethodGet, "/api/capabilities?namespace=team-a-dev", "")).Namespace
+		if c == nil || !slices.Equal(c.DesktopClasses, want) || (c.DesktopClasses == nil) != (want == nil) {
+			t.Errorf("%s is offered %#v, want %#v", token, c, want)
 		}
 	}
 }

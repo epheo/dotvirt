@@ -46,7 +46,7 @@ func powerServer(t *testing.T) *Server {
 		if a.Namespace != "team-a-dev" {
 			return false
 		}
-		desk := a.Group == desktops.Group && (a.Resource == "vdipools" || a.Resource == "vdiinstances" || a.Resource == "vdiclaims")
+		desk := a.Group == desktops.Group && (a.Resource == "vdipools" || a.Resource == "vdiinstances" || a.Resource == "vdiclaims" || a.Resource == "vdiclasses" && a.Verb == "use")
 		switch token {
 		case "owner":
 			return true

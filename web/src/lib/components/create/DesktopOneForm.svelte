@@ -60,7 +60,10 @@
 	let owners = $state<DesktopSubject[]>(was?.owner ? [{ kind: 'User', name: was.owner }] : []);
 	let cls = $state(was?.class ?? '');
 	let running = $state(was ? was.running : true);
-	const offer = classOffer();
+	const offer = classOffer(
+		() => namespace,
+		() => was?.class ?? '',
+	);
 
 	// Made of a class alone: a class carries what its image needs to run,
 	// which a bare image would leave unset. One made of an image is its

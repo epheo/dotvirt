@@ -48,7 +48,7 @@ func ownerGrants(ns, name string) []Access {
 func subjectGrants(ns, name string) []Access {
 	need := []Access{
 		{Verb: verbCreate, Group: rbacGroup, Resource: "rolebindings", Namespace: ns},
-		{Verb: "use", Group: desktops.Group, Resource: desktops.GVRPool.Resource, Namespace: ns, Name: name},
+		{Verb: verbUse, Group: desktops.Group, Resource: desktops.GVRPool.Resource, Namespace: ns, Name: name},
 	}
 	return append(need, claimGrants(ns)...)
 }
@@ -99,6 +99,29 @@ func desktopGrants(o object, held map[string]any, live DesktopsLive) []Access {
 		return subjectGrants(ns, name)
 	}
 	return nil
+}
+
+// classUse is what DeskuBe's class policy asks of whoever writes o, a staged
+// pool or desktop, beside held, git's (nil for none): use on the class it
+// names, by name in its namespace, where git holds another or none; and, for
+// a desktop that turns on nested sandboxes or sets a placement git does not
+// hold, create on VdiClasses, cluster wide, as writing them in a class takes.
+func classUse(o object, held map[string]any) []Access {
+	spec, _ := o.body["spec"].(map[string]any)
+	was, _ := held["spec"].(map[string]any)
+	var need []Access
+	if class, _ := spec["className"].(string); class != "" && class != was["className"] {
+		need = append(need, Access{Verb: verbUse, Group: desktops.Group, Resource: desktops.GVRClass.Resource, Namespace: o.ref.Namespace, Name: class})
+	}
+	if o.kind != model.KindVdiInstance {
+		return need
+	}
+	sandboxes := spec["nestedSandboxes"] == true && was["nestedSandboxes"] != true
+	placed := spec["placement"] != nil && !reflect.DeepEqual(spec["placement"], was["placement"])
+	if sandboxes || placed {
+		need = append(need, Access{Verb: verbCreate, Group: desktops.Group, Resource: desktops.GVRClass.Resource})
+	}
+	return need
 }
 
 // sameSubjects compares two lists as DeskuBe does, an unset one empty.

@@ -49,7 +49,7 @@ func (c *Coordinator) Revert(id auth.Identity, proj project.ProjectInfo, hash st
 	if err := c.authorize(id, need); err != nil {
 		return model.ProposeResult{}, err
 	}
-	if err := c.desktopsAreOn(proj, desks); err != nil {
+	if err := c.desktopsAreOn(proj, desks, need); err != nil {
 		return model.ProposeResult{}, err
 	}
 	p := c.pruning(id, proj, restoredBy(items))

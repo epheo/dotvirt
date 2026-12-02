@@ -169,8 +169,13 @@ type NamespaceCaps struct {
 	DesktopsOff bool `json:"desktopsOff,omitempty"`
 	// DesktopsUnknown: whether desktops are on here could not be read, so
 	// both stay false. Told to a caller who could author one here but for it.
-	DesktopsUnknown bool        `json:"desktopsUnknown,omitempty"`
-	Project         ProjectCaps `json:"project"`
+	DesktopsUnknown bool `json:"desktopsUnknown,omitempty"`
+	// DesktopClasses are the classes a new pool or desktop here may name:
+	// the caller and the project's sync account, which Argo CD applies as,
+	// may use each here. Told to a caller who may make one here and list
+	// the classes, empty where none may be used; null otherwise.
+	DesktopClasses []string    `json:"desktopClasses" tstype:"string[] | null"`
+	Project        ProjectCaps `json:"project"`
 }
 
 // ProjectCaps are the actions on a namespace's whole project, over every one

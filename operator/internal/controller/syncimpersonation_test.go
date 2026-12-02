@@ -3,6 +3,7 @@ package controller
 import (
 	"context"
 	"errors"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -336,9 +337,16 @@ func TestSyncOperandRoles(t *testing.T) {
 	// on vdipools holds seat, which only DeskuBe's manager may; assign claims
 	// in anyone's name; a pending pairing carries its PIN, so pairings are
 	// created and never read.
-	desktops := roles[tenancy.TenantDesktopsRole]
-	if desktops == nil {
-		t.Fatalf("no %s role", tenancy.TenantDesktopsRole)
+	// The bound role aggregates its writes and the classes a platform
+	// labels in, and grants nothing itself.
+	bound := roles[tenancy.TenantDesktopsRole]
+	if bound == nil || len(bound.Rules) != 0 || bound.AggregationRule == nil || len(bound.AggregationRule.ClusterRoleSelectors) != 1 ||
+		!maps.Equal(bound.AggregationRule.ClusterRoleSelectors[0].MatchLabels, map[string]string{tenancy.TenantDesktopsAggregate: "true"}) {
+		t.Fatalf("%s = %+v, want an aggregate of %s alone", tenancy.TenantDesktopsRole, bound, tenancy.TenantDesktopsAggregate)
+	}
+	desktops := roles[tenancy.TenantDesktopsRole+"-writes"]
+	if desktops == nil || desktops.Labels[tenancy.TenantDesktopsAggregate] != "true" {
+		t.Fatalf("%s-writes = %+v, want it aggregated", tenancy.TenantDesktopsRole, desktops)
 	}
 	for _, rule := range desktops.Rules {
 		if !slices.Equal(rule.APIGroups, []string{"vdi.desku.be"}) || slices.ContainsFunc(rule.Verbs, func(v string) bool { return v == "*" || v == "seat" || v == "assign" }) ||

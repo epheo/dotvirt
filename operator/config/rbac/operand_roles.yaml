@@ -384,6 +384,28 @@ rules:
     resources: ["certificates"]
     verbs: ["get", "list", "watch"]
 ---
+# What a namespace with desktops on grants: every ClusterRole labelled
+# dotvirt.io/aggregate-to-tenant-desktops, dotvirt-tenant-desktops-writes
+# first. A platform labels its class roles (use on vdiclasses, by name) into
+# it: DeskuBe asks use on the class a pool or a desktop names, of whoever
+# writes it, the project's Argo sync account included. None is labelled here:
+# DeskuBe's every-class role would open sandbox and GPU classes everywhere.
+# The platform repo binds it per namespace to the subjects of that
+# namespace's admin grant, its project's Argo sync account among them
+# (<ns>-desktops). The operator never binds it.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: dotvirt-tenant-desktops
+  labels:
+    app.kubernetes.io/name: dotvirt
+    app.kubernetes.io/managed-by: dotvirt-operator
+aggregationRule:
+  clusterRoleSelectors:
+    - matchLabels:
+        dotvirt.io/aggregate-to-tenant-desktops: "true"
+rules: []
+---
 # DeskuBe's pool and desktop writes in a namespace with desktops on: the rules of
 # DeskuBe's vdipool editor, vdiinstance editor and vdiclaim user roles, whose names carry
 # a prefix each DeskuBe install chooses, and create on vdipairings (internal/install/testdata
@@ -394,16 +416,15 @@ rules:
 # desktop writes, restart or delete any desktop there, and start or stop one made one by
 # one on its owner's claim (delete on it). Never `*` nor seat, which alone
 # writes what makes a desktop a pool's, nor a read of vdipairings: a pending one carries
-# its PIN. The platform repo binds it per namespace to the subjects of that namespace's
-# admin grant, its project's Argo sync account among them (<ns>-desktops). The operator
-# never binds it.
+# its PIN. Aggregated into dotvirt-tenant-desktops, bound by nothing itself.
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole
 metadata:
-  name: dotvirt-tenant-desktops
+  name: dotvirt-tenant-desktops-writes
   labels:
     app.kubernetes.io/name: dotvirt
     app.kubernetes.io/managed-by: dotvirt-operator
+    dotvirt.io/aggregate-to-tenant-desktops: "true"
 rules:
   - apiGroups: ["vdi.desku.be"]
     resources: ["vdipools"]

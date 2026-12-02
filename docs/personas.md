@@ -109,6 +109,27 @@ A new pool's or desktop's form does not place one there: where its namespace is 
 That is told to whoever may ask Kubernetes what another account may do there (create localsubjectaccessreviews, which the admin role holds), or could make a pool or a desktop there.
 Classes need no such step: the platform repo's account writes them cluster-wide.
 
+DeskuBe asks use on the class a pool or a desktop names, by name, in its namespace, of whoever writes it: the person staging it, and the project's sync account Argo CD applies it as.
+`dotvirt-tenant-desktops` aggregates every ClusterRole labelled `dotvirt.io/aggregate-to-tenant-desktops: "true"`; dotvirt labels none that grants a class.
+A cluster admin grants the classes every namespace with desktops on may use:
+
+```yaml
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: desktop-classes-standard
+  labels:
+    dotvirt.io/aggregate-to-tenant-desktops: "true"
+rules:
+- apiGroups: ["vdi.desku.be"]
+  resources: ["vdiclasses"]
+  resourceNames: ["office", "workstation"]
+  verbs: ["use"]
+```
+
+A class for some namespaces alone, a GPU tier say, is a role of its own bound there; a provider binds it as it sets the namespace up.
+A new pool's or desktop's form lists the classes both may use there; staging one naming another is refused, saying which right is missing.
+
 `dotvirt-tenant-desktops` holds the rules of DeskuBe's pool editor, desktop editor and claim user roles, and create on pairing requests: pool and desktop writes, `use` on pools, and the claim verbs.
 DeskuBe's admission asks these of whoever sets a pool's subjects or a desktop's owner, the sync account included.
 The admin grant beside it carries the rest DeskuBe asks of a desktop's owner: create on rolebindings, and get on the desktop's admin Secret.

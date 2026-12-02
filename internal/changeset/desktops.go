@@ -6,6 +6,7 @@ import (
 	"slices"
 
 	"github.com/epheo/dotvirt/internal/auth"
+	"github.com/epheo/dotvirt/internal/desktops"
 	"github.com/epheo/dotvirt/internal/draft"
 	"github.com/epheo/dotvirt/internal/model"
 	"github.com/epheo/dotvirt/internal/netgen"
@@ -51,11 +52,31 @@ func (c *Coordinator) DesktopsOn(proj project.ProjectInfo, ns string) (bool, err
 	return c.authz.AccountMay(c.syncNS, account, Access{Verb: verbCreate, Group: model.KindVdiPool.Group, Resource: model.KindVdiPool.Plural, Namespace: ns})
 }
 
+// ErrClassUnusable refuses a pool or a desktop naming a class the project's
+// sync account may not use where it goes: DeskuBe would refuse Argo CD's
+// apply of it.
+var ErrClassUnusable = fmt.Errorf("%w: the project may not use that class there", model.ErrInvalid)
+
+// ClassUsable reports whether proj's sync account may use class in ns: name
+// it on a pool or a desktop there, which DeskuBe asks of Argo CD's apply.
+// Desktops off, it may not.
+func (c *Coordinator) ClassUsable(proj project.ProjectInfo, ns, class string) (bool, error) {
+	account, ok := tenancy.SyncAccount(proj.Name)
+	if !ok || c.syncNS == "" {
+		return false, nil
+	}
+	if c.authz == nil {
+		return false, fmt.Errorf("%w: no authorizer is configured, so whether a class may be used cannot be read", model.ErrUnavailable)
+	}
+	return c.authz.AccountMay(c.syncNS, account, Access{Verb: verbUse, Group: desktops.Group, Resource: desktops.GVRClass.Resource, Namespace: ns, Name: class})
+}
+
 // desktopsAreOn refuses a write to proj of a pool or a desktop in one of
-// namespaces where desktops are not on. The gate asks it past the caller's
-// rights, so whether desktops are on goes only to whoever may write one
-// there, as the capabilities tell it only to who may list rolebindings.
-func (c *Coordinator) desktopsAreOn(proj project.ProjectInfo, namespaces []string) error {
+// namespaces where desktops are not on, and one naming a class, by the use on
+// it need holds, that the project's sync account may not use there. The gate
+// asks it past the caller's rights, so either goes only to whoever may write
+// one there.
+func (c *Coordinator) desktopsAreOn(proj project.ProjectInfo, namespaces []string, need []Access) error {
 	if proj.Name == project.PlatformName {
 		return nil
 	}
@@ -66,6 +87,19 @@ func (c *Coordinator) desktopsAreOn(proj project.ProjectInfo, namespaces []strin
 			return err
 		case !on:
 			return fmt.Errorf("%w for %s: a platform admin turns them on from the project's Configure tab", ErrDesktopsOff, ns)
+		}
+	}
+	for _, a := range need {
+		if a.Verb != verbUse || a.Group != desktops.Group || a.Resource != desktops.GVRClass.Resource {
+			continue
+		}
+		may, err := c.ClassUsable(proj, a.Namespace, a.Name)
+		switch {
+		case err != nil:
+			return err
+		case !may:
+			return fmt.Errorf("%w: %s in %s, as Argo CD applies it: a cluster admin labels a ClusterRole granting use on it %s: \"true\"",
+				ErrClassUnusable, a.Name, a.Namespace, tenancy.TenantDesktopsAggregate)
 		}
 	}
 	return nil

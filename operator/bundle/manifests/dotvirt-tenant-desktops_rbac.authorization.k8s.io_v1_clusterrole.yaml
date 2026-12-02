@@ -1,3 +1,7 @@
+aggregationRule:
+  clusterRoleSelectors:
+  - matchLabels:
+      dotvirt.io/aggregate-to-tenant-desktops: "true"
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole
 metadata:
@@ -6,59 +10,4 @@ metadata:
     app.kubernetes.io/managed-by: dotvirt-operator
     app.kubernetes.io/name: dotvirt
   name: dotvirt-tenant-desktops
-rules:
-- apiGroups:
-  - vdi.desku.be
-  resources:
-  - vdipools
-  verbs:
-  - create
-  - delete
-  - get
-  - list
-  - patch
-  - update
-  - use
-  - watch
-- apiGroups:
-  - vdi.desku.be
-  resources:
-  - vdipools/status
-  verbs:
-  - get
-- apiGroups:
-  - vdi.desku.be
-  resources:
-  - vdiinstances
-  verbs:
-  - create
-  - delete
-  - get
-  - list
-  - patch
-  - update
-  - watch
-- apiGroups:
-  - vdi.desku.be
-  resources:
-  - vdiinstances/status
-  verbs:
-  - get
-- apiGroups:
-  - vdi.desku.be
-  resources:
-  - vdiclaims
-  verbs:
-  - create
-  - delete
-  - get
-  - list
-  - patch
-  - update
-  - watch
-- apiGroups:
-  - vdi.desku.be
-  resources:
-  - vdipairings
-  verbs:
-  - create
+rules: []

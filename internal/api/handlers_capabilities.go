@@ -280,6 +280,9 @@ func (s *Server) namespaceCaps(ctx context.Context, sc scope, ns string) model.N
 	}
 	out.DesktopsOff = off && offKnown && (could || told)
 	out.DesktopsUnknown = !offKnown && could
+	if !off && (out.DesktopPool.Create || out.Desktop.Create) {
+		out.DesktopClasses = s.usableClasses(ctx, sc, ns)
+	}
 	out.RepoRead = s.readsRepo(ctx, sc, ns) == nil
 	out.Project.RepoRead = s.readsRepo(ctx, sc, "") == nil
 	out.Project.TemplateEdit, _ = s.projectAuthor(ctx, sc.id, sc.cluster, sc.proj.Namespaces)
@@ -305,6 +308,30 @@ func (s *Server) desktopsOff(proj project.ProjectInfo, ns string, un map[model.K
 		return true, false
 	}
 	return !on, true
+}
+
+// usableClasses are the classes the caller and sc's project's sync account
+// may both use in ns, as the gate asks of a pool or a desktop naming one;
+// nil for a caller who may not list classes, or while they are loading.
+func (s *Server) usableClasses(ctx context.Context, sc scope, ns string) []string {
+	if s.desktops == nil || !s.capable(ctx, sc.id, sc.cluster, kindAction(verbList, model.KindVdiClass, "")) {
+		return nil
+	}
+	names := s.desktops.ClassNames()
+	if names == nil {
+		return nil
+	}
+	out := []string{}
+	for _, class := range names {
+		mine := s.capable(ctx, sc.id, sc.cluster, action{{Verb: "use", Group: desktops.Group, Resource: desktops.GVRClass.Resource, Namespace: ns, Name: class}})
+		if !mine {
+			continue
+		}
+		if sync, err := s.draft.ClassUsable(sc.proj, ns, class); err == nil && sync {
+			out = append(out, class)
+		}
+	}
+	return out
 }
 
 // desktopsCaps answers the desktops route over each namespace of project full

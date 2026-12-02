@@ -138,7 +138,7 @@ func (c *Coordinator) gate(id auth.Identity, proj project.ProjectInfo, entries [
 	if err := c.authorize(id, need); err != nil {
 		return err
 	}
-	return c.desktopsAreOn(proj, desks)
+	return c.desktopsAreOn(proj, desks, need)
 }
 
 // needs is every access committing entries to proj's base branch makes the
@@ -378,6 +378,7 @@ func (e *WholeFileError) Withheld() error {
 
 const (
 	verbCreate = "create"
+	verbUse    = "use"
 	verbUpdate = "update"
 	verbDelete = "delete"
 )
@@ -476,6 +477,9 @@ func fileAccess(rule KindRule, proj project.ProjectInfo, idx declaredIndex, ch f
 		}
 		need = append(need, a...)
 		need = append(need, desktopGrants(o, held, ch.live)...)
+		if desk {
+			need = append(need, classUse(o, held)...)
+		}
 		var had []string
 		if inFile {
 			had = cloneSources(prev)

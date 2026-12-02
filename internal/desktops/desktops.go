@@ -14,6 +14,7 @@ import (
 	"cmp"
 	"context"
 	"log"
+	"maps"
 	"net/url"
 	"slices"
 	"strings"
@@ -517,6 +518,16 @@ func (s *Snapshot) PoolDesktops(namespace, name string) (desks []string, ok bool
 	}
 	slices.Sort(desks)
 	return desks, true
+}
+
+// ClassNames are the classes, sorted; nil while their watch may be behind.
+func (s *Snapshot) ClassNames() []string {
+	if !s.Fresh(GVRClass) {
+		return nil
+	}
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return slices.Sorted(maps.Keys(s.classes.Rows))
 }
 
 // NamingClass is every desktop and every pool naming class, sorted, as a

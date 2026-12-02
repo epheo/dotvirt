@@ -387,16 +387,86 @@ func desktopsOnRig(t *testing.T, on bool, rights Authorizer) (c *Coordinator, pr
 }
 
 // accountRights is rights but for a ServiceAccount's, which may answers by
-// namespace, recording each question.
+// namespace, and uses, when set, by class, recording each question.
 type accountRights struct {
 	Authorizer
 	may   func(ns string) bool
+	uses  func(class string) bool
 	asked []string
 }
 
 func (r *accountRights) AccountMay(namespace, name string, a Access) (bool, error) {
 	r.asked = append(r.asked, fmt.Sprintf("%s/%s %s %s/%s in %s", namespace, name, a.Verb, a.Group, a.Resource, a.Namespace))
+	if a.Resource == "vdiclasses" && r.uses != nil {
+		return r.uses(a.Name), nil
+	}
 	return r.may(a.Namespace), nil
+}
+
+// Naming a class asks its writer for use on it, by name, where it goes, as
+// DeskuBe's class policy does, and only when git holds another or none; a
+// desktop's own nested sandboxes ask what writing them in a class takes. The
+// project's sync account, which Argo CD applies as, must hold that use too:
+// the refusal names the class and the fix, and goes only to whoever passed
+// the caller's own check.
+func TestNamingAClassAsksUseOnIt(t *testing.T) {
+	use := func(class string) Access {
+		return Access{Verb: verbUse, Group: "vdi.desku.be", Resource: "vdiclasses", Namespace: "team-a", Name: class}
+	}
+	classes := func(asked []Access) []Access {
+		var out []Access
+		for _, a := range asked {
+			if a.Resource == "vdiclasses" {
+				out = append(out, a)
+			}
+		}
+		return out
+	}
+	id := auth.Identity{Username: "alice"}
+	for _, c := range []struct {
+		name  string
+		stage func(*Coordinator, project.ProjectInfo) error
+		want  []Access
+	}{
+		{"a new pool", func(c *Coordinator, proj project.ProjectInfo) error {
+			_, err := c.StageCreate(id, proj, draft.ResourceDesktopPool, json.RawMessage(`{"namespace":"team-a","name":"design","class":"cad","seats":2}`))
+			return err
+		}, []Access{use("cad")}},
+		{"a pool keeping its class", func(c *Coordinator, proj project.ProjectInfo) error {
+			_, err := c.StageUpdateManifest(id, proj, "desktoppool", "team-a", "lab", model.UpdateManifestRequest{YAML: labManifest("", labSpec+"  warm: 1\n")})
+			return err
+		}, nil},
+		{"a pool changing its class", func(c *Coordinator, proj project.ProjectInfo) error {
+			_, err := c.StageUpdateManifest(id, proj, "desktoppool", "team-a", "lab", model.UpdateManifestRequest{YAML: labManifest("", "  className: gpu\n  seats: 4\n")})
+			return err
+		}, []Access{use("gpu")}},
+		{"a desktop with its own nested sandboxes", func(c *Coordinator, proj project.ProjectInfo) error {
+			_, err := c.StageUpdateManifest(id, proj, "desktop", "team-a", "solo", model.UpdateManifestRequest{YAML: soloManifest("", soloSpec+"  nestedSandboxes: true\n")})
+			return err
+		}, []Access{{Verb: verbCreate, Group: "vdi.desku.be", Resource: "vdiclasses"}}},
+	} {
+		r := &rbac{}
+		co, proj, _, _ := desktopsOnRig(t, true, r)
+		if err := c.stage(co, proj); err != nil {
+			t.Errorf("%s: %v", c.name, err)
+		}
+		if got := classes(r.questions()); !slices.Equal(got, c.want) {
+			t.Errorf("%s asked %+v of the caller, want %+v", c.name, got, c.want)
+		}
+	}
+
+	r := &rbac{}
+	co, proj, _, _ := desktopsOnRig(t, true, r)
+	co.UseAuthorizer(&accountRights{Authorizer: r, may: func(string) bool { return true }, uses: func(class string) bool { return class != "gpu" }})
+	_, err := co.StageCreate(id, proj, draft.ResourceDesktopPool, json.RawMessage(`{"namespace":"team-a","name":"render","class":"gpu","seats":2}`))
+	if !errors.Is(err, ErrClassUnusable) || !strings.Contains(err.Error(), "gpu in team-a, as Argo CD applies it: a cluster admin labels a ClusterRole granting use on it dotvirt.io/aggregate-to-tenant-desktops") {
+		t.Errorf("a class the sync account may not use: %v", err)
+	}
+	r.refuse(func(a Access) bool { return a.Resource == "vdiclasses" })
+	_, err = co.StageCreate(id, proj, draft.ResourceDesktopPool, json.RawMessage(`{"namespace":"team-a","name":"render","class":"gpu","seats":2}`))
+	if !errors.Is(err, model.ErrForbidden) || errors.Is(err, ErrClassUnusable) {
+		t.Errorf("a class the caller may not use: %v, want forbidden alone", err)
+	}
 }
 
 // A pool, or a desktop made one by one, goes into git only where desktops
