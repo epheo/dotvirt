@@ -10,6 +10,7 @@
 		joinClaims,
 		poolRef,
 		poolState,
+		QUOTA_EXCEEDED,
 		readyOf,
 		seatParts,
 		unlistedLines,
@@ -24,6 +25,7 @@
 	import { desktops } from '#lib/state/desktops.svelte.js';
 	import Button from '#lib/components/Button.svelte';
 	import Card from '#lib/components/Card.svelte';
+	import QuotaBand from '#lib/components/QuotaBand.svelte';
 	import ClassMissing from './ClassMissing.svelte';
 	import DesktopGit from './DesktopGit.svelte';
 	import DesktopHistory from './DesktopHistory.svelte';
@@ -287,7 +289,9 @@
 									<li class="flex justify-between gap-3">
 										<span>{i + 1}. {c.user}</span>
 										<span class="text-ink-muted">
-											{c.created ? `waiting ${since(c.created)}` : 'waiting'}
+											{c.reason === QUOTA_EXCEEDED ? 'no room in its quota, ' : ''}{c.created
+												? `waiting ${since(c.created)}`
+												: 'waiting'}
 										</span>
 									</li>
 								{/each}
@@ -384,6 +388,7 @@
 					</Card>
 
 					<DesktopGit ref={poolRef(pool)} git={pool} who="A project admin" />
+					<QuotaBand scope={{ namespace: pool.namespace }} card />
 				</div>
 			</div>
 

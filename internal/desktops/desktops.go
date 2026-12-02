@@ -932,6 +932,7 @@ type claimDoc struct {
 		DesktopName string `json:"desktopName"`
 		Position    int32  `json:"position"`
 		Message     string `json:"message"`
+		Reason      string `json:"reason"`
 		LastUsed    string `json:"lastUsed"`
 		ReleaseAt   string `json:"releaseAt"`
 	} `json:"status"`
@@ -950,6 +951,7 @@ func decodeClaim(u *unstructured.Unstructured) (model.DesktopClaim, bool) {
 		Phase:     doc.Status.Phase,
 		Position:  doc.Status.Position,
 		Message:   doc.Status.Message,
+		Reason:    doc.Status.Reason,
 		LastUsed:  doc.Status.LastUsed,
 		Created:   timestamp(u.GetCreationTimestamp()),
 		ReleaseAt: doc.Status.ReleaseAt,

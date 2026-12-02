@@ -10,6 +10,7 @@
 	import { ui } from '#lib/state/ui.svelte.js';
 	import Button from '#lib/components/Button.svelte';
 	import Card from '#lib/components/Card.svelte';
+	import QuotaBand from '#lib/components/QuotaBand.svelte';
 	import DesktopsGuardNotice from '#lib/components/create/DesktopsGuardNotice.svelte';
 	import DesktopTable from './DesktopTable.svelte';
 	import DesktopsFrame from './DesktopsFrame.svelte';
@@ -169,6 +170,9 @@
 						label="Desktops made one by one"
 					/>
 				</Card>
+			{/if}
+			{#if one}
+				<QuotaBand scope={{ namespace: one }} card />
 			{/if}
 			{#if orphans.length}
 				<Card

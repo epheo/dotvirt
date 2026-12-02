@@ -162,6 +162,12 @@ export interface State {
 // its message naming the fields.
 const IMAGE_NEEDS_UNMET = 'ImageNeedsUnmet';
 
+// DeskuBe's reasons, on Ready and PodReady, and on a claim waiting for its
+// desktop, when a ResourceQuota holds it back: no room left, or a resource
+// the quota asks that its pod leaves unset. DeskuBe tries again by itself.
+export const QUOTA_EXCEEDED = 'QuotaExceeded';
+const QUOTA_UNMET = 'QuotaUnmet';
+
 export const readyOf = (conditions?: DesktopCondition[]) =>
 	conditions?.find((c) => c.type === 'Ready');
 
@@ -221,6 +227,19 @@ export function desktopState(d: Desktop): State {
 		(c) => c.type === 'PodReady' && c.status === 'False' && c.reason === IMAGE_NEEDS_UNMET,
 	);
 	if (needs) return { tone: 'danger', label: d.phase || 'Not ready', imageNeeds: why(needs), note };
+	const quota = d.conditions?.find(
+		(c) =>
+			c.status === 'False' &&
+			(c.type === 'Ready' || c.type === 'PodReady') &&
+			(c.reason === QUOTA_EXCEEDED || c.reason === QUOTA_UNMET),
+	);
+	if (quota)
+		return {
+			tone: 'warn',
+			label: quota.reason === QUOTA_EXCEEDED ? 'Waiting for room' : 'Held by its quota',
+			message: why(quota),
+			note,
+		};
 	const failing = d.phase === 'Failed' ? failure(d.conditions) : undefined;
 	return {
 		tone: desktopTone(d.phase),
