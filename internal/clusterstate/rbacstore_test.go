@@ -182,6 +182,13 @@ func TestRBACSignalFiltersNoise(t *testing.T) {
 	if len(*p) != 2 {
 		t.Fatalf("platform-only edit published %q in all, want twice", *p)
 	}
+
+	// A project's sync account in Argo CD's openshift-* namespace is no
+	// platform subject: its grant turns desktops on.
+	_ = stores["rolebindings"].Add(roleBinding("proj", "proj-desktops", "dotvirt-tenant-desktops", serviceAccount("openshift-gitops", "dotvirt-p-proj")))
+	if len(*p) != 3 {
+		t.Fatalf("a sync account's grant published %q in all, want three times", *p)
+	}
 }
 
 // A ClusterRole signals only while a relevant binding of either kind binds

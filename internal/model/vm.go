@@ -345,11 +345,10 @@ type Inventory struct {
 	// DesktopsVersion is the same contract for GET /api/desktops. Absent
 	// while the cluster serves no DeskuBe.
 	DesktopsVersion uint64 `json:"desktopsVersion,omitempty"`
-	// GrantsVersion moves with a grant move in a namespace the caller sees,
-	// or cluster-wide: what the caller may do there, or what a project's
-	// sync account may (desktops on), may have moved, so the capabilities
-	// are asked again.
-	GrantsVersion uint64 `json:"grantsVersion,omitempty"`
+	// DesktopsOnVersion fingerprints whether desktops are on in each
+	// namespace where this caller is told so: the capabilities are asked
+	// again when it moves. Absent while the cluster serves no DeskuBe.
+	DesktopsOnVersion uint64 `json:"desktopsOnVersion,omitempty"`
 	// Adoptable proposes existing tenants: namespaces with VMs but no project
 	// label. Present only for callers with namespace-create authority (the
 	// adoption gate) - the candidate scan is cluster-wide, so the SSAR is what

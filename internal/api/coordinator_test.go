@@ -24,6 +24,7 @@ import (
 	"github.com/epheo/dotvirt/internal/argo"
 	"github.com/epheo/dotvirt/internal/changeset"
 	"github.com/epheo/dotvirt/internal/draft"
+	"github.com/epheo/dotvirt/internal/eventbus"
 	"github.com/epheo/dotvirt/internal/git"
 	"github.com/epheo/dotvirt/internal/model"
 	"github.com/epheo/dotvirt/internal/netgen"
@@ -369,6 +370,36 @@ func TestPublishingOnFollowsGatewayReads(t *testing.T) {
 	}
 }
 
+// reviewsAccess is asking Kubernetes in ns what another account may do.
+func reviewsAccess(ns string) grant {
+	return grant{verb: verbCreate, group: "authorization.k8s.io", resource: "localsubjectaccessreviews", ns: ns}
+}
+
+// A namespace on by a grant the platform repo does not hold offers no
+// "grant sync access" to who is told it is on, and still does to who is
+// not: hiding it would tell them.
+func TestDesktopsUngrantedHidesOnlyWhereOnIsTold(t *testing.T) {
+	g := coordinatorRigWith(t, func(g *gateRig) { g.fc.sar = syncWritesPools("dotvirt-sync", "team-a-dev") }, map[string]string{
+		"rbac/team-a-dev.yaml": "apiVersion: rbac.authorization.k8s.io/v1\nkind: RoleBinding\nmetadata:\n  name: team-a-dev-viewers\n  namespace: team-a-dev\nroleRef:\n  apiGroup: rbac.authorization.k8s.io\n  kind: ClusterRole\n  name: view\nsubjects:\n- apiGroup: rbac.authorization.k8s.io\n  kind: User\n  name: alice\n",
+	})
+	rbac := "rbac.authorization.k8s.io"
+	writer := []grant{
+		{verb: verbCreate, group: rbac, resource: "rolebindings", ns: "team-a-dev"},
+		{verb: verbUpdate, group: rbac, resource: "rolebindings", ns: "team-a-dev"},
+		{verb: verbDelete, group: rbac, resource: "rolebindings", ns: "team-a-dev"},
+		{verb: verbBind, group: rbac, resource: "clusterroles", ns: "team-a-dev", name: "admin"},
+		{verb: verbBind, group: rbac, resource: "clusterroles", ns: "team-a-dev", name: tenancy.TenantEgressRole},
+	}
+	_, nc := g.caps(g.token(writer), "team-a-dev")
+	if !nc.Project.SyncAccess || !slices.Equal(nc.Project.DesktopsUngranted, []string{"team-a-dev"}) || len(nc.Project.DesktopsOn) != 0 {
+		t.Errorf("not told: sync access %v, ungranted %v, on %v; want ungranted said", nc.Project.SyncAccess, nc.Project.DesktopsUngranted, nc.Project.DesktopsOn)
+	}
+	_, nc = g.caps(g.token(append(writer, reviewsAccess("team-a-dev"))), "team-a-dev")
+	if len(nc.Project.DesktopsUngranted) != 0 || !slices.Equal(nc.Project.DesktopsOn, []string{"team-a-dev"}) {
+		t.Errorf("told: ungranted %v, on %v; want on alone", nc.Project.DesktopsUngranted, nc.Project.DesktopsOn)
+	}
+}
+
 // A sync account's rights are asked by dotvirt's own account, once per
 // account and question, apart from any other account's; a refused review
 // is unavailable, never a no.
@@ -392,6 +423,14 @@ func TestAccountMayAsksAsTheConsole(t *testing.T) {
 	if n := asked.Load(); n != 2 {
 		t.Errorf("asked %d reviews, want one per account", n)
 	}
+	s.bus.PublishKey(eventbus.RBACChanged, "team-b-dev")
+	s.bus.PublishKey(eventbus.RBACChanged, "team-a-dev") // a grant there applied or revoked
+	_, _ = s.AccountMay("sync", "dotvirt-p-team-a", pools)
+	s.bus.Publish(eventbus.RBACChanged) // a ClusterRoleBinding moved
+	_, _ = s.AccountMay("sync", "dotvirt-p-team-a", pools)
+	if n := asked.Load(); n != 4 {
+		t.Errorf("asked %d reviews, want one more after each grant move that reaches team-a-dev", n-2)
+	}
 	fc.on(http.MethodPost, "/apis/authorization.k8s.io/v1/subjectaccessreviews", func(w http.ResponseWriter, _ *http.Request) {
 		writeStatus(w, http.StatusForbidden, metav1.StatusReasonForbidden)
 	})
@@ -401,20 +440,23 @@ func TestAccountMayAsksAsTheConsole(t *testing.T) {
 	}
 }
 
-// "On" is told only to one who may list rolebindings in the namespace; the
-// others are told they may not see it, whether the project's sync account
-// may create pools there or not.
+// "On" is told only to one who may ask Kubernetes it in the namespace
+// (create localsubjectaccessreviews); the others, a rolebinding lister
+// among them, are told they may not see it, whether the project's sync
+// account may create pools there or not.
 func TestDesktopsOnFollowsBindingReads(t *testing.T) {
 	for _, on := range []bool{false, true} {
 		g := coordinatorRigWith(t, func(g *gateRig) {
 			if on {
-				g.fc.sar = syncWritesPools("team-a-dev")
+				g.fc.sar = syncWritesPools("dotvirt-sync", "team-a-dev")
 			}
 		})
-		if _, nc := g.caps(g.token(nil), "team-a-dev"); !slices.Equal(nc.Project.DesktopsUnseen, []string{"team-a-dev"}) || len(nc.Project.DesktopsOn) != 0 {
-			t.Errorf("on=%v: unseen %v, on %v, want unseen alone", on, nc.Project.DesktopsUnseen, nc.Project.DesktopsOn)
+		for _, who := range [][]grant{nil, {kind(verbList, model.KindRB, "team-a-dev")}} {
+			if _, nc := g.caps(g.token(who), "team-a-dev"); !slices.Equal(nc.Project.DesktopsUnseen, []string{"team-a-dev"}) || len(nc.Project.DesktopsOn) != 0 {
+				t.Errorf("on=%v, %v: unseen %v, on %v, want unseen alone", on, who, nc.Project.DesktopsUnseen, nc.Project.DesktopsOn)
+			}
 		}
-		_, nc := g.caps(g.token([]grant{kind(verbList, model.KindRB, "team-a-dev")}), "team-a-dev")
+		_, nc := g.caps(g.token([]grant{reviewsAccess("team-a-dev")}), "team-a-dev")
 		if told := slices.Contains(nc.Project.DesktopsOn, "team-a-dev"); told != on || len(nc.Project.DesktopsUnseen) != 0 || len(nc.Project.Desktops) != 0 {
 			t.Errorf("on=%v: told on %v, unseen %v, offered %v", on, nc.Project.DesktopsOn, nc.Project.DesktopsUnseen, nc.Project.Desktops)
 		}
@@ -432,14 +474,14 @@ func TestDesktopsUnservedOffersTheLabel(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	g := coordinatorRigWith(t, func(g *gateRig) { g.fc.sar = syncWritesPools("team-a-dev") }, map[string]string{
+	g := coordinatorRigWith(t, func(g *gateRig) { g.fc.sar = syncWritesPools("dotvirt-sync", "team-a-dev") }, map[string]string{
 		path:                         string(binding),
 		"namespaces/team-a-dev.yaml": "apiVersion: v1\nkind: Namespace\nmetadata:\n  name: team-a-dev\n  labels:\n    dotvirt.io/project: team-a\n",
 	})
 	if _, nc := g.caps(g.token(nil), "team-a-dev"); len(nc.Project.DesktopsUnserved) != 0 {
 		t.Errorf("unserved told to who may not list rolebindings: %v", nc.Project.DesktopsUnserved)
 	}
-	lister := kind(verbList, model.KindRB, "team-a-dev")
+	lister := reviewsAccess("team-a-dev")
 	_, nc := g.caps(g.token([]grant{lister}), "team-a-dev")
 	if !slices.Equal(nc.Project.DesktopsOn, []string{"team-a-dev"}) || !slices.Equal(nc.Project.DesktopsUnserved, []string{"team-a-dev"}) || len(nc.Project.Desktops) != 0 {
 		t.Errorf("a lister: on %v, unserved %v, offered %v; want on and unserved, nothing offered", nc.Project.DesktopsOn, nc.Project.DesktopsUnserved, nc.Project.Desktops)
@@ -479,7 +521,7 @@ func TestDesktopsUnservedOffersTheLabel(t *testing.T) {
 }
 
 // Desktops off is told in a namespace's capabilities as the Configure tab
-// tells it, to who may list rolebindings there, and as staging one tells
+// tells it, to who may ask Kubernetes it there, and as staging one tells
 // it, to who could write a pool or a desktop there; never to anyone else.
 func TestDesktopsOffIsToldAsTheyWouldHearIt(t *testing.T) {
 	var author []grant
@@ -489,7 +531,7 @@ func TestDesktopsOffIsToldAsTheyWouldHearIt(t *testing.T) {
 	for _, on := range []bool{false, true} {
 		g := coordinatorRigWith(t, func(g *gateRig) {
 			if on {
-				g.fc.sar = syncWritesPools("team-a-dev")
+				g.fc.sar = syncWritesPools("dotvirt-sync", "team-a-dev")
 			}
 		})
 		for _, c := range []struct {
@@ -497,7 +539,7 @@ func TestDesktopsOffIsToldAsTheyWouldHearIt(t *testing.T) {
 			grants []grant
 			told   bool
 		}{
-			{"a rolebinding lister", []grant{kind(verbList, model.KindRB, "team-a-dev")}, true},
+			{"an access reviewer", []grant{reviewsAccess("team-a-dev")}, true},
 			{"a pool and desktop writer", author, true},
 			{"anyone else", []grant{kind(verbList, model.KindVdiPool, "team-a-dev")}, false},
 		} {

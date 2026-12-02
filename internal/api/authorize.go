@@ -287,6 +287,12 @@ var (
 	ssarDesktopPools  = ssarRef{desktops.Group, desktops.GVRPool.Resource}
 )
 
+// tellsDesktopsOn is asking Kubernetes in ns what another account may do,
+// the question whether desktops are on there is: who may ask it is told.
+func tellsDesktopsOn(ns string) action {
+	return ask(verbCreate, ssarRef{"authorization.k8s.io", "localsubjectaccessreviews"}, ns)
+}
+
 // claimEntitlement is what DeskuBe's vdiclaim-entitlement policy asks, beside
 // verb on claim c itself (patch: a start or stop, delete: a release), of
 // whoever acts on it, own when it is the caller's: any one of the questions,

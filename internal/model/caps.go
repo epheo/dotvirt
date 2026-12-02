@@ -164,7 +164,7 @@ type NamespaceCaps struct {
 	Desktop      ObjectCaps `json:"desktop"`
 	DesktopsHeld bool       `json:"desktopsHeld,omitempty"`
 	// DesktopsOff: desktops are not on here, so both stay false. Told to a
-	// caller who may list rolebindings here, as ProjectCaps.DesktopsOn is,
+	// caller who may ask Kubernetes that here, as ProjectCaps.DesktopsOn is,
 	// or who could author one here but for it, as staging one tells them.
 	DesktopsOff bool `json:"desktopsOff,omitempty"`
 	// DesktopsUnknown: whether desktops are on here could not be read, so
@@ -239,8 +239,9 @@ type ProjectCaps struct {
 	// the cluster serves no DeskuBe.
 	Desktops []string `json:"desktops,omitempty"`
 	// DesktopsOn are the namespaces where the project's sync account may
-	// create pools, told only to a caller who may list rolebindings there;
-	// DesktopsUnseen are those where the caller may not.
+	// create pools, told only to a caller who may ask Kubernetes that there
+	// (create localsubjectaccessreviews); DesktopsUnseen are those where the
+	// caller may not.
 	DesktopsOn     []string `json:"desktopsOn,omitempty"`
 	DesktopsUnseen []string `json:"desktopsUnseen,omitempty"`
 	// DesktopsUnserved are the namespaces the platform repo declares without

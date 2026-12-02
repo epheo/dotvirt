@@ -24,8 +24,11 @@ import (
 
 	"github.com/epheo/dotvirt/internal/argo"
 	"github.com/epheo/dotvirt/internal/auth"
+	"github.com/epheo/dotvirt/internal/changeset"
 	"github.com/epheo/dotvirt/internal/cluster"
+	"github.com/epheo/dotvirt/internal/draft"
 	"github.com/epheo/dotvirt/internal/eventbus"
+	"github.com/epheo/dotvirt/internal/git"
 	"github.com/epheo/dotvirt/internal/model"
 	"github.com/epheo/dotvirt/internal/netstate"
 	"github.com/epheo/dotvirt/internal/project"
@@ -329,23 +332,45 @@ func wideView(visible map[string]bool) callerView {
 	return callerView{names: visible, memo: viewMemo{ns: visible, wideReads: allReads}}
 }
 
-// The grants watermark moves with a grant move where the caller sees, or
-// cluster-wide, and never with one in a namespace it does not see.
-func TestGrantsWatermarkFollowsGrantMoves(t *testing.T) {
-	s := newFakeCluster(t).server(nil, Config{})
-	visible := map[string]bool{"team-a-dev": true}
-	before := s.grantsWatermark(visible)
+// The desktops-on watermark moves when desktops turn on where the caller is
+// told so, and with nothing else: not a grant move in another namespace,
+// nor for a caller who is not told.
+func TestDesktopsOnWatermarkFollowsTheToldAnswer(t *testing.T) {
+	fc := newFakeCluster(t)
+	var on atomic.Bool
+	writes := syncWritesPools("openshift-gitops", "team-a-dev")
+	fc.sar = func(user string, a *authzv1.ResourceAttributes) bool { return on.Load() && writes(user, a) }
+	fc.ssar = func(token string, a *authzv1.ResourceAttributes) bool {
+		return token == "reviewer" && a.Resource == "localsubjectaccessreviews" && a.Namespace == "team-a-dev"
+	}
+	fc.serveKinds(model.KindVdiPool, model.KindVdiInstance)
+	store, err := draft.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	repos := git.NewRepoSet(t.Context(), "", "", nil, false, nil, time.Hour)
+	co := changeset.New(store, repos, nil, nil, nil, nil, "main", "dotvirt/proposed").WithSyncNamespace("openshift-gitops")
+	s := desktopsServerWith(t, fc, &desktopsSource{}, co, Config{BaseBranch: "main"})
+	co.UseAuthorizer(s)
+	projects := []project.ProjectInfo{{Name: "team-a", Namespaces: []string{"team-a-dev"}}}
+	mark := func(token string) uint64 {
+		c, err := s.clusterF.For(token)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return s.desktopsOnWatermark(context.Background(), auth.Identity{Token: token}, c, projects)
+	}
+	reviewer, other := mark("reviewer"), mark("other")
+	on.Store(true)
 	s.bus.PublishKey(eventbus.RBACChanged, "team-b-dev")
-	if s.grantsWatermark(visible) != before {
-		t.Error("a grant move in a namespace the caller does not see moved it")
+	if mark("reviewer") != reviewer {
+		t.Error("a grant move in another namespace moved it")
 	}
-	s.bus.PublishKey(eventbus.RBACChanged, "team-a-dev")
-	moved := s.grantsWatermark(visible)
-	if moved == before {
-		t.Error("a grant move in team-a-dev left it")
+	s.bus.PublishKey(eventbus.RBACChanged, "team-a-dev") // the grant applied
+	if mark("reviewer") == reviewer {
+		t.Error("desktops turned on in team-a-dev left the reviewer's")
 	}
-	s.bus.Publish(eventbus.RBACChanged)
-	if s.grantsWatermark(visible) == moved {
-		t.Error("a cluster-wide grant move left it")
+	if mark("other") != other {
+		t.Error("it moved for a caller who is not told")
 	}
 }

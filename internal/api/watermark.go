@@ -13,7 +13,6 @@ import (
 	"github.com/epheo/dotvirt/internal/auth"
 	"github.com/epheo/dotvirt/internal/cluster"
 	"github.com/epheo/dotvirt/internal/desktops"
-	"github.com/epheo/dotvirt/internal/eventbus"
 	"github.com/epheo/dotvirt/internal/model"
 	"github.com/epheo/dotvirt/internal/project"
 	"github.com/epheo/dotvirt/internal/tasks"
@@ -194,16 +193,28 @@ func (s *Server) routesWatermark(ctx context.Context, id auth.Identity, c *clust
 	return sum & wireMask
 }
 
-// grantsWatermark is the grant levels of the namespaces the caller sees and
-// the cluster-wide one: bus reads alone. A binding naming only platform
-// ServiceAccounts moves none (clusterstate.rbacSignal); the review cache's
-// TTL bounds it.
-func (s *Server) grantsWatermark(visible map[string]bool) uint64 {
+// desktopsOnWatermark is whether desktops are on in each namespace of
+// projects where the caller is told so (desktopsCaps), off the reviews the
+// capabilities make: a grant applied or revoked there moves it, and nothing
+// another tenant does. 0 while the cluster serves no DeskuBe.
+func (s *Server) desktopsOnWatermark(ctx context.Context, id auth.Identity, c *cluster.Client, projects []project.ProjectInfo) uint64 {
+	if s.desktops == nil || s.unserved(ctx, model.KindVdiPool)[model.KindVdiPool] {
+		return 0
+	}
 	var t term
-	sum := t.start("grants-cluster").num(s.bus.BroadVersion(eventbus.RBACChanged)).sum()
-	for ns := range visible {
-		g := s.grantVersion(ns)
-		sum += t.start("grants").str(ns).num(g.mark).num(g.other).sum()
+	var sum uint64
+	for _, p := range projects {
+		for _, ns := range p.Namespaces {
+			if !s.capable(ctx, id, c, tellsDesktopsOn(ns)) {
+				continue
+			}
+			on, err := s.draft.DesktopsOn(p, ns)
+			state := map[bool]string{true: "on", false: "off"}[on]
+			if err != nil {
+				state = "unknown"
+			}
+			sum += t.start("desktops-on").str(ns, state).sum()
+		}
 	}
 	return sum & wireMask
 }

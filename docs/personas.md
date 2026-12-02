@@ -106,7 +106,7 @@ Desktops are on in a namespace where the project's sync account may create pools
 A provider may also refuse the portal label from the platform repo; desktops are then turned on from its side alone, and dotvirt reads them on.
 Turn desktops on before any pool or desktop is staged in the namespace: until the project's account may apply one, dotvirt refuses to stage it.
 A new pool's or desktop's form does not place one there: where its namespace is picked, it says desktops are off, with the one click that stages turning them on for whoever may, else who can, then whether that is staged or proposed, linking the PR.
-That is told to whoever may list the namespace's role bindings, or could make a pool or a desktop there.
+That is told to whoever may ask Kubernetes what another account may do there (create localsubjectaccessreviews, which the admin role holds), or could make a pool or a desktop there.
 Classes need no such step: the platform repo's account writes them cluster-wide.
 
 `dotvirt-tenant-desktops` holds the rules of DeskuBe's pool editor, desktop editor and claim user roles, and create on pairing requests: pool and desktop writes, `use` on pools, and the claim verbs.

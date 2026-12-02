@@ -403,7 +403,7 @@ func TestDesktopObjectRoutes(t *testing.T) {
 	fc := newFakeCluster(t)
 	fc.namespaces[0].Annotations["dotvirt.io/repo"] = repo
 	fc.readsVMs = func(token, ns string) bool { return token != adminToken && ns == "team-a-dev" }
-	fc.sar = syncWritesPools("team-a-dev")
+	fc.sar = syncWritesPools("openshift-gitops", "team-a-dev")
 	fc.ssar = func(token string, a *authzv1.ResourceAttributes) bool {
 		if token == adminToken {
 			return true
@@ -702,7 +702,7 @@ func TestDesktopGrantsAskTheCallerWhatDeskuBeAsks(t *testing.T) {
 	}
 	repos := git.NewRepoSet(t.Context(), "", "", nil, false, nil, time.Hour)
 	kinds := tenancy.Policy{Allowed: []tenancy.GroupKind{{Group: desktops.Group, Kind: "VdiPool"}, {Group: desktops.Group, Kind: "VdiInstance"}}}
-	fc.sar = syncWritesPools("team-a-dev")
+	fc.sar = syncWritesPools("openshift-gitops", "team-a-dev")
 	co := changeset.New(store, repos, nil, nil, nil, nil, "main", "dotvirt/proposed").WithSyncNamespace("openshift-gitops").WithTenantKinds(kinds)
 	s := fc.server(co, Config{BaseBranch: "main", TenantKinds: kinds})
 	co.UseAuthorizer(s)

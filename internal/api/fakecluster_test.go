@@ -148,11 +148,11 @@ func (fc *fakeCluster) called(method, path string) bool {
 	return false
 }
 
-// syncWritesPools is a sar under which team-a's sync account may create
-// pools in namespaces: desktops are on there.
-func syncWritesPools(namespaces ...string) func(string, *authzv1.ResourceAttributes) bool {
+// syncWritesPools is a sar under which team-a's sync account, in syncNS,
+// may create pools in namespaces: desktops are on there.
+func syncWritesPools(syncNS string, namespaces ...string) func(string, *authzv1.ResourceAttributes) bool {
 	return func(user string, a *authzv1.ResourceAttributes) bool {
-		return strings.HasPrefix(user, "system:serviceaccount:") && strings.HasSuffix(user, ":dotvirt-p-team-a") &&
+		return user == "system:serviceaccount:"+syncNS+":dotvirt-p-team-a" &&
 			a.Verb == "create" && a.Group == "vdi.desku.be" && a.Resource == "vdipools" && slices.Contains(namespaces, a.Namespace)
 	}
 }

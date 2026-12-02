@@ -49,7 +49,7 @@ func deskServer(t *testing.T, kinds tenancy.Policy, on bool, rs changeset.Resync
 	fc.namespaces[0].Annotations["dotvirt.io/repo"] = tenant
 	fc.readsVMs = func(token, ns string) bool { return ns == "team-a-dev" }
 	if on {
-		fc.sar = syncWritesPools("team-a-dev")
+		fc.sar = syncWritesPools("openshift-gitops", "team-a-dev")
 	}
 	fc.ssar = func(token string, a *authzv1.ResourceAttributes) bool {
 		desk := a.Group == desktops.Group

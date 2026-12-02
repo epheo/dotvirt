@@ -268,7 +268,7 @@ export interface NamespaceCaps {
   desktopsHeld?: boolean;
   /**
    * DesktopsOff: desktops are not on here, so both stay false. Told to a
-   * caller who may list rolebindings here, as ProjectCaps.DesktopsOn is,
+   * caller who may ask Kubernetes that here, as ProjectCaps.DesktopsOn is,
    * or who could author one here but for it, as staging one tells them.
    */
   desktopsOff?: boolean;
@@ -380,8 +380,9 @@ export interface ProjectCaps {
   desktops?: string[];
   /**
    * DesktopsOn are the namespaces where the project's sync account may
-   * create pools, told only to a caller who may list rolebindings there;
-   * DesktopsUnseen are those where the caller may not.
+   * create pools, told only to a caller who may ask Kubernetes that there
+   * (create localsubjectaccessreviews); DesktopsUnseen are those where the
+   * caller may not.
    */
   desktopsOn?: string[];
   desktopsUnseen?: string[];
@@ -3260,12 +3261,11 @@ export interface Inventory {
    */
   desktopsVersion?: number /* uint64 */;
   /**
-   * GrantsVersion moves with a grant move in a namespace the caller sees,
-   * or cluster-wide: what the caller may do there, or what a project's
-   * sync account may (desktops on), may have moved, so the capabilities
-   * are asked again.
+   * DesktopsOnVersion fingerprints whether desktops are on in each
+   * namespace where this caller is told so: the capabilities are asked
+   * again when it moves. Absent while the cluster serves no DeskuBe.
    */
-  grantsVersion?: number /* uint64 */;
+  desktopsOnVersion?: number /* uint64 */;
   /**
    * Adoptable proposes existing tenants: namespaces with VMs but no project
    * label. Present only for callers with namespace-create authority (the

@@ -182,7 +182,7 @@ func (s *Server) InventoryForIdentity(ctx context.Context, id auth.Identity) (mo
 	inv.ReplicationVersion = s.replicationWatermark(ctx, id, userCluster, v)
 	inv.RoutesVersion = s.routesWatermark(ctx, id, userCluster, visible)
 	inv.DesktopsVersion = s.desktopsWatermark(v, projects)
-	inv.GrantsVersion = s.grantsWatermark(visible)
+	inv.DesktopsOnVersion = s.desktopsOnWatermark(ctx, id, userCluster, projects)
 	return inv, nil
 }
 
