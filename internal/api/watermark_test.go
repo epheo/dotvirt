@@ -373,4 +373,9 @@ func TestDesktopsOnWatermarkFollowsTheToldAnswer(t *testing.T) {
 	if mark("other") != other {
 		t.Error("it moved for a caller who is not told")
 	}
+	on.Store(false)
+	s.bus.PublishKey(eventbus.RBACChanged, "team-a-dev") // the grant revoked
+	if mark("reviewer") != reviewer {
+		t.Error("desktops turned off again did not bring it back")
+	}
 }

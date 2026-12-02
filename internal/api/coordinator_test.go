@@ -431,12 +431,24 @@ func TestAccountMayAsksAsTheConsole(t *testing.T) {
 	if n := asked.Load(); n != 4 {
 		t.Errorf("asked %d reviews, want one more after each grant move that reaches team-a-dev", n-2)
 	}
+	var refused atomic.Int32
 	fc.on(http.MethodPost, "/apis/authorization.k8s.io/v1/subjectaccessreviews", func(w http.ResponseWriter, _ *http.Request) {
+		refused.Add(1)
 		writeStatus(w, http.StatusForbidden, metav1.StatusReasonForbidden)
 	})
 	pools.Namespace = "team-a-prod"
-	if _, err := s.AccountMay("sync", "dotvirt-p-team-a", pools); !errors.Is(err, model.ErrUnavailable) {
-		t.Errorf("a refused review: %v, want unavailable", err)
+	for range 2 {
+		if _, err := s.AccountMay("sync", "dotvirt-p-team-a", pools); !errors.Is(err, model.ErrUnavailable) {
+			t.Errorf("a refused review: %v, want unavailable", err)
+		}
+	}
+	if n := refused.Load(); n != 1 {
+		t.Errorf("a refused review was asked %d times, want once until a grant move", n)
+	}
+	s.bus.PublishKey(eventbus.RBACChanged, "team-a-prod")
+	_, _ = s.AccountMay("sync", "dotvirt-p-team-a", pools)
+	if n := refused.Load(); n != 2 {
+		t.Errorf("after a grant move, asked %d times in all, want twice", n)
 	}
 }
 

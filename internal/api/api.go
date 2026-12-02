@@ -291,6 +291,7 @@ type Server struct {
 	views         *ttlcache.Cache[viewMemo]         // per-identity view (auth.Identity.Key), derived from ssar
 	cands         atomic.Pointer[candidates]        // project namespaces and projects at the last namespace version
 	ssar          *ttlcache.Cache[ssarVerdict]      // per-(token, question) SSAR verdict, RBAC-version-stamped
+	accountFails  *ttlcache.Cache[grantStamps]      // AccountMay's failed reviews, by the grant version they failed at
 	kinds         atomic.Pointer[kindIndex]         // discovery's answer for the repos' kinds
 	kindFill      *ttlcache.Cache[*kindIndex]       // single-flights its refresh
 	proposals     *ttlcache.Cache[[]model.Proposal] // per-project open-PR set; written by the refresher, read on broadcast
@@ -387,6 +388,7 @@ func NewServer(d Deps) *Server {
 		repos:         d.Repos,
 		views:         ttlcache.New[viewMemo](visibleTTL),
 		ssar:          ttlcache.New[ssarVerdict](visibleTTL),
+		accountFails:  ttlcache.New[grantStamps](unwatchedTTL),
 		kindFill:      ttlcache.New[*kindIndex](kindProbe),
 		proposals:     ttlcache.New[[]model.Proposal](proposalsCacheTTL),
 		options:       ttlcache.New[model.Options](optionsTTL),
