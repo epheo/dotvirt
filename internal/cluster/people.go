@@ -3,6 +3,7 @@ package cluster
 import (
 	"context"
 
+	rbacv1 "k8s.io/api/rbac/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime/schema"
@@ -44,4 +45,13 @@ func (c *Client) People(ctx context.Context, kind string) ([]model.Person, error
 		out = append(out, p)
 	}
 	return out, nil
+}
+
+// Bindings lists namespace's RoleBindings on the caller's client: one list.
+func (c *Client) Bindings(ctx context.Context, namespace string) ([]rbacv1.RoleBinding, error) {
+	list, err := c.kube.RbacV1().RoleBindings(namespace).List(ctx, metav1.ListOptions{})
+	if err != nil {
+		return nil, err
+	}
+	return list.Items, nil
 }

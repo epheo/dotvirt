@@ -2285,9 +2285,9 @@ export interface StorageClass {
  */
 export interface People {
   /**
-   * Project are the users and groups the platform repo grants in the
-   * project's namespaces, each namespace's told only to a caller who may
-   * list its role bindings, as kubectl would show them.
+   * Project are the users and groups the role bindings of the project's
+   * namespaces bind, as the cluster holds them, each namespace's told only
+   * to a caller who may list its role bindings, as kubectl would show them.
    */
   project: Person[];
   /**

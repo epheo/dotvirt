@@ -8,19 +8,20 @@ import (
 	"net/http"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
+	rbacv1 "k8s.io/api/rbac/v1"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 
 	"github.com/epheo/dotvirt/internal/auth"
-	"github.com/epheo/dotvirt/internal/changeset"
 	"github.com/epheo/dotvirt/internal/cluster"
 	"github.com/epheo/dotvirt/internal/model"
 )
 
-// peopleTTL is how long one caller's list of the cluster's users, or of its
-// groups, answers that caller's searches and member counts: a burst of
-// keystrokes costs one list of each.
+// peopleTTL is how long one caller's list of the cluster's users, of its
+// groups, or of a namespace's role bindings answers that caller: a burst of
+// keystrokes, or forms opened in turn, costs one list of each.
 const peopleTTL = 30 * time.Second
 
 var (
@@ -37,12 +38,11 @@ var personKinds = map[string]struct {
 	"Group": {schema.GroupKind{Group: cluster.GVRGroups.Group, Kind: "Group"}, ssarGroups},
 }
 
-// handlePeople answers GET /api/people?namespace=: whom namespace's project
-// grants in the platform repo, read from git and told per namespace to a
-// caller who may list its role bindings, as the Configure tab tells whether
-// desktops are on there; and whether the cluster's users and groups are
-// searched. It asks the cluster nothing but cached reviews, save the
-// caller's cached list of groups for their member counts.
+// handlePeople answers GET /api/people?namespace=: whom the role bindings of
+// namespace's project bind, as Kubernetes holds them, each namespace's told
+// only to a caller who may list its role bindings, as kubectl shows them;
+// and whether the cluster's users and groups are searched. Grants made
+// outside the platform repo count as its own do.
 func (s *Server) handlePeople(w http.ResponseWriter, r *http.Request) {
 	ns := r.URL.Query().Get("namespace")
 	if ns == "" {
@@ -57,7 +57,7 @@ func (s *Server) handlePeople(w http.ResponseWriter, r *http.Request) {
 	out := model.People{Project: []model.Person{}}
 	out.Users, out.Groups = s.searchable(ctx, id, c, "User"), s.searchable(ctx, id, c, "Group")
 	full, ok := s.projectByName(sc.proj.Name)
-	if !ok || s.cfg.PlatformRepo == "" {
+	if !ok {
 		writeJSON(w, out)
 		return
 	}
@@ -76,14 +76,12 @@ func (s *Server) handlePeople(w http.ResponseWriter, r *http.Request) {
 			out.Unseen = append(out.Unseen, n)
 		}
 	}
-	if len(seen) > 0 {
-		grants, err := s.draft.Grants(s.platformProject(), seen)
-		if err != nil {
-			fail(w, err)
-			return
-		}
-		out.Project = granted(grants)
+	bound, err := s.boundIn(ctx, id, c, seen)
+	if err != nil {
+		fail(w, err)
+		return
 	}
+	out.Project = append(out.Project, bound...)
 	if out.Groups && slices.ContainsFunc(out.Project, func(p model.Person) bool { return p.Kind == "Group" }) {
 		// Counts are a nicety: a failed list leaves them out.
 		if groups, err := s.clusterPeople(ctx, id, c, "Group"); err == nil {
@@ -99,6 +97,45 @@ func (s *Server) handlePeople(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	writeJSON(w, out)
+}
+
+// boundIn is whom the role bindings of namespaces bind, each namespace's
+// listed under id's token and cached per caller for peopleTTL, at most
+// authConcurrency lists at once.
+func (s *Server) boundIn(ctx context.Context, id auth.Identity, c *cluster.Client, namespaces []string) ([]model.Person, error) {
+	lists := make([][]model.Person, len(namespaces))
+	errs := make([]error, len(namespaces))
+	var wg sync.WaitGroup
+	sem := make(chan struct{}, authConcurrency)
+	for i, ns := range namespaces {
+		wg.Go(func() {
+			sem <- struct{}{}
+			defer func() { <-sem }()
+			key := id.Key() + "\x00RoleBinding\x00" + ns
+			if v, ok := s.people.Get(key); ok {
+				lists[i] = v
+				return
+			}
+			lists[i], errs[i] = s.people.Do(ctx, key, func(ctx context.Context) ([]model.Person, error) {
+				if v, ok := s.people.Get(key); ok {
+					return v, nil
+				}
+				at := time.Now()
+				bindings, err := c.Bindings(ctx, ns)
+				if err != nil {
+					return nil, err
+				}
+				v := boundPeople(bindings)
+				s.people.PutAt(key, v, at)
+				return v, nil
+			})
+		})
+	}
+	wg.Wait()
+	if err := errors.Join(errs...); err != nil {
+		return nil, err
+	}
+	return mergePeople(slices.Concat(lists...)), nil
 }
 
 // handlePeopleSearch answers GET /api/people/search?q=&kind=: the cluster's
@@ -223,26 +260,39 @@ func matchPeople(all []model.Person, q string) model.PeopleFound {
 // roleRank orders a person's roles, the widest first.
 var roleRank = map[string]int{"admin": 0, "edit": 1, "view": 2}
 
-// granted are the users and groups grants bind, each once with every role
-// they hold, groups then users, by name. Accounts are not people: a
-// ServiceAccount, or a user naming one, is left out.
-func granted(grants []changeset.Grant) []model.Person {
-	byKey := map[[2]string]*model.Person{}
-	var out []*model.Person
-	for _, g := range grants {
-		for _, sub := range g.Subjects {
-			if sub.Kind != "User" && sub.Kind != "Group" || sub.Name == "" || strings.HasPrefix(sub.Name, "system:serviceaccount:") {
+// boundPeople are the users and groups bindings bind, with the role each
+// binds them to. Accounts are not people: a ServiceAccount, and any name
+// Kubernetes reserves (system:, its accounts' users and groups among them),
+// are left out.
+func boundPeople(bindings []rbacv1.RoleBinding) []model.Person {
+	var out []model.Person
+	for _, b := range bindings {
+		for _, sub := range b.Subjects {
+			if sub.Kind != rbacv1.UserKind && sub.Kind != rbacv1.GroupKind || sub.Name == "" || strings.HasPrefix(sub.Name, "system:") {
 				continue
 			}
-			k := [2]string{sub.Kind, sub.Name}
-			p := byKey[k]
-			if p == nil {
-				p = &model.Person{Kind: sub.Kind, Name: sub.Name}
-				byKey[k] = p
-				out = append(out, p)
-			}
-			if g.Role != "" && !slices.Contains(p.Roles, g.Role) {
-				p.Roles = append(p.Roles, g.Role)
+			out = append(out, model.Person{Kind: sub.Kind, Name: sub.Name, Roles: []string{b.RoleRef.Name}})
+		}
+	}
+	return mergePeople(out)
+}
+
+// mergePeople is each of people once, with every role its entries hold, the
+// widest first; groups then users, by name.
+func mergePeople(people []model.Person) []model.Person {
+	byKey := map[[2]string]int{}
+	var out []model.Person
+	for _, p := range people {
+		k := [2]string{p.Kind, p.Name}
+		i, ok := byKey[k]
+		if !ok {
+			i = len(out)
+			byKey[k] = i
+			out = append(out, model.Person{Kind: p.Kind, Name: p.Name})
+		}
+		for _, role := range p.Roles {
+			if role != "" && !slices.Contains(out[i].Roles, role) {
+				out[i].Roles = append(out[i].Roles, role)
 			}
 		}
 	}
@@ -252,13 +302,11 @@ func granted(grants []changeset.Grant) []model.Person {
 		}
 		return len(roleRank)
 	}
-	people := make([]model.Person, len(out))
-	for i, p := range out {
+	for _, p := range out {
 		slices.SortFunc(p.Roles, func(a, b string) int { return cmp.Or(cmp.Compare(rank(a), rank(b)), cmp.Compare(a, b)) })
-		people[i] = *p
 	}
-	slices.SortFunc(people, func(a, b model.Person) int {
+	slices.SortFunc(out, func(a, b model.Person) int {
 		return cmp.Or(cmp.Compare(a.Kind, b.Kind), cmp.Compare(a.Name, b.Name))
 	})
-	return people
+	return out
 }

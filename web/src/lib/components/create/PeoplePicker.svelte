@@ -22,7 +22,7 @@
 	import { FIELD, LABEL } from './sheet.svelte.js';
 
 	// Who a pool lets claim, or a desktop's owner, picked rather than typed:
-	// whom the project grants in git first, then, as a name is typed, the
+	// whom the project's role bindings bind first, then, as a name is typed, the
 	// cluster's users and groups where it serves them and the caller may list
 	// them. A name the search does not find stays a click away, marked, as an
 	// owner is often named before their first sign-in. A kind no search finds
