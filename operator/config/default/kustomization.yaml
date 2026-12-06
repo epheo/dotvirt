@@ -7,4 +7,4 @@ resources:
   - ../manager
 images:
   - name: quay.io/epheo/dotvirt-operator
-    digest: sha256:188258b8e3db84f890292392c0ccbe876c0a6f9a34b73f5d23912fedd182d8c1
+    digest: sha256:b6ed97349f32dd24c0ec564046c41307f58fbc119a9a25246d2c90e133c151b8
