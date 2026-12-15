@@ -18,7 +18,7 @@ import (
 )
 
 // defaultImage is deployed when the Dotvirt spec doesn't pin one.
-const defaultImage = "quay.io/epheo/dotvirt@sha256:fea7bc5daacbf860c7e21eff888c7e91ff5d5186db4d39a9a1cef34cfc32ec90"
+const defaultImage = "quay.io/epheo/dotvirt@sha256:b7e9e990e2ba4ff0b71931931129cc5c5eccb98f9ba6cc76a87a92f86c919619"
 
 // imageFromEnv returns the operand image pinned in the operator's RELATED_IMAGE_* env (set
 // from the CSV by OLM, and overridable per-install), falling back to the digest compiled in

@@ -24,7 +24,7 @@ spec:
       terminationGracePeriodSeconds: 10
       containers:
         - name: manager
-          image: quay.io/epheo/dotvirt-operator:v0.2.6-rc.4-rc.1
+          image: quay.io/epheo/dotvirt-operator:v0.2.7-rc.7-rc.4-rc.1
           args: ["--leader-elect", "--health-probe-bind-address=:8081"]
           # Operand images, digest-pinned. The operator reads these to decide what to deploy
           # (RELATED_IMAGE_* convention), so an operand is overridable per-install via the
@@ -34,7 +34,7 @@ spec:
           # FORGEJO is static (bumped only when the upstream :11-rootless tag moves).
           env:
             - name: RELATED_IMAGE_DOTVIRT
-              value: quay.io/epheo/dotvirt@sha256:fea7bc5daacbf860c7e21eff888c7e91ff5d5186db4d39a9a1cef34cfc32ec90
+              value: quay.io/epheo/dotvirt@sha256:b7e9e990e2ba4ff0b71931931129cc5c5eccb98f9ba6cc76a87a92f86c919619
             - name: RELATED_IMAGE_FORGEJO
               value: codeberg.org/forgejo/forgejo:17-rootless@sha256:39362ab93a94c0c9b8b330d2a877ddbb3f02fa8c0cba1b8d686d437b39f36a04
           securityContext:
