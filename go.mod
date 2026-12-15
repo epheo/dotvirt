@@ -1,6 +1,6 @@
 module github.com/epheo/dotvirt
 
-go 1.27.4
+go 1.27.5
 
 // npm packages can ship .go files (flatted does); keep them out of ./...
 ignore ./web/node_modules

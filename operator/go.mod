@@ -1,6 +1,6 @@
 module github.com/epheo/dotvirt/operator
 
-go 1.27.4
+go 1.27.5
 
 require (
 	github.com/epheo/dotvirt/pkg/adminobjects v0.0.0
