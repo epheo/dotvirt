@@ -3,9 +3,9 @@ package model
 // People is GET /api/people?namespace=: who a pool's or a desktop's form
 // offers, picked rather than typed.
 type People struct {
-	// Project are the users and groups the platform repo grants in the
-	// project's namespaces, each namespace's told only to a caller who may
-	// list its role bindings, as kubectl would show them.
+	// Project are the users and groups the role bindings of the project's
+	// namespaces bind, as the cluster holds them, each namespace's told only
+	// to a caller who may list its role bindings, as kubectl would show them.
 	Project []Person `json:"project"`
 	// Unseen are the project's namespaces shown to the caller whose grants
 	// it may not list. One hidden from it is never named.

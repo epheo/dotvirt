@@ -805,11 +805,6 @@ func (d *planeDraft) ClassUsable(proj project.ProjectInfo, ns, _ string) (bool, 
 	return d.DesktopsOn(proj, ns)
 }
 
-// Grants declares none: a test of who a project grants runs a real
-// coordinator (people_test.go).
-func (d *planeDraft) Grants(project.ProjectInfo, []string) ([]changeset.Grant, error) {
-	return nil, nil
-}
 func (d *planeDraft) ReleaseNeeds(project.ProjectInfo, project.ProjectInfo) ([]changeset.Access, []string, error) {
 	return nil, d.releaseResidue, nil
 }

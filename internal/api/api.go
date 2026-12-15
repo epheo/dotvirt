@@ -195,9 +195,6 @@ type Draft interface {
 	// ClassUsable reports whether proj's sync account may use class in ns,
 	// as the gate asks of a pool or a desktop naming it.
 	ClassUsable(proj project.ProjectInfo, ns, class string) (bool, error)
-	// Grants are the RoleBindings commitProj, the platform repo, declares in
-	// namespaces: who a project already grants, read from git alone.
-	Grants(commitProj project.ProjectInfo, namespaces []string) ([]changeset.Grant, error)
 	ReleaseNeeds(commitProj, target project.ProjectInfo) (need []changeset.Access, residue []string, err error)
 	EnableDRSNeeds(proj project.ProjectInfo, spec json.RawMessage) ([]changeset.Access, error)
 	DisableDRSNeeds(proj project.ProjectInfo) ([]changeset.Access, error)

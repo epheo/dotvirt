@@ -11,6 +11,7 @@ import (
 
 	authzv1 "k8s.io/api/authorization/v1"
 	corev1 "k8s.io/api/core/v1"
+	rbacv1 "k8s.io/api/rbac/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 	"github.com/epheo/dotvirt/internal/changeset"
@@ -31,16 +32,18 @@ const (
 	groupsPath = "/apis/user.openshift.io/v1/groups"
 )
 
-// peopleServer serves project team-a over team-a-dev and team-a-prod, whose
-// grants the platform repo declares: in team-a-dev the admin grant to alice
-// and the project's sync account, the desktop grant following it, a viewer
-// group and a grant to a user naming a ServiceAccount; in team-a-prod an
-// operators group. A grant in team-b-dev names bob. served says the cluster
-// serves OpenShift's users and groups: alice (Alice Martin), user-00 to
-// user-24, and the groups team-a-viewers (3) and ops (1). Every caller sees
-// team-a-dev alone. lister may list team-a-dev's role bindings alone,
-// prodlister team-a-prod's alone; searcher every namespace's, and the users
-// and groups; outsider may list none of them.
+// peopleServer serves project team-a over team-a-dev and team-a-prod. Their
+// role bindings, as the cluster holds them: in team-a-dev the admin grant to
+// alice and the project's sync account, the desktop grant following it, a
+// viewer group, a grant to a user naming a ServiceAccount and OpenShift's
+// image pullers; in team-a-prod an operators group. A grant in team-b-dev
+// names bob. The platform repo declares team-a-dev's admin and desktop
+// grants. served says the cluster serves OpenShift's users and groups:
+// alice (Alice Martin), user-00 to user-24, and the groups team-a-viewers
+// (3) and ops (1). Every caller sees team-a-dev alone. lister may list
+// team-a-dev's role bindings alone, prodlister team-a-prod's alone; searcher
+// every namespace's, and the users and groups; outsider may list none of
+// them.
 func peopleServer(t *testing.T, served bool) (*Server, *fakeCluster) {
 	t.Helper()
 	sa := netgen.ServiceAccountSubject("openshift-gitops", "dotvirt-p-team-a")
@@ -54,10 +57,6 @@ func peopleServer(t *testing.T, served bool) (*Server, *fakeCluster) {
 		}
 		files[path] = string(content)
 	}
-	files["rbac/team-a-dev/team-a-dev-viewers.yaml"] = grantYAML("team-a-dev", "team-a-dev-viewers", "view", "Group", "team-a-viewers") +
-		"---\n" + grantYAML("team-a-dev", "team-a-dev-robot", "edit", "User", "system:serviceaccount:team-a-dev:robot")
-	files["rbac/team-a-prod/team-a-prod-ops.yaml"] = grantYAML("team-a-prod", "team-a-prod-ops", "edit", "Group", "ops")
-	files["rbac/team-b-dev.yaml"] = grantYAML("team-b-dev", "team-b-dev-admins", "admin", "User", "bob")
 	platform, _, _ := seedCommits(t, map[string]string{"side.yaml": "x: 1\n"}, files)
 
 	fc := newFakeCluster(t)
@@ -113,6 +112,36 @@ func peopleServer(t *testing.T, served bool) (*Server, *fakeCluster) {
 		})
 	}
 
+	sub := func(kind, name string) rbacv1.Subject {
+		if kind == rbacv1.ServiceAccountKind {
+			return rbacv1.Subject{Kind: kind, Namespace: "openshift-gitops", Name: name}
+		}
+		return rbacv1.Subject{Kind: kind, APIGroup: rbacv1.GroupName, Name: name}
+	}
+	binding := func(name, role string, subjects ...rbacv1.Subject) rbacv1.RoleBinding {
+		return rbacv1.RoleBinding{ObjectMeta: metav1.ObjectMeta{Name: name}, RoleRef: rbacv1.RoleRef{APIGroup: rbacv1.GroupName, Kind: "ClusterRole", Name: role}, Subjects: subjects}
+	}
+	bindings := map[string][]rbacv1.RoleBinding{
+		"team-a-dev": {
+			binding("team-a-dev-admins", "admin", sub("User", "alice"), sub(rbacv1.ServiceAccountKind, "dotvirt-p-team-a")),
+			binding("team-a-dev-desktops", "dotvirt-tenant-desktops", sub("User", "alice"), sub(rbacv1.ServiceAccountKind, "dotvirt-p-team-a")),
+			binding("team-a-dev-viewers", "view", sub("Group", "team-a-viewers")),
+			binding("team-a-dev-robot", "edit", sub("User", "system:serviceaccount:team-a-dev:robot")),
+			binding("system:image-pullers", "system:image-puller", sub("Group", "system:serviceaccounts:team-a-dev")),
+		},
+		"team-a-prod": {binding("team-a-prod-ops", "edit", sub("Group", "ops"))},
+		"team-b-dev":  {binding("team-b-dev-admins", "admin", sub("User", "bob"))},
+	}
+	for ns, items := range bindings {
+		fc.on(http.MethodGet, bindingsPath(ns), func(w http.ResponseWriter, r *http.Request) {
+			if !lists(bearer(r), &authzv1.ResourceAttributes{Verb: verbList, Group: rbacv1.GroupName, Resource: "rolebindings", Namespace: ns}) {
+				writeStatus(w, http.StatusForbidden, metav1.StatusReasonForbidden)
+				return
+			}
+			writeObj(w, rbacv1.RoleBindingList{TypeMeta: metav1.TypeMeta{Kind: "RoleBindingList", APIVersion: "rbac.authorization.k8s.io/v1"}, Items: items})
+		})
+	}
+
 	store, err := draft.Open(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
@@ -124,10 +153,8 @@ func peopleServer(t *testing.T, served bool) (*Server, *fakeCluster) {
 	return s, fc
 }
 
-func grantYAML(ns, name, role, kind, subject string) string {
-	return "apiVersion: rbac.authorization.k8s.io/v1\nkind: RoleBinding\nmetadata:\n  name: " + name + "\n  namespace: " + ns +
-		"\nroleRef:\n  apiGroup: rbac.authorization.k8s.io\n  kind: ClusterRole\n  name: " + role +
-		"\nsubjects:\n- apiGroup: rbac.authorization.k8s.io\n  kind: " + kind + "\n  name: " + subject + "\n"
+func bindingsPath(ns string) string {
+	return "/apis/rbac.authorization.k8s.io/v1/namespaces/" + ns + "/rolebindings"
 }
 
 // peopleListed counts the caller-token lists of path.
@@ -141,12 +168,14 @@ func peopleListed(fc *fakeCluster, path string) int {
 	return n
 }
 
-// A form offers whom the project's namespaces grant in the platform repo,
-// each namespace's only to a caller who may list its role bindings, as
-// kubectl would show them: people, not accounts, each once with the roles it
-// holds, the widest first. Reading it lists nothing on the cluster; a caller
-// who may list groups gets each one's member count from its own list.
-func TestPeopleAreWhomTheProjectGrantsInGit(t *testing.T) {
+// A form offers whom the role bindings of the project's namespaces bind, as
+// the cluster holds them, each namespace's only to a caller who may list its
+// role bindings, as kubectl would show them: people, not accounts or the
+// names Kubernetes reserves, each once with the roles it holds, the widest
+// first. Each namespace is listed under the caller's token, once per
+// peopleTTL; a caller who may list groups gets each one's member count from
+// its own list.
+func TestPeopleAreWhomTheProjectsBindingsBind(t *testing.T) {
 	s, fc := peopleServer(t, true)
 	// Every caller sees team-a-dev alone: team-a-prod is never named to one.
 	people := func(token string) model.People {
@@ -169,8 +198,12 @@ func TestPeopleAreWhomTheProjectGrantsInGit(t *testing.T) {
 	if len(got.Unseen) != 0 || got.Users || got.Groups {
 		t.Errorf("lister = unseen %v, users %v, groups %v; want none unseen, no search", got.Unseen, got.Users, got.Groups)
 	}
-	if peopleListed(fc, usersPath)+peopleListed(fc, groupsPath) != 0 || slices.ContainsFunc(fc.seen(), func(c string) bool { return strings.Contains(c, "rolebindings") }) {
-		t.Errorf("reading who the project grants reached the cluster: %v", fc.seen())
+	people("lister")
+	if n := peopleListed(fc, bindingsPath("team-a-dev")); n != 1 || peopleListed(fc, usersPath)+peopleListed(fc, groupsPath) != 0 {
+		t.Errorf("two reads by lister listed team-a-dev's role bindings %d times, and users or groups: %v; want once, and neither", n, fc.seen())
+	}
+	if slices.ContainsFunc(fc.seen(), func(c string) bool { return strings.Contains(c, "team-a-prod") || strings.Contains(c, "team-b-dev") }) {
+		t.Errorf("lister's read listed a namespace it may not list, or outside the project: %v", fc.seen())
 	}
 
 	if got := people("outsider"); len(got.Project) != 0 || !slices.Equal(got.Unseen, []string{"team-a-dev"}) {
