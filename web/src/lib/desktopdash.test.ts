@@ -108,7 +108,7 @@ describe('attention', () => {
 	it('names a full pool with who waits, a failed desktop, a sync given up, homes and the portal', () => {
 		const p = pool({ sourceFile: 'p.yaml', syncError: 'quota exceeded' });
 		const d = pull({
-			classes: [{ name: 'office', image: 'img' }],
+			classes: [{ name: 'office', image: 'img', pod: {} }],
 			pools: [p],
 			desktops: [
 				desktop('qa', {
@@ -236,6 +236,7 @@ describe('words', () => {
 			poolRules(pool({ assignment: 'Shared', keepWarm: 1 }), {
 				name: 'office',
 				image: '',
+				pod: {},
 				idleTimeout: '15m0s',
 			}),
 		).toEqual(['Given back after 15 min without a session', '1 desktop kept warm']);
@@ -293,7 +294,7 @@ describe('words', () => {
 			limits,
 		});
 		const office = desktop('a', { class: 'office' });
-		const cls = { name: 'office', image: 'quay.io/x:1' };
+		const cls = { name: 'office', image: 'quay.io/x:1', pod: {} };
 		const sized = pod(
 			{ cpu: 2, memory: 4 * GiB, gpu: { 'nvidia.com/gpu': 1 } },
 			{ memory: 4 * GiB, gpu: { 'nvidia.com/gpu': 1 } },

@@ -551,6 +551,12 @@ export interface DesktopClass {
    */
   size?: DesktopSize;
   /**
+   * Pod is what one running desktop's whole pod asks, as a quota and the
+   * scheduler count it: Size, DeskuBe's own containers beside it, and its
+   * runtime's overhead.
+   */
+  pod: DesktopSize;
+  /**
    * SourceFile is the file declaring it in the platform repo, told to a
    * caller who may create classes. The class's own Argo CD drift goes to
    * whoever reads the class, its apply error to that author alone.
@@ -2338,7 +2344,8 @@ export interface Person {
    */
   fullName?: string;
   /**
-   * Roles are those the project grants it, the widest first.
+   * Roles are those the project grants it, the widest first: a ClusterRole
+   * by its name, a namespace's own Role as Role/<name>.
    */
   roles?: string[];
   /**

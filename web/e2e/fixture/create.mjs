@@ -532,7 +532,7 @@ function deskOn(ctx, ns) {
 	if (ctx.state.scenario.desktopsOff?.includes(ns))
 		throw new Refused(
 			400,
-			`invalid request: desktops are not on for ${ns}: a platform admin turns them on from the project's Configure tab`,
+			`invalid request: desktops are not on for ${ns}: a platform admin turns them on`,
 		);
 }
 function deskWriter(caps, resource, ns) {

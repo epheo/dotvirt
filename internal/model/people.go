@@ -23,7 +23,8 @@ type Person struct {
 	Name string `json:"name"`
 	// FullName is a user's, where the cluster keeps one.
 	FullName string `json:"fullName,omitempty"`
-	// Roles are those the project grants it, the widest first.
+	// Roles are those the project grants it, the widest first: a ClusterRole
+	// by its name, a namespace's own Role as Role/<name>.
 	Roles []string `json:"roles,omitempty"`
 	// Members is a group's member count, where the caller may list groups.
 	Members *int `json:"members,omitempty"`

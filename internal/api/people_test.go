@@ -230,6 +230,46 @@ func TestPeopleAreWhomTheProjectsBindingsBind(t *testing.T) {
 	wantStatus(t, do(s, "lister", http.MethodGet, "/api/people", ""), http.StatusBadRequest)
 }
 
+// A list refused after its review said yes leaves that namespace unseen, and
+// the others' people offered: never the whole answer refused, and never a
+// hidden namespace named.
+func TestPeopleOutliveARefusedList(t *testing.T) {
+	for refused, want := range map[string]struct {
+		project int
+		unseen  []string
+	}{
+		"team-a-dev":  {1, []string{"team-a-dev"}},
+		"team-a-prod": {2, nil},
+	} {
+		s, fc := peopleServer(t, false)
+		fc.on(http.MethodGet, bindingsPath(refused), func(w http.ResponseWriter, _ *http.Request) {
+			writeStatus(w, http.StatusForbidden, metav1.StatusReasonForbidden)
+		})
+		rec := do(s, "searcher", http.MethodGet, "/api/people?namespace=team-a-dev", "")
+		wantStatus(t, rec, http.StatusOK)
+		if strings.Contains(rec.Body.String(), "team-a-prod") {
+			t.Errorf("%s refused: a hidden namespace is named: %s", refused, rec.Body.String())
+		}
+		if got := decodeBody[model.People](t, rec); len(got.Project) != want.project || !slices.Equal(got.Unseen, want.unseen) {
+			t.Errorf("%s refused: %+v, want %d people and %v unseen", refused, got, want.project, want.unseen)
+		}
+	}
+}
+
+// A namespace's own Role named admin is not the ClusterRole.
+func TestANamespacesRoleIsToldFromAClusterRole(t *testing.T) {
+	bind := func(kind, role string) rbacv1.RoleBinding {
+		return rbacv1.RoleBinding{
+			RoleRef:  rbacv1.RoleRef{APIGroup: rbacv1.GroupName, Kind: kind, Name: role},
+			Subjects: []rbacv1.Subject{{Kind: rbacv1.UserKind, APIGroup: rbacv1.GroupName, Name: "carol"}},
+		}
+	}
+	got := boundPeople([]rbacv1.RoleBinding{bind("Role", "admin"), bind("ClusterRole", "view")})
+	if want := []model.Person{{Kind: "User", Name: "carol", Roles: []string{"view", "Role/admin"}}}; !peopleEqual(got, want) {
+		t.Errorf("people = %+v, want %+v", got, want)
+	}
+}
+
 // The capabilities never name a project namespace hidden from the caller:
 // whether it may list role bindings there or not, team-a-prod goes unsaid,
 // and team-a-dev is told as the caller would see it.

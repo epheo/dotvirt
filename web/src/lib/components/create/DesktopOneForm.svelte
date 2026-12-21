@@ -69,7 +69,7 @@
 	const short = $derived(
 		quotaShort(
 			quotas.failed ? [] : (quotas.data ?? []),
-			desktops.value?.classes.find((c) => c.name === cls.trim())?.size,
+			desktops.value?.classes.find((c) => c.name === cls.trim())?.pod,
 			was ? 0 : 1,
 		),
 	);

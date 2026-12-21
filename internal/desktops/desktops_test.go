@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
+	"math"
 	"slices"
 	"strings"
 	"sync"
@@ -471,14 +473,14 @@ func TestTheModuleGoingOffStopsTheWatchesAndForgets(t *testing.T) {
 	on.Store(true)
 	s := New(src, eventbus.New(), on.Load)
 	s.Run(t.Context())
-	eventually(t, "every watch started", src.watching(4))
+	eventually(t, "every watch started", src.watching(5))
 	eventually(t, "synced", func() bool { return s.Overview(everything("team-a"), nil).Synced })
 	if len(s.Overview(everything("team-a"), nil).Desktops) != 1 {
 		t.Fatal("the desktop never landed")
 	}
 
 	on.Store(false)
-	eventually(t, "every watch ended", src.stopped(4))
+	eventually(t, "every watch ended", src.stopped(5))
 	eventually(t, "not started", func() bool { return !s.Started() })
 	got := s.Overview(everything("team-a"), nil)
 	if got.Synced || len(got.Desktops) != 0 {
@@ -492,7 +494,7 @@ func TestSyncedWaitsForTheServedKindsOnly(t *testing.T) {
 	src := newSource(func(gvr schema.GroupVersionResource) (bool, error) { return gvr != GVRClaim, nil })
 	s := New(src, eventbus.New(), func() bool { return true })
 	s.Run(t.Context())
-	eventually(t, "the served kinds watched", src.watching(3))
+	eventually(t, "the served kinds watched", src.watching(4))
 	eventually(t, "synced", func() bool { return s.Overview(everything("team-a"), nil).Synced })
 	if got := s.Overview(everything("team-a"), nil); got.Stale != nil {
 		t.Fatalf("an absent kind reads as stale: %q", got.Stale)
@@ -517,7 +519,7 @@ func TestADiscoveryErrorKeepsThePullUnsynced(t *testing.T) {
 	bus := eventbus.New()
 	s := New(src, bus, func() bool { return true })
 	s.Run(t.Context())
-	eventually(t, "the served kinds watched", src.watching(3))
+	eventually(t, "the served kinds watched", src.watching(4))
 	eventually(t, "the served kinds listed", func() bool {
 		return s.classes.Synced() && s.pools.Synced() && s.instances.Synced()
 	})
@@ -940,5 +942,50 @@ func TestClassReadsWaitForTheirKind(t *testing.T) {
 	}
 	if _, _, _, runs, known := s.LiveClass(GVRInstance, "team-a", "ghost"); runs || !known {
 		t.Errorf("a desktop that does not run: runs %v, known %v", runs, known)
+	}
+}
+
+// A quota and the scheduler count the whole pod: DeskuBe's own containers and
+// the runtime's overhead beside the class's size.
+func TestAClassSaysWhatItsWholePodAsks(t *testing.T) {
+	s, bus := newSnapshot(t)
+	class := func(name string, spec map[string]any) *unstructured.Unstructured {
+		spec["image"] = "desk:1"
+		return obj("", name, map[string]any{"spec": spec})
+	}
+	sized := map[string]any{"requests": map[string]any{"cpu": "2", "memory": "8Gi"}, "limits": map[string]any{"nvidia.com/gpu": "1"}}
+	mustAdd(t, s.classes, class("plain", map[string]any{"resources": sized}))
+	mustAdd(t, s.classes, class("vm", map[string]any{"resources": sized, "placement": map[string]any{"runtimeClassName": "kata"}}))
+	mustAdd(t, s.classes, class("native", map[string]any{"expose": map[string]any{"browser": false}}))
+	pods := func() map[string]model.DesktopSize {
+		out := map[string]model.DesktopSize{}
+		for _, c := range s.Overview(everything(), nil).Classes {
+			out[c.Name] = c.Pod
+		}
+		return out
+	}
+	const mi = int64(1) << 20
+	gpu := map[string]int64{"nvidia.com/gpu": 1}
+	check := func(name string, got, want model.DesktopSize) {
+		t.Helper()
+		if math.Abs(got.CPU-want.CPU) > 1e-9 || got.Memory != want.Memory || !maps.Equal(got.GPU, want.GPU) {
+			t.Errorf("%s = %+v, want %+v", name, got, want)
+		}
+	}
+	got := pods()
+	check("plain", got["plain"], model.DesktopSize{CPU: 2.055, Memory: 8240 * mi, GPU: gpu})
+	check("native", got["native"], model.DesktopSize{CPU: 0.005, Memory: 16 * mi})
+	check("vm, its runtime unread", got["vm"], got["plain"])
+
+	at := Kind{Resource: GVRClass.Resource}
+	gen, before := s.Gen(at), bus.Version(eventbus.DesktopsChanged)
+	kata := obj("", "kata", map[string]any{"handler": "kata", "overhead": map[string]any{"podFixed": map[string]any{"cpu": "250m", "memory": "320Mi"}}})
+	kata.SetLabels(map[string]string{isolationLabel: "VM"})
+	mustAdd(t, s.runtimes, kata)
+	got = pods()
+	check("vm", got["vm"], model.DesktopSize{CPU: 2.305, Memory: (8192 + 160 + 320) * mi, GPU: gpu})
+	check("plain beside it", got["plain"], model.DesktopSize{CPU: 2.055, Memory: 8240 * mi, GPU: gpu})
+	if s.Gen(at) == gen || bus.Version(eventbus.DesktopsChanged) == before {
+		t.Error("a RuntimeClass moving told no reader of the classes")
 	}
 }

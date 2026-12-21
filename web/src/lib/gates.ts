@@ -177,7 +177,7 @@ export const DESKTOPS_HELD =
 
 // No pool or desktop goes into git where desktops are not on: the project's
 // account could not apply it. Told where the server tells it, with who acts.
-export const DESKTOPS_OFF_FIX = "a platform admin turns them on from the project's Configure tab.";
+export const DESKTOPS_OFF_FIX = 'a platform admin turns them on.';
 export const desktopsOffWhy = (namespace: string) =>
 	`Desktops are off in ${namespace}: ${DESKTOPS_OFF_FIX}`;
 // The platform repo could not say whether they are on: nothing is offered,

@@ -4,8 +4,8 @@ import type { DesktopSize, NamespaceQuota } from '#lib/model.gen.js';
 // The count DeskuBe's desktops are held to, as a ResourceQuota names it.
 const DESKTOPS = 'count/vdiinstances.vdi.desku.be';
 
-// quotaShort is what each of quotas cannot hold of count more desktops of
-// size, all running, in its namespace: the resource, what they would take,
+// quotaShort is what each of quotas cannot hold of count more desktops, each
+// a pod of size, all running, in its namespace: the resource, what they would take,
 // and what is left. None when they fit. DeskuBe holds back a desktop past a
 // quota until there is room, so this warns and never refuses.
 export function quotaShort(
@@ -27,8 +27,8 @@ export function quotaShort(
 	return out;
 }
 
-// perDesktop is what one running desktop of size takes of resource: one pod
-// and one desktop, and its requests.
+// perDesktop is what one running desktop takes of resource: one pod and one
+// desktop, and that pod's requests.
 function perDesktop(resource: string, size?: DesktopSize): number {
 	switch (resource) {
 		case 'pods':

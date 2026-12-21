@@ -65,6 +65,10 @@ var (
 	GVRClaim    = schema.GroupVersionResource{Group: Group, Version: version, Resource: "vdiclaims"}
 )
 
+// gvrRuntime is Kubernetes' own. It only sizes a class's pods, so nothing
+// waits for it: a pull without it counts no overhead.
+var gvrRuntime = schema.GroupVersionResource{Group: "node.k8s.io", Version: "v1", Resource: "runtimeclasses"}
+
 // Source is the cluster as the snapshot reads it; *cluster.Client in production.
 type Source interface {
 	ServesAPIResource(schema.GroupVersionResource) (bool, error)
@@ -105,6 +109,7 @@ type Snapshot struct {
 	pools     *reflect.Table[model.DesktopPool]
 	instances *reflect.Table[model.Desktop]
 	claims    *reflect.Table[model.DesktopClaim]
+	runtimes  *reflect.Table[runtimeClass]
 	// gens counts each kind's moves per namespace, so a caller's watermark
 	// moves with what it may list only.
 	gens map[Kind]uint64
@@ -117,6 +122,8 @@ type Snapshot struct {
 	// on discovery's definite no: a failed read leaves a kind unknown.
 	healthy [4]atomic.Bool
 	absent  [4]atomic.Bool
+
+	runtimesHealthy atomic.Bool
 }
 
 // kinds are the watched kinds, in the order of healthy and absent.
@@ -132,6 +139,8 @@ func New(src Source, bus *eventbus.Bus, served func() bool) *Snapshot {
 	s.pools = newTable(s, GVRPool.Resource, decodePool, reflect.NamespacedKey)
 	s.instances = newTable(s, GVRInstance.Resource, decodeInstance, reflect.NamespacedKey)
 	s.claims = newTable(s, GVRClaim.Resource, decodeClaim, reflect.NamespacedKey)
+	// Counted as the classes' moves: it shows in their rows alone.
+	s.runtimes = newTable(s, GVRClass.Resource, decodeRuntime, nil)
 	for i := range s.healthy {
 		s.healthy[i].Store(true)
 	}
@@ -164,6 +173,19 @@ func (s *Snapshot) start(ctx context.Context) {
 	for i, k := range s.kinds() {
 		reflect.RunWhenServed(ctx, s.probe(i), k.gvr, s.src.DynamicListWatch(k.gvr), k.table, &s.healthy[i], s.flipped(i))
 	}
+	reflect.RunWhenServed(ctx, s.readsRuntimes(ctx), gvrRuntime, s.src.DynamicListWatch(gvrRuntime), s.runtimes, &s.runtimesHealthy, func() {})
+}
+
+// readsRuntimes is whether the SA may list them: an operator release before
+// the grant leaves no failing watch.
+func (s *Snapshot) readsRuntimes(ctx context.Context) func(schema.GroupVersionResource) bool {
+	return func(gvr schema.GroupVersionResource) bool {
+		ok, err := s.src.Can(ctx, "list", gvr.Group, gvr.Resource, "")
+		if err != nil {
+			log.Printf("desktops: review list %s: %v", gvr.Resource, err)
+		}
+		return ok && err == nil
+	}
 }
 
 // probe is discovery's answer for kind i. Only a definite no lets Synced stop
@@ -191,6 +213,7 @@ func (s *Snapshot) clear() {
 		s.absent[i].Store(false)
 		s.healthy[i].Store(true)
 	}
+	s.runtimes.Clear()
 	s.mu.Lock()
 	for i := range s.flips {
 		s.flips[i]++
@@ -324,6 +347,7 @@ func (s *Snapshot) Overview(readable map[Kind]bool, unlisted []Kind) model.Deskt
 	out.Synced, out.Stale, _ = s.status(s.reads(readable))
 	if readable[Kind{Resource: GVRClass.Resource}] {
 		for _, c := range s.classes.Rows {
+			c.Pod = podSize(c, s.runtimes.Rows[c.Runtime])
 			out.Classes = append(out.Classes, c)
 		}
 	}
@@ -663,6 +687,12 @@ type classDoc struct {
 		Image       string                      `json:"image"`
 		IdleTimeout *metav1.Duration            `json:"idleTimeout"`
 		Resources   corev1.ResourceRequirements `json:"resources"`
+		Expose      struct {
+			Browser *bool `json:"browser"`
+		} `json:"expose"`
+		Placement struct {
+			RuntimeClassName string `json:"runtimeClassName"`
+		} `json:"placement"`
 	} `json:"spec"`
 }
 
@@ -673,7 +703,64 @@ func decodeClass(u *unstructured.Unstructured) (model.DesktopClass, bool) {
 		Image:       doc.Spec.Image,
 		IdleTimeout: duration(doc.Spec.IdleTimeout),
 		Size:        sizeOf(doc.Spec.Resources),
+		Runtime:     doc.Spec.Placement.RuntimeClassName,
+		Browser:     doc.Spec.Expose.Browser == nil || *doc.Spec.Expose.Browser,
 	}, true
+}
+
+// isolationLabel, VM on a RuntimeClass, tells DeskuBe it starts a VM per pod.
+const isolationLabel = Group + "/isolation"
+
+// runtimeClass is what a RuntimeClass adds to each pod it runs.
+type runtimeClass struct {
+	overhead model.DesktopSize
+	vm       bool
+}
+
+func decodeRuntime(u *unstructured.Unstructured) (runtimeClass, bool) {
+	doc := decode[struct {
+		Overhead struct {
+			PodFixed corev1.ResourceList `json:"podFixed"`
+		} `json:"overhead"`
+	}](u)
+	return runtimeClass{
+		overhead: model.DesktopSize{
+			CPU:    float64(doc.Overhead.PodFixed.Cpu().MilliValue()) / 1000,
+			Memory: doc.Overhead.PodFixed.Memory().Value(),
+		},
+		vm: u.GetLabels()[isolationLabel] == "VM",
+	}, true
+}
+
+// What DeskuBe's own containers request, as its manager sets them: the relay
+// in every pod, the web bridge where doors play the desktop. In a VM each
+// requests its memory limit.
+const (
+	relayMilliCPU, relayMemory, relayVMMemory    = 5, 16 << 20, 32 << 20
+	bridgeMilliCPU, bridgeMemory, bridgeVMMemory = 50, 32 << 20, 128 << 20
+)
+
+// podSize is what the whole pod of a desktop of c asks on runtime rt.
+func podSize(c model.DesktopClass, rt runtimeClass) model.DesktopSize {
+	var out model.DesktopSize
+	if c.Size != nil {
+		out = *c.Size
+	}
+	milli, memory := relayMilliCPU, int64(relayMemory)
+	if rt.vm {
+		memory = relayVMMemory
+	}
+	if c.Browser {
+		milli += bridgeMilliCPU
+		if rt.vm {
+			memory += bridgeVMMemory
+		} else {
+			memory += bridgeMemory
+		}
+	}
+	out.CPU += float64(milli)/1000 + rt.overhead.CPU
+	out.Memory += memory + rt.overhead.Memory
+	return out
 }
 
 // sizeOf is what resources ask of a node, each its request else its limit,

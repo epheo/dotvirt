@@ -8,8 +8,7 @@ import type { Page } from '@playwright/test';
 // is made where desktops are off: the form says so where its place is picked,
 // with the one click that turns them on, else who can.
 
-const OFF =
-	"Desktops are off in web-prod: a platform admin turns them on from the project's Configure tab.";
+const OFF = 'Desktops are off in web-prod: a platform admin turns them on.';
 const ELSEWHERE = 'Pick a namespace where desktops are on';
 const main = (page: Page) => page.locator('main');
 const inGit = (page: Page) => main(page).getByRole('table', { name: 'In git, not running' });

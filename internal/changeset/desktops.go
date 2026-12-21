@@ -84,7 +84,7 @@ func (c *Coordinator) desktopsAreOn(proj project.ProjectInfo, namespaces []strin
 		case err != nil:
 			return err
 		case !on:
-			return fmt.Errorf("%w for %s: a platform admin turns them on from the project's Configure tab", ErrDesktopsOff, ns)
+			return fmt.Errorf("%w for %s: a platform admin turns them on", ErrDesktopsOff, ns)
 		}
 	}
 	for _, a := range need {
