@@ -7,7 +7,7 @@ import {
 	type Project,
 	type VM,
 } from '#lib/api.js';
-import { holdSentence, lostToGit, opStands, repoError } from '#lib/gitops.js';
+import { adoptable, holdSentence, lostToGit, opStands, repoError } from '#lib/gitops.js';
 import type { NetProblem } from '#lib/netmap.js';
 import { changesHref, hrefForScope, networkHref, vmHref } from '#lib/nav.js';
 import type { ObjectRef } from '#lib/objects.js';
@@ -173,7 +173,7 @@ export function deriveSuggestions(
 		for (const ns of p.namespaces) {
 			if (!canStage(ns.namespace)) continue;
 			for (const vm of ns.vms)
-				if (vm.sync === 'NotTracked')
+				if (adoptable(vm))
 					out.push({
 						severity: 'info',
 						scope: vmKey(vm),

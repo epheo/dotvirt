@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { GitPullRequest } from '@lucide/svelte';
 	import { adoptNamespaces } from '#lib/actions.js';
+	import { adoptable } from '#lib/gitops.js';
 	import { action } from '#lib/resource.svelte.js';
 	import { inventory } from '#lib/state/inventory.svelte.js';
 	import { vmsOff } from '#lib/state/modules.svelte.js';
@@ -27,7 +28,7 @@
 	// sweeps the whole namespace (disks too), so the copy says so.
 	const untrackedVMs = $derived.by(() => {
 		const want = new Set(scoped);
-		return inventory.allVMs.filter((v) => want.has(v.namespace) && v.sync === 'NotTracked');
+		return inventory.allVMs.filter((v) => want.has(v.namespace) && adoptable(v));
 	});
 	const untrackedObjects = $derived.by(() => {
 		const want = new Set(scoped);

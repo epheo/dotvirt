@@ -267,3 +267,18 @@ test('the click that closes a context menu does not select the row under it', as
 	await web2.click({ button: 'right' });
 	await expect(menu).toBeVisible();
 });
+
+test('recovering a repo says what happens to it before anything is made', async ({ page }) => {
+	await setScenario(page, 'degraded');
+	await login(page);
+	const summary = page.getByRole('region', { name: 'All VMs, summary' });
+	await summary.getByRole('button', { name: 'Recover repo' }).click();
+	const sheet = page.getByRole('dialog');
+	await expect(sheet.getByText('The forge no longer has this repo.')).toBeVisible();
+	await expect(
+		sheet.getByText('https://forge.example/dotvirt/team-db', { exact: true }),
+	).toBeVisible();
+	await expect(sheet.getByText('Repo to create:')).toBeVisible();
+	await sheet.getByRole('button', { name: 'Create repo' }).click();
+	await expect(sheet).toHaveCount(0);
+});

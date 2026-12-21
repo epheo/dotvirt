@@ -172,7 +172,7 @@ func TestAdoptProjectRefusesResolvingRepo(t *testing.T) {
 // the project unreachable through every path. The probe 404s, so adoption proceeds and
 // re-creates the repo.
 func TestAdoptProjectRecreatesLostRepo(t *testing.T) {
-	f := newProposeFixture(t,
+	f := newProposeFixture(t, org, uncloned,
 		when("GET", "team-a", http.StatusNotFound, ""),
 		func(m, path string) (int, string, bool) {
 			// The fixture's owner comes from the seeded bare-repo path, so match the shape.
@@ -186,11 +186,117 @@ func TestAdoptProjectRecreatesLostRepo(t *testing.T) {
 	}
 }
 
+// A lost repo is re-created under its own name and owner, whatever the project
+// is called: deriving either would move the project to another repo.
+func TestAdoptProjectRecreatesTheRepoTheProjectNames(t *testing.T) {
+	var at, body string
+	f := newProposeFixture(t, org, uncloned, when("GET", "shop-manifests", http.StatusNotFound, ""),
+		func(m, path string) (int, string, bool) {
+			if m == "POST" && strings.HasPrefix(path, "/api/v1/orgs/") {
+				at = path
+				return http.StatusCreated, "{}", true
+			}
+			return 0, "", false
+		})
+	target := f.target("team-a")
+	target.Repo = f.forgeAt + "/acme/shop-manifests.git"
+	if _, err := f.c.AdoptProject(f.id, f.platform(), target, nil, nil); err != nil {
+		t.Fatalf("AdoptProject: %v", err)
+	}
+	for _, r := range f.sent {
+		if r.method == "POST" && r.path == at {
+			body = r.body
+		}
+	}
+	if at != "/api/v1/orgs/acme/repos" || !strings.Contains(body, `"shop-manifests"`) {
+		t.Errorf("created at %s: %s, want acme/shop-manifests", at, body)
+	}
+	entries, err := f.c.store.List(f.id.Username, project.PlatformName)
+	if err != nil || len(entries) != 1 || !strings.Contains(entries[0].Manifest, "acme/shop-manifests.git") {
+		t.Errorf("staged %+v (%v), want the namespace kept on its own repo", entries, err)
+	}
+}
+
+// A caller the gate refuses hears nothing of the forge, dry run included.
+func TestAdoptProjectAsksTheForgeAfterTheGate(t *testing.T) {
+	f := newProposeFixture(t, when("GET", "team-a", http.StatusOK, "{}"))
+	f.c.UseAuthorizer(&rbac{deny: verbOn("create", "namespaces")})
+	if _, err := f.c.PreviewAdoptProject(f.id, f.platform(), f.target("team-a"), nil, nil); !errors.Is(err, model.ErrForbidden) {
+		t.Errorf("dry run: %v, want ErrForbidden", err)
+	}
+	if _, err := f.c.AdoptProject(f.id, f.platform(), f.target("team-a"), nil, nil); !errors.Is(err, model.ErrForbidden) {
+		t.Errorf("adopt: %v, want ErrForbidden", err)
+	}
+	if len(f.sent) != 0 {
+		t.Errorf("the forge was asked: %+v", f.sent)
+	}
+}
+
+// Attaching a repoless project to a repo already there deploys what it holds.
+func TestAdoptProjectWarnsOnReuse(t *testing.T) {
+	f := newProposeFixture(t, when("GET", "team-a", http.StatusOK, "{}"))
+	target := project.ProjectInfo{Name: "team-a", Namespaces: []string{"team-a"}}
+	view, err := f.c.AdoptProject(f.id, f.platform(), target, nil, nil)
+	if err != nil {
+		t.Fatalf("AdoptProject: %v", err)
+	}
+	if !strings.Contains(view.Warning, "existing repo") {
+		t.Errorf("warning = %q, want the reuse said", view.Warning)
+	}
+}
+
+// The dry run names what AdoptProject would do and both repos, and neither
+// writes to the forge nor stages.
+func TestPreviewAdoptProject(t *testing.T) {
+	for _, tc := range []struct {
+		name, repo string
+		status     int
+		want       model.RepoPlan
+		err        error
+	}{
+		{"lost", "FORGE/dotvirt/team-a.git", http.StatusNotFound,
+			model.RepoPlan{Action: model.RepoCreate, Repo: "http://forge/dotvirt/team-a", From: "FORGE/dotvirt/team-a.git"}, nil},
+		{"moved", "https://old.example/acme/team-a.git", http.StatusOK,
+			model.RepoPlan{Action: model.RepoRehome, Repo: "http://forge/acme/team-a", From: "https://old.example/acme/team-a.git"}, nil},
+		{"still served", "FORGE/dotvirt/team-a.git", http.StatusOK, model.RepoPlan{}, model.ErrConflict},
+		{"another forge's", "https://old.example/acme/team-a.git", http.StatusNotFound, model.RepoPlan{}, model.ErrConflict},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newProposeFixture(t, org, when("GET", "team-a", tc.status, "{}"))
+			at := func(s string) string { return strings.Replace(s, "FORGE", f.forgeAt, 1) }
+			target := project.ProjectInfo{Name: "team-a", Namespaces: []string{"team-a"}, Repo: at(tc.repo)}
+			got, err := f.c.PreviewAdoptProject(f.id, f.platform(), target, nil, nil)
+			tc.want.From = at(tc.want.From)
+			if !errors.Is(err, tc.err) || got != tc.want {
+				t.Errorf("plan = %+v, %v; want %+v, %v", got, err, tc.want, tc.err)
+			}
+			if entries, _ := f.c.store.List(f.id.Username, project.PlatformName); len(entries) != 0 {
+				t.Errorf("a dry run staged %+v", entries)
+			}
+		})
+	}
+	t.Run("lost, its organization too", func(t *testing.T) {
+		f := newProposeFixture(t, when("GET", "team-a", http.StatusNotFound, ""), func(m, path string) (int, string, bool) {
+			return http.StatusNotFound, "", m == "GET" && path == "/api/v1/orgs/dotvirt"
+		})
+		if got, err := f.c.PreviewAdoptProject(f.id, f.platform(), f.target("team-a"), nil, nil); !errors.Is(err, model.ErrConflict) {
+			t.Errorf("plan = %+v, %v; want the missing organization refused before a create fails on it", got, err)
+		}
+	})
+	t.Run("repoless, one already there", func(t *testing.T) {
+		f := newProposeFixture(t, when("GET", "team-a", http.StatusOK, "{}"))
+		got, err := f.c.PreviewAdoptProject(f.id, f.platform(), project.ProjectInfo{Name: "team-a", Namespaces: []string{"team-a"}}, nil, nil)
+		if err != nil || got.Action != model.RepoReuse || got.From != "" {
+			t.Errorf("plan = %+v, %v; want a reuse", got, err)
+		}
+	})
+}
+
 // The namespace capture gates the claim, so it runs before the forge write: a
 // refused namespace leaves no repo behind.
 func TestAdoptProjectRefusalCreatesNoRepo(t *testing.T) {
 	created := false
-	f := newProposeFixture(t,
+	f := newProposeFixture(t, org,
 		when("GET", "team-a", http.StatusNotFound, ""),
 		func(m, path string) (int, string, bool) {
 			if m == "POST" && strings.HasPrefix(path, "/api/v1/orgs/") && strings.HasSuffix(path, "/repos") {
@@ -241,7 +347,7 @@ func TestCreateProjectAsksExistenceAfterTheGate(t *testing.T) {
 // open it right away.
 func TestAdoptProjectRetriesRecreatedRepoAtOnce(t *testing.T) {
 	var repoURL string
-	f := newProposeFixture(t,
+	f := newProposeFixture(t, org,
 		when("GET", "team-a", http.StatusNotFound, ""),
 		func(m, path string) (int, string, bool) {
 			if m == "POST" && strings.HasPrefix(path, "/api/v1/orgs/") && strings.HasSuffix(path, "/repos") {
@@ -255,11 +361,13 @@ func TestAdoptProjectRetriesRecreatedRepoAtOnce(t *testing.T) {
 			return 0, "", false
 		})
 	repoURL = filepath.Join(filepath.Dir(f.proj.Repo), "team-a.git")
+	target := f.target("team-a")
+	target.Repo = repoURL
 	if _, _, err := f.repos.Get(repoURL, ""); err == nil {
 		t.Fatal("the lost repo must fail to open before adoption")
 	}
 
-	if _, err := f.c.AdoptProject(f.id, f.platform(), f.target("team-a"), nil, nil); err != nil {
+	if _, err := f.c.AdoptProject(f.id, f.platform(), target, nil, nil); err != nil {
 		t.Fatalf("AdoptProject: %v", err)
 	}
 	if _, _, err := f.repos.Get(repoURL, ""); err != nil {
@@ -300,6 +408,17 @@ func TestAdoptProjectRehomesForeignHostRepo(t *testing.T) {
 	if !strings.Contains(m, "acme/team-a.git") || strings.Contains(m, "old-forge.example") {
 		t.Fatalf("staged ref must be host-free (owner/repo.git), got:\n%s", m)
 	}
+}
+
+// uncloned answers the clone the starter-library offer makes of a repo the
+// fixture only pretends to create.
+func uncloned(m, path string) (int, string, bool) {
+	return http.StatusNotFound, "", m == "GET" && strings.HasSuffix(path, "/info/refs")
+}
+
+// org answers that the forge holds every owner organization.
+func org(m, path string) (int, string, bool) {
+	return http.StatusOK, "{}", m == "GET" && strings.HasPrefix(path, "/api/v1/orgs/")
 }
 
 func when(method, suffix string, status int, body string) route {

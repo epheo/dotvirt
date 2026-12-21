@@ -409,7 +409,13 @@ describe('deriveSuggestions', () => {
 				{
 					name: 'p1',
 					namespaces: [
-						{ namespace: 'ns-a', vms: [vm({ name: 'loose', sync: 'NotTracked' })] },
+						{
+							namespace: 'ns-a',
+							vms: [
+								vm({ name: 'loose', sync: 'NotTracked' }),
+								vm({ name: 'held', sync: 'NotTracked', adoptBlock: 'it is being deleted' }),
+							],
+						},
 						{
 							namespace: 'ns-ro',
 							vms: [vm({ namespace: 'ns-ro', name: 'ro', sync: 'NotTracked' })],

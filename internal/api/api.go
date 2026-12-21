@@ -162,6 +162,7 @@ type Draft interface {
 	// AdoptObject makes git match one running object: create, or edit when it drifted.
 	AdoptObject(id auth.Identity, proj project.ProjectInfo, obj model.Adoptable) (model.DraftView, error)
 	AdoptProject(id auth.Identity, commitProj, target project.ProjectInfo, owners []string, live changeset.LiveNamespaces) (model.DraftView, error)
+	PreviewAdoptProject(id auth.Identity, commitProj, target project.ProjectInfo, owners []string, live changeset.LiveNamespaces) (model.RepoPlan, error)
 	ReleaseDeclared(id auth.Identity, commitProj, target project.ProjectInfo) (staged, residue []string, err error)
 	// StageSyncAccess stages target's grants to its Argo sync account into the
 	// platform draft: the PR a project made before sync impersonation needs.

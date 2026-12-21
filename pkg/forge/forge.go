@@ -345,11 +345,17 @@ func (c *Client) RepoExists() (bool, error) {
 	return c.exists(fmt.Sprintf("/api/v1/repos/%s/%s", c.owner, c.repo))
 }
 
+// OrgExists reports whether the client's owner is an organization of the forge,
+// where alone EnsureRepo creates. A user account is not one.
+func (c *Client) OrgExists() (bool, error) {
+	return c.exists("/api/v1/orgs/" + c.owner)
+}
+
 // EnsureOrg creates the client's owner organization if it doesn't exist (idempotent).
 // Used to bootstrap a managed Forgejo's owner org (repos live under the org so a
 // single org webhook can cover them all).
 func (c *Client) EnsureOrg() error {
-	exists, err := c.exists("/api/v1/orgs/" + c.owner)
+	exists, err := c.OrgExists()
 	if err != nil {
 		return err
 	}

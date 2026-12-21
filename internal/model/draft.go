@@ -275,6 +275,22 @@ type StagePreview struct {
 	Files   []PreviewFile `json:"files"`
 }
 
+// What attaching a repo to a project does on the forge.
+const (
+	RepoCreate = "create" // makes an empty repo
+	RepoReuse  = "reuse"  // takes the repo already there, whose contents deploy
+	RepoRehome = "rehome" // re-points the project at the same repo on this forge
+)
+
+// RepoPlan is what attaching or recovering a project's repo would do, answered
+// by the adopt route called with ?dryRun=true.
+type RepoPlan struct {
+	Action string `json:"action"` // create | reuse | rehome
+	Repo   string `json:"repo"`   // the repo the project ends on
+	// From is the repo the project names today; empty for one that names none.
+	From string `json:"from,omitempty"`
+}
+
 // PreviewFile is one file a staged create writes. Kind is "edit" when git
 // already declares the object: staging replaces that file instead.
 type PreviewFile struct {

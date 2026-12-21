@@ -111,13 +111,16 @@ func (c *Coordinator) StageCreateProject(id auth.Identity, commitProj project.Pr
 		return view, err
 	}
 	if !created {
-		// A retry reuses its own repo; a former install's leftover deploys its
-		// contents on merge with nothing in the PR showing them. Only the human can
-		// tell the two apart, so say it.
-		view.Warning = JoinWarning(view.Warning,
-			fmt.Sprintf("Reusing the existing repo %s: whatever it currently holds deploys once this project lands.", repoURL))
+		view.Warning = JoinWarning(view.Warning, reuseWarning(repoURL))
 	}
 	return view, nil
+}
+
+// reuseWarning tells a project landing on a repo that was already there. A retry
+// reuses its own repo; a former install's leftover deploys its contents on merge
+// with nothing in the PR showing them. Only the human can tell the two apart.
+func reuseWarning(repoURL string) string {
+	return fmt.Sprintf("Reusing the existing repo %s: whatever it currently holds deploys once this project lands.", repoURL)
 }
 
 // PreviewCreateProject renders what StageCreateProject would stage, through
@@ -350,15 +353,45 @@ func (c *Coordinator) publishNamespacePlan(target project.ProjectInfo, pt Publis
 // app (it skips repoless projects). VMs in those namespaces then surface as
 // NotTracked and are brought in by adopting the namespace (AdoptObjects) - still
 // PR-gated. commitProj is the platform project; target is the project being adopted.
+//
+// A project whose repo is lost or moved recovers through it too (repoPlan).
 func (c *Coordinator) AdoptProject(id auth.Identity, commitProj, target project.ProjectInfo, owners []string, live LiveNamespaces) (model.DraftView, error) {
-	if err := requireRepo(commitProj); err != nil {
+	entries, plan, repoURL, err := c.planAdoption(id, commitProj, target, owners, live)
+	if err != nil {
 		return model.DraftView{}, err
+	}
+	reused := false
+	if plan.Action != model.RepoRehome {
+		created, err := c.ensureTenantRepo(repoURL)
+		if err != nil {
+			return model.DraftView{}, err
+		}
+		reused = !created
+	}
+	view, err := c.stage(id, commitProj, entries...)
+	if err == nil && reused {
+		view.Warning = JoinWarning(view.Warning, reuseWarning(repoURL))
+	}
+	return view, err
+}
+
+// PreviewAdoptProject says what AdoptProject would do to the project's repo,
+// through the same checks and gate. It only reads the forge.
+func (c *Coordinator) PreviewAdoptProject(id auth.Identity, commitProj, target project.ProjectInfo, owners []string, live LiveNamespaces) (model.RepoPlan, error) {
+	_, plan, _, err := c.planAdoption(id, commitProj, target, owners, live)
+	return plan, err
+}
+
+// planAdoption is what adopting target stages and does to its repo, gated.
+func (c *Coordinator) planAdoption(id auth.Identity, commitProj, target project.ProjectInfo, owners []string, live LiveNamespaces) ([]draft.Entry, model.RepoPlan, string, error) {
+	if err := requireRepo(commitProj); err != nil {
+		return nil, model.RepoPlan{}, "", err
 	}
 	if err := tenantName(target.Name); err != nil {
-		return model.DraftView{}, err
+		return nil, model.RepoPlan{}, "", err
 	}
 	if len(target.Namespaces) == 0 {
-		return model.DraftView{}, fmt.Errorf("%w: project %q has no namespaces to adopt", model.ErrInvalid, target.Name)
+		return nil, model.RepoPlan{}, "", fmt.Errorf("%w: project %q has no namespaces to adopt", model.ErrInvalid, target.Name)
 	}
 	// Read (and so gate) every namespace before any repo exists: a refusal must
 	// not leave one behind.
@@ -366,59 +399,78 @@ func (c *Coordinator) AdoptProject(id auth.Identity, commitProj, target project.
 	for _, ns := range target.Namespaces {
 		ln, err := live.lookup(ns)
 		if err != nil {
-			return model.DraftView{}, err
+			return nil, model.RepoPlan{}, "", err
 		}
 		lives = append(lives, ln)
 	}
-	// A resolving annotation means already managed: conflict. Two dead ends recover:
-	// the forge LOST the repo (re-create; safe, allowEmpty refuses an empty source),
-	// or the HOST changed while the repo survived under the same owner/name
-	// (RE-HOME: stage the host-free namespace manifests; the PR is the re-point).
-	// A repo this forge cannot speak for stays a conflict.
-	if target.Repo != "" {
-		fc := c.forge.For(target.Repo)
-		if fc == nil {
-			return model.DraftView{}, fmt.Errorf("%w: project %q already has a repo (%s)", model.ErrConflict, target.Name, target.Repo)
-		}
-		exists, err := fc.RepoExists()
-		if err != nil {
-			return model.DraftView{}, forgeFailed("repo for project "+target.Name, err)
-		}
-		if !c.forge.SameForge(target.Repo) {
-			if !exists {
-				// For drops the host: this was a probe by path. The real repo lives
-				// elsewhere; never re-home it to a fresh empty one.
-				return model.DraftView{}, fmt.Errorf("%w: project %q's repo (%s) is hosted on another forge", model.ErrConflict, target.Name, target.Repo)
-			}
-			// Re-home: no repo create, no seed; the repo is already here.
-			entries, err := c.projectAdoption(commitProj, tenantNamespaces(target, target.Repo, lives), owners)
-			if err != nil {
-				return model.DraftView{}, err
-			}
-			return c.stage(id, commitProj, entries...)
-		}
-		if exists {
-			return model.DraftView{}, fmt.Errorf("%w: project %q already has a repo (%s)", model.ErrConflict, target.Name, target.Repo)
-		}
-	}
-	// The project is repoless, or its same-forge repo is genuinely lost;
-	// ensureTenantRepo creates it (created is irrelevant on this path), once
-	// the entries passed the gate.
-	repoURL, err := tenantRepoURL(commitProj.Repo, target.Name)
+	repoURL, err := projectRepoURL(commitProj, target)
 	if err != nil {
-		return model.DraftView{}, err
+		return nil, model.RepoPlan{}, "", err
 	}
 	entries, err := c.projectAdoption(commitProj, tenantNamespaces(target, repoURL, lives), owners)
 	if err != nil {
-		return model.DraftView{}, err
+		return nil, model.RepoPlan{}, "", err
 	}
+	// Before the forge is asked: its answer is not a refused caller's to hear.
 	if err := c.gate(id, commitProj, entries); err != nil {
-		return model.DraftView{}, err
+		return nil, model.RepoPlan{}, "", err
 	}
-	if _, err := c.ensureTenantRepo(repoURL); err != nil {
-		return model.DraftView{}, err
+	plan, err := c.repoPlan(target, repoURL)
+	return entries, plan, repoURL, err
+}
+
+// projectRepoURL is the repo target ends on: the one it names, else the one
+// its name derives.
+func projectRepoURL(commitProj, target project.ProjectInfo) (string, error) {
+	if target.Repo != "" {
+		return target.Repo, nil
 	}
-	return c.stage(id, commitProj, entries...)
+	return tenantRepoURL(commitProj.Repo, target.Name)
+}
+
+// repoPlan decides what attaching repoURL (projectRepoURL) to target does, asking the forge
+// whether it is there. A repo that still resolves means already managed: conflict.
+// Two dead ends recover: the forge LOST the repo (re-create; safe, allowEmpty
+// refuses an empty source), or the HOST changed while the repo survived under
+// the same owner/name (re-home: the host-free namespace manifests are the
+// re-point). A repo this forge cannot speak for stays a conflict.
+func (c *Coordinator) repoPlan(target project.ProjectInfo, repoURL string) (model.RepoPlan, error) {
+	fc, err := c.tenantForge(repoURL)
+	if err != nil {
+		return model.RepoPlan{}, err
+	}
+	exists, err := fc.RepoExists()
+	if err != nil {
+		return model.RepoPlan{}, forgeFailed("repo for project "+target.Name, err)
+	}
+	// The host-free ref names the repo on this forge, whatever host target.Repo does.
+	plan := model.RepoPlan{Action: model.RepoCreate, Repo: c.forge.RepoPage(forge.PathRef(repoURL)), From: target.Repo}
+	switch {
+	case target.Repo == "":
+		if exists {
+			plan.Action = model.RepoReuse
+		}
+	case !c.forge.SameForge(target.Repo):
+		if !exists {
+			// For drops the host: this was a probe by path. The real repo lives
+			// elsewhere; never re-home it to a fresh empty one.
+			return model.RepoPlan{}, fmt.Errorf("%w: project %q's repo (%s) is hosted on another forge", model.ErrConflict, target.Name, target.Repo)
+		}
+		plan.Action = model.RepoRehome
+	case exists:
+		return model.RepoPlan{}, fmt.Errorf("%w: the forge still serves project %q's repo (%s), so there is nothing to recover: check that ArgoCD may read it", model.ErrConflict, target.Name, target.Repo)
+	default:
+		// The project may name any owner, unlike a derived repo, whose owner
+		// holds the platform repo.
+		org, err := fc.OrgExists()
+		if err != nil {
+			return model.RepoPlan{}, forgeFailed("organization for project "+target.Name, err)
+		}
+		if !org {
+			return model.RepoPlan{}, fmt.Errorf("%w: the forge has no organization to re-create project %q's repo in (%s): create it there, then recover", model.ErrConflict, target.Name, target.Repo)
+		}
+	}
+	return plan, nil
 }
 
 // StageSyncAccess stages, into the platform draft, the grants of each of

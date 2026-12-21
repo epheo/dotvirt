@@ -85,6 +85,11 @@ func coordinatorRigWith(t *testing.T, setup func(*gateRig), extra ...map[string]
 			_, _ = w.Write([]byte("{}"))
 			return
 		}
+		// It lost the repos, not the organization they are re-created in.
+		if r.URL.Path == "/api/v1/orgs/o" {
+			_, _ = w.Write([]byte("{}"))
+			return
+		}
 		http.NotFound(w, r)
 	}))
 	t.Cleanup(forgeSrv.Close)

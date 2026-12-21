@@ -4,7 +4,7 @@
 	import { adoptNamespaces, dispatchVMAction, type VMAction } from '#lib/actions.js';
 	import { ACCESS_UNKNOWN, READ_ONLY } from '#lib/authoring.js';
 	import { objectAdoptGate, objectGate, projectGate, repoGate, vmGate } from '#lib/gates.js';
-	import { lostToGit, repoError } from '#lib/gitops.js';
+	import { adoptable, lostToGit, repoError } from '#lib/gitops.js';
 	import { inventory } from '#lib/state/inventory.svelte.js';
 	import { vmsOff } from '#lib/state/modules.svelte.js';
 	import { ui } from '#lib/state/ui.svelte.js';
@@ -42,7 +42,7 @@
 	// the whole namespace, VMs included, so a namespace never lands half declared.
 	function untrackedVMs(namespaces: string[]): VM[] {
 		const want = new Set(namespaces);
-		return inventory.allVMs.filter((v) => want.has(v.namespace) && v.sync === 'NotTracked');
+		return inventory.allVMs.filter((v) => want.has(v.namespace) && adoptable(v));
 	}
 
 	// Adopt each namespace whole into one draft. No untracked VMs (recovery: all

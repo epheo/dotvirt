@@ -51,6 +51,9 @@ type VM struct {
 	RestartPending bool `json:"restartPending,omitempty"`
 	// MigrateBlock is KubeVirt's reason the running VM cannot live-migrate.
 	MigrateBlock string `json:"migrateBlock,omitempty"`
+	// AdoptBlock is why a VM git does not describe cannot be adopted: another
+	// ArgoCD application or its owner manages it, or it is being deleted.
+	AdoptBlock string `json:"adoptBlock,omitempty"`
 	// Provisioning: a DataVolume the VM needs is still being created, so it
 	// cannot start yet, whatever phase its waiting instance reports.
 	Provisioning bool `json:"provisioning,omitempty"`

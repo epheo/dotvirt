@@ -4,6 +4,7 @@
 // only in what they tell the person: wait, or ask for access.
 export type Authoring = 'yes' | 'no' | 'unknown';
 
-export const NOT_IN_GIT = 'Not in git: adopt this VM first';
+export const notInGit = (vm: { adoptBlock?: string }): string =>
+	`Not in git: ${vm.adoptBlock || 'adopt this VM first'}`;
 export const READ_ONLY = 'Read-only: you may not edit VMs in this namespace';
 export const ACCESS_UNKNOWN = 'Your access could not be checked. Try again in a moment.';

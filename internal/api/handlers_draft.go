@@ -197,6 +197,14 @@ func (s *Server) handleAdopt(w http.ResponseWriter, r *http.Request) {
 	if !ok || !s.gate(w, r, sc, vmAction(verbUpdate, ns)) {
 		return
 	}
+	foreign, ok := s.foreignApps(w, sc)
+	if !ok {
+		return
+	}
+	if why := s.state.Live()[ns][name].Hold.Why(foreign); why != "" {
+		fail(w, fmt.Errorf("%w: %s/%s stays out of git: %s", model.ErrInvalid, ns, name, why))
+		return
+	}
 	result, err := s.draft.Adopt(sc.id, sc.proj, ns, name)
 	respond(w, result, err)
 }
@@ -232,15 +240,9 @@ func (s *Server) captureAdoptable(w http.ResponseWriter, r *http.Request, sc sco
 	if where == "" {
 		where = "the cluster scope"
 	}
-	// Foreign-app claims only: the own app is not one (git decides what this repo
-	// declares; recovery depends on that). Pre-sync would misread every claim as
-	// residue, so refuse. nil drift is Argo disabled: no annotation is a live claim.
-	var foreignApps map[string]bool
-	if s.drift != nil {
-		if foreignApps = s.drift.ForeignApps(sc.proj.Repo); foreignApps == nil {
-			fail(w, fmt.Errorf("%w: ArgoCD applications not yet loaded", model.ErrUnavailable))
-			return nil, nil, false
-		}
+	foreignApps, ok := s.foreignApps(w, sc)
+	if !ok {
+		return nil, nil, false
 	}
 	var (
 		objs       []model.Adoptable
@@ -267,6 +269,22 @@ func (s *Server) captureAdoptable(w http.ResponseWriter, r *http.Request, sc sco
 		return nil, nil, false
 	}
 	return objs, unreadable, true
+}
+
+// foreignApps are the live ArgoCD apps on other sources than sc's project, whose
+// objects no adoption takes. Pre-sync would misread every claim as residue, so
+// it refuses: ok=false means the response is written. nil with ok is Argo
+// disabled: no annotation is a live claim.
+func (s *Server) foreignApps(w http.ResponseWriter, sc scope) (map[string]bool, bool) {
+	if s.drift == nil {
+		return nil, true
+	}
+	apps := s.drift.ForeignApps(sc.proj.Repo)
+	if apps == nil {
+		fail(w, fmt.Errorf("%w: ArgoCD applications not yet loaded", model.ErrUnavailable))
+		return nil, false
+	}
+	return apps, true
 }
 
 // withUnreadable appends the kinds the caller could not read, and those they

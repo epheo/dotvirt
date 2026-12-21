@@ -6,7 +6,7 @@ const api = vi.hoisted(() => ({
 }));
 vi.mock('#lib/api.js', async (actual) => ({ ...(await actual<object>()), ...api }));
 
-import { ACCESS_UNKNOWN, NOT_IN_GIT } from './authoring';
+import { ACCESS_UNKNOWN } from './authoring';
 import {
 	clusterGate,
 	DESKTOPS_HELD,
@@ -182,7 +182,12 @@ describe('repoReadGate', () => {
 describe('vmEditGate', () => {
 	it('names git first, then the right to change VMs there', async () => {
 		await answer({ namespace: { namespace: 'web', vm: own(false) } });
-		expect(vmEditGate({ namespace: 'web', sourceFile: '' }).why).toBe(NOT_IN_GIT);
+		expect(vmEditGate({ namespace: 'web', sourceFile: '' }).why).toBe(
+			'Not in git: adopt this VM first',
+		);
+		expect(
+			vmEditGate({ namespace: 'web', sourceFile: '', adoptBlock: 'it is being deleted' }).why,
+		).toBe('Not in git: it is being deleted');
 		expect(vmEditGate({ namespace: 'web', sourceFile: 'vms/a.yaml' }).why).toBe(
 			'You may not change VMs in web.',
 		);

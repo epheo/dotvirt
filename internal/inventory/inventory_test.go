@@ -12,6 +12,7 @@ import (
 
 	"github.com/epheo/dotvirt/internal/argo"
 	"github.com/epheo/dotvirt/internal/changeset"
+	"github.com/epheo/dotvirt/internal/cluster"
 	"github.com/epheo/dotvirt/internal/clusterstate"
 	"github.com/epheo/dotvirt/internal/git"
 	"github.com/epheo/dotvirt/internal/model"
@@ -387,6 +388,37 @@ func TestBuildSurfacesClusterOnlyVMs(t *testing.T) {
 	clone := vms[1]
 	if clone.Sync != model.SyncNotTracked || clone.SourceFile != "" || clone.Power != model.PowerUnknown {
 		t.Errorf("cluster-only VM should be NotTracked with no source file and Unknown power, got %+v", clone)
+	}
+}
+
+// A cluster-only VM no adoption takes says why; one an own or a deleted app
+// claims stays adoptable, as repo recovery needs.
+func TestBuildSaysWhyAVMCannotBeAdopted(t *testing.T) {
+	asked := 0
+	in := Inputs{
+		Branch:   "main",
+		Projects: []project.ProjectInfo{{Name: "team-a", Error: "no repo configured", Namespaces: []string{"tenant-a"}}},
+		Live: clusterstate.LiveView{"tenant-a": {
+			"claimed": {Hold: cluster.AdoptHold{Claim: "other"}},
+			"dying":   {Hold: cluster.AdoptHold{Deleting: true}},
+			"free":    {},
+			"own":     {Hold: cluster.AdoptHold{Claim: "team-a"}},
+			"pooled":  {Hold: cluster.AdoptHold{Owner: "VirtualMachinePool web"}},
+		}},
+		ForeignApps: func(string) map[string]bool { asked++; return map[string]bool{"other": true} },
+	}
+	want := map[string]string{
+		"claimed": "ArgoCD application other manages it",
+		"dying":   "it is being deleted",
+		"pooled":  "VirtualMachinePool web manages it",
+	}
+	for _, vm := range Build(in).Projects[0].Namespaces[0].VMs {
+		if vm.AdoptBlock != want[vm.Name] {
+			t.Errorf("%s: adoptBlock = %q, want %q", vm.Name, vm.AdoptBlock, want[vm.Name])
+		}
+	}
+	if asked != 1 {
+		t.Errorf("the apps were listed %d times for one project, want once", asked)
 	}
 }
 

@@ -3,7 +3,7 @@
 // reasons are said one way everywhere. A gate offers the control or names in
 // one line why not: still checking, the check failed, or the server's no.
 import type { ClusterCaps, DesktopCaps, NamespaceCaps, ObjectCaps } from '#lib/api.js';
-import { NOT_IN_GIT } from '#lib/authoring.js';
+import { notInGit } from '#lib/authoring.js';
 import { CHECKING, caps, type Gate } from '#lib/state/caps.svelte.js';
 import { PLATFORM_PROJECT } from '#lib/state/drafts.svelte.js';
 
@@ -45,8 +45,12 @@ export const imageGate = {
 };
 
 // An edit to a VM needs git to hold it, then the right to change VMs there.
-export function vmEditGate(vm: { namespace: string; sourceFile?: string }): Gate {
-	return vm.sourceFile ? vmGate.update(vm.namespace) : { ok: false, why: NOT_IN_GIT };
+export function vmEditGate(vm: {
+	namespace: string;
+	sourceFile?: string;
+	adoptBlock?: string;
+}): Gate {
+	return vm.sourceFile ? vmGate.update(vm.namespace) : { ok: false, why: notInGit(vm) };
 }
 
 // The project a namespace belongs to.

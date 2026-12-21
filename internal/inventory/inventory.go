@@ -39,6 +39,9 @@ type Inputs struct {
 	// repoURL. Nil (like Drift) means Argo isn't wired or hasn't synced; non-nil with a
 	// repo absent means no Application manages it (GitOps left nil, no alarm).
 	ProjectDrift map[string]model.ProjectSync
+	// ForeignApps are the live apps on other sources than repo
+	// (argo.Snapshot.ForeignApps); nil means Argo isn't wired.
+	ForeignApps func(repo string) map[string]bool
 
 	// Visible is the caller's visible namespaces, nil meaning all; Owners maps
 	// every project namespace to its project (project.Resolver.Owners), nil
@@ -161,6 +164,12 @@ func buildProject(in Inputs, p project.ProjectInfo) model.Project {
 	// NotTracked by definition (nothing on main for Argo to manage); desired
 	// state doesn't exist, so Power is Unknown and config fields stay empty -
 	// an empty SourceFile is the UI's "not in git" marker.
+	foreign := sync.OnceValue(func() map[string]bool {
+		if in.ForeignApps == nil {
+			return nil
+		}
+		return in.ForeignApps(p.Repo)
+	})
 	for ns := range allowed {
 		if in.ListsVMs != nil && !in.ListsVMs(ns) {
 			continue
@@ -170,6 +179,11 @@ func buildProject(in Inputs, p project.ProjectInfo) model.Project {
 				continue
 			}
 			vm := model.VM{Namespace: ns, Name: name, Power: model.PowerUnknown, Sync: model.SyncNotTracked}
+			var apps map[string]bool
+			if live.Hold.Claim != "" {
+				apps = foreign()
+			}
+			vm.AdoptBlock = live.Hold.Why(apps)
 			applyLiveFor(&vm, live, in)
 			byNS[ns] = append(byNS[ns], vm)
 		}

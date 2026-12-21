@@ -4,6 +4,7 @@
 	import { vmKey, type DraftItem, type Options, type VM } from '#lib/api.js';
 	import { adoptVM, runIssueAction } from '#lib/actions.js';
 	import { quantity, quantityBytes } from '#lib/format.js';
+	import { adoptable } from '#lib/gitops.js';
 	import type { Issue } from '#lib/issues.js';
 	import { vmSizing } from '#lib/sizing.js';
 	import { TONE_DOT, TONE_PILL, vmState, vmStateRank, type VMStateView } from '#lib/status.js';
@@ -85,7 +86,7 @@
 			const own = 'href' in a && a.href === vmHref(vm.namespace, vm.name);
 			return { label: own ? 'See why' : a.label, run: () => runIssueAction(a) };
 		}
-		if (vm.sync === 'NotTracked' && inventory.canAuthorVMs(vm.namespace))
+		if (adoptable(vm) && inventory.canAuthorVMs(vm.namespace))
 			return { label: 'Adopt into git', run: () => void adoptVM(vm) };
 		return null;
 	}
