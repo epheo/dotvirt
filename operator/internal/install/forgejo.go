@@ -24,7 +24,7 @@ const (
 	// admits to OpenShift's restricted-v2 SCC with no anyuid grant (verified live: an
 	// arbitrary injected UID with gid 0 completes migrate + admin-create + serve), so
 	// it carries dotvirt's standard hardened securityContext like the operand does.
-	forgejoImage       = "codeberg.org/forgejo/forgejo:17-rootless@sha256:39362ab93a94c0c9b8b330d2a877ddbb3f02fa8c0cba1b8d686d437b39f36a04"
+	forgejoImage       = "codeberg.org/forgejo/forgejo:17-rootless@sha256:c983feb402213102f5e07dc75df515722ec6f43dc4bef2416cee34d49a699cf7"
 	forgejoSAName      = "dotvirt-forgejo"
 	ForgejoAdminSecret = "dotvirt-forgejo-admin" // generated admin password, under ForgejoAdminKey
 	ForgejoAdminKey    = "password"

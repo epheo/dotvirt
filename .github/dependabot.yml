@@ -30,6 +30,10 @@ updates:
     directory: /web
     schedule: { interval: weekly, day: monday }
     groups:
+      # Alone, first match wins: CI validate fails it until the ui job's image in
+      # ci.yaml is raised by hand, which must not hold the rest.
+      playwright:
+        patterns: ['@playwright/test']
       npm-minor:
         update-types: [minor, patch]
   - package-ecosystem: github-actions
