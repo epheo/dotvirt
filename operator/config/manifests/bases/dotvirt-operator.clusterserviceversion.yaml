@@ -4,7 +4,7 @@ metadata:
   annotations:
     capabilities: Seamless Upgrades
     categories: Developer Tools, Modernization & Migration
-    containerImage: quay.io/epheo/dotvirt-operator@sha256:b6ed97349f32dd24c0ec564046c41307f58fbc119a9a25246d2c90e133c151b8
+    containerImage: quay.io/epheo/dotvirt-operator@sha256:aad72b6a3ff98e9a1b13c6880f24571591b66fb91c4a1b6f2a0fcea382271139
     description: Installs dotvirt, a GitOps web console for KubeVirt with a point-and-click
       workflow familiar to virtualization admins, plus its platform/tenant tier.
     features.operators.openshift.io/disconnected: "true"

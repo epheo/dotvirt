@@ -9,15 +9,15 @@ entries:
     package: dotvirt-operator
     name: stable-v0 # released versions only: the channel external consumers subscribe to
     entries:
-      - name: dotvirt-operator.v0.2.7-rc.7
-        replaces: dotvirt-operator.v0.2.6
-        skipRange: '>=0.0.0 <0.2.7-rc.7'
+      - name: dotvirt-operator.v0.2.7-rc.8
+        replaces: dotvirt-operator.v0.2.7-rc.7
+        skipRange: '>=0.0.0 <0.2.7-rc.8'
   - schema: olm.channel
     package: dotvirt-operator
     name: candidate-v0 # release-candidates + releases: the QA/preview channel (hetznet)
     entries:
-      - name: dotvirt-operator.v0.2.7-rc.7
-        replaces: dotvirt-operator.v0.2.6
-        skipRange: '>=0.0.0 <0.2.7-rc.7'
+      - name: dotvirt-operator.v0.2.7-rc.8
+        replaces: dotvirt-operator.v0.2.7-rc.7
+        skipRange: '>=0.0.0 <0.2.7-rc.8'
   - schema: olm.bundle
-    image: quay.io/epheo/dotvirt-operator-bundle@sha256:d4616346fe3c9de3a14c64e88777708489a8731434ea792ff14fc404d4dd8b7e
+    image: quay.io/epheo/dotvirt-operator-bundle@sha256:0a37bd72537b6796b028788b6396063d071170ebf65fda52bb7ff655b45597c1
