@@ -60,6 +60,14 @@ type DesktopClass struct {
 	// Size is what each desktop of the class asks of a node, nil when it
 	// sets no resources.
 	Size *DesktopSize `json:"size,omitempty"`
+	// Pod is what one running desktop's whole pod asks, as a quota and the
+	// scheduler count it: Size, DeskuBe's own containers beside it, and its
+	// runtime's overhead.
+	Pod DesktopSize `json:"pod"`
+	// Runtime is the RuntimeClass it names, and Browser whether doors play
+	// it, which Pod is made of.
+	Runtime string `json:"-"`
+	Browser bool   `json:"-"`
 	// SourceFile is the file declaring it in the platform repo, told to a
 	// caller who may create classes. The class's own Argo CD drift goes to
 	// whoever reads the class, its apply error to that author alone.

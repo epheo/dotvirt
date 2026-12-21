@@ -24,7 +24,7 @@
 	const sized = $derived(data.classes.filter((c) => used.has(c.name) && c.size));
 	const room = $derived(
 		cap && !metricsGap(cap.unavailable)
-			? sized.map((c) => ({ name: c.name, n: desktopRoom(cap, nodes, c.size) ?? 0 }))
+			? sized.map((c) => ({ name: c.name, n: desktopRoom(cap, nodes, c.pod) ?? 0 }))
 			: [],
 	);
 	const gpuNames = $derived([

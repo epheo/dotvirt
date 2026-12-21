@@ -12,6 +12,7 @@ import (
 	"time"
 
 	rbacv1 "k8s.io/api/rbac/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 
 	"github.com/epheo/dotvirt/internal/auth"
@@ -76,11 +77,17 @@ func (s *Server) handlePeople(w http.ResponseWriter, r *http.Request) {
 			out.Unseen = append(out.Unseen, n)
 		}
 	}
-	bound, err := s.boundIn(ctx, id, c, seen)
+	bound, denied, err := s.boundIn(ctx, id, c, seen)
 	if err != nil {
 		fail(w, err)
 		return
 	}
+	for _, n := range denied {
+		if slices.Contains(sc.proj.Namespaces, n) {
+			out.Unseen = append(out.Unseen, n)
+		}
+	}
+	slices.Sort(out.Unseen)
 	out.Project = append(out.Project, bound...)
 	if out.Groups && slices.ContainsFunc(out.Project, func(p model.Person) bool { return p.Kind == "Group" }) {
 		// Counts are a nicety: a failed list leaves them out.
@@ -101,8 +108,9 @@ func (s *Server) handlePeople(w http.ResponseWriter, r *http.Request) {
 
 // boundIn is whom the role bindings of namespaces bind, each namespace's
 // listed under id's token and cached per caller for peopleTTL, at most
-// authConcurrency lists at once.
-func (s *Server) boundIn(ctx context.Context, id auth.Identity, c *cluster.Client, namespaces []string) ([]model.Person, error) {
+// authConcurrency lists at once. denied are those whose list was refused: a
+// review's cached yes outlives the right it answered for.
+func (s *Server) boundIn(ctx context.Context, id auth.Identity, c *cluster.Client, namespaces []string) (bound []model.Person, denied []string, err error) {
 	lists := make([][]model.Person, len(namespaces))
 	errs := make([]error, len(namespaces))
 	var wg sync.WaitGroup
@@ -132,10 +140,16 @@ func (s *Server) boundIn(ctx context.Context, id auth.Identity, c *cluster.Clien
 		})
 	}
 	wg.Wait()
-	if err := errors.Join(errs...); err != nil {
-		return nil, err
+	for i, err := range errs {
+		if apierrors.IsForbidden(err) {
+			denied = append(denied, namespaces[i])
+			errs[i] = nil
+		}
 	}
-	return mergePeople(slices.Concat(lists...)), nil
+	if err := errors.Join(errs...); err != nil {
+		return nil, nil, err
+	}
+	return mergePeople(slices.Concat(lists...)), denied, nil
 }
 
 // handlePeopleSearch answers GET /api/people/search?q=&kind=: the cluster's
@@ -263,15 +277,20 @@ var roleRank = map[string]int{"admin": 0, "edit": 1, "view": 2}
 // boundPeople are the users and groups bindings bind, with the role each
 // binds them to. Accounts are not people: a ServiceAccount, and any name
 // Kubernetes reserves (system:, its accounts' users and groups among them),
-// are left out.
+// are left out. A namespace's own Role reads as kubectl writes it, Role/admin:
+// it may share a ClusterRole's name and grant something else.
 func boundPeople(bindings []rbacv1.RoleBinding) []model.Person {
 	var out []model.Person
 	for _, b := range bindings {
+		role := b.RoleRef.Name
+		if b.RoleRef.Kind == "Role" {
+			role = "Role/" + role
+		}
 		for _, sub := range b.Subjects {
 			if sub.Kind != rbacv1.UserKind && sub.Kind != rbacv1.GroupKind || sub.Name == "" || strings.HasPrefix(sub.Name, "system:") {
 				continue
 			}
-			out = append(out, model.Person{Kind: sub.Kind, Name: sub.Name, Roles: []string{b.RoleRef.Name}})
+			out = append(out, model.Person{Kind: sub.Kind, Name: sub.Name, Roles: []string{role}})
 		}
 	}
 	return mergePeople(out)

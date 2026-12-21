@@ -1157,7 +1157,7 @@ async function handleAPI(req, res, url) {
 			return sendText(
 				res,
 				400,
-				`invalid request: desktops are not on for ${ns}: a platform admin turns them on from the project's Configure tab`,
+				`invalid request: desktops are not on for ${ns}: a platform admin turns them on`,
 			);
 		const row =
 			s.desktops?.inGit?.find((r) => r.namespace === ns && r.name === name) ??

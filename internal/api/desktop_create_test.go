@@ -282,7 +282,7 @@ func TestDesktopCreatesWaitOnTheSyncAccount(t *testing.T) {
 	}
 }
 
-const desktopsOffSays = "desktops are not on for team-a-dev: a platform admin turns them on from the project's Configure tab"
+const desktopsOffSays = "desktops are not on for team-a-dev: a platform admin turns them on"
 
 // Where desktops are not on, no pool or desktop is offered, whoever could
 // make one is told why, and each route writing one refuses it, naming the fix

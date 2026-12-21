@@ -70,7 +70,7 @@ test('the overview says what needs a person, each with its one click', async ({ 
 	).toBeVisible();
 
 	await expect(main.getByRole('region', { name: 'Capacity' })).toContainText(
-		'Room for 2 more of class gpu and 8 more of class office.',
+		'Room for 1 more of class gpu and 6 more of class office.',
 	);
 	await expect(main.getByRole('region', { name: 'Homes' })).toContainText(
 		"gina's, design: in 2 days",

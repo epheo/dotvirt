@@ -517,7 +517,7 @@ func TestDesktopsAreStagedOnlyWhereTheyAreOn(t *testing.T) {
 	for name, stage := range paths(off, proj, first, last) {
 		err := stage()
 		if !errors.Is(err, ErrDesktopsOff) || !errors.Is(err, model.ErrInvalid) ||
-			!strings.HasSuffix(err.Error(), "desktops are not on for team-a: a platform admin turns them on from the project's Configure tab") {
+			!strings.HasSuffix(err.Error(), "desktops are not on for team-a: a platform admin turns them on") {
 			t.Errorf("%s, desktops off: %v, want refused naming the fix", name, err)
 		}
 	}

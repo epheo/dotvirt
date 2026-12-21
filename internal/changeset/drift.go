@@ -185,7 +185,7 @@ func (c *Coordinator) AdoptObjects(id auth.Identity, proj project.ProjectInfo, w
 	}
 	v, err := c.stage(id, proj, entries...)
 	if err == nil && off != nil {
-		v.Warning = JoinWarning(v.Warning, where+": desktops are not on there, so its pools and desktops stay outside git until a platform admin turns them on from the project's Configure tab.")
+		v.Warning = JoinWarning(v.Warning, where+": desktops are not on there, so its pools and desktops stay outside git until a platform admin turns them on.")
 	}
 	return v, err
 }
