@@ -55,6 +55,10 @@ func TestAdoptableObjectsSkipsClaimedAndOwned(t *testing.T) {
 		liveObj("kubevirt.io/v1", "VirtualMachine", "team-a", "claimed", map[string]any{
 			"annotations": map[string]any{trackingIDAnnotation: "dotvirt-platform:kubevirt.io/VirtualMachine:team-a/claimed"},
 		}),
+		// A clone of it: KubeVirt copies the source's annotations, id included.
+		liveObj("kubevirt.io/v1", "VirtualMachine", "team-a", "claimed-clone", map[string]any{
+			"annotations": map[string]any{trackingIDAnnotation: "dotvirt-platform:kubevirt.io/VirtualMachine:team-a/claimed"},
+		}),
 		// Created by a VM's dataVolumeTemplates, not declared beside it.
 		liveObj("cdi.kubevirt.io/v1beta1", "DataVolume", "team-a", "web-disk", map[string]any{
 			"ownerReferences": []any{map[string]any{"kind": "VirtualMachine", "name": "web"}},
@@ -70,10 +74,10 @@ func TestAdoptableObjectsSkipsClaimedAndOwned(t *testing.T) {
 	for _, o := range got {
 		paths[o.Path] = true
 	}
-	if len(got) != 2 {
-		t.Fatalf("want the unclaimed VM and policy only, got %d: %v", len(got), paths)
+	if len(got) != 3 {
+		t.Fatalf("want the unclaimed VMs and policy only, got %d: %v", len(got), paths)
 	}
-	if !paths["team-a/web.yaml"] || !paths["team-a/networkpolicies/deny.yaml"] {
+	if !paths["team-a/web.yaml"] || !paths["team-a/claimed-clone.yaml"] || !paths["team-a/networkpolicies/deny.yaml"] {
 		t.Errorf("unexpected capture set: %v", paths)
 	}
 }

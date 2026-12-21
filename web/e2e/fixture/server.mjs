@@ -1214,6 +1214,23 @@ async function handleAPI(req, res, url) {
 		const change = m[1] === 'web-prod' && m[2] === 'web-2' && web2Change(m[3]);
 		return change ? sendJSON(res, 200, change) : sendText(res, 404, 'not found: commit');
 	}
+	// Attach or recover a project's repo: the dry run answers what happens to
+	// it. A repo the scenario gives is lost, unless it names another host.
+	m = path.match(/^\/api\/projects\/([^/]+)\/adopt$/);
+	if (m && req.method === 'POST') {
+		const from = s.inventory.projects.find((p) => p.name === m[1])?.repo;
+		const action = from && !from.startsWith('https://forge.example/') ? 'rehome' : 'create';
+		if (url.searchParams.get('dryRun') === 'true')
+			return sendJSON(res, 200, { action, repo: `https://forge.example/dotvirt/${m[1]}`, from });
+		stageInto('platform', {
+			kind: 'edit',
+			resource: 'namespace',
+			namespace: 'cluster',
+			name: m[1],
+			changes: [{ field: 'manifest', action: 'modify', to: 'repo annotation' }],
+		});
+		return sendJSON(res, 200, draftFor('platform'));
+	}
 	m = path.match(/^\/api\/projects\/([^/]+)\/release$/);
 	if (m && req.method === 'POST') {
 		const inv = state.scenario.inventory;

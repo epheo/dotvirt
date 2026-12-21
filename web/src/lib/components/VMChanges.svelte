@@ -58,8 +58,10 @@
 <div class="max-w-3xl space-y-4">
 	{#if !vm.sourceFile}
 		<Note tone="warn">
-			{vm.name} is not tracked in git, so it has no change history. Adopt it from the Summary tab to bring
-			it under GitOps.
+			{vm.name} is not tracked in git, so it has no change history.
+			{vm.adoptBlock
+				? `It cannot be adopted: ${vm.adoptBlock}.`
+				: 'Adopt it from the Summary tab to bring it under GitOps.'}
 		</Note>
 	{:else}
 		<InfoCard title="Staged">

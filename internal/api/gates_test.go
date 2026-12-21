@@ -4,12 +4,14 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"slices"
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	authzv1 "k8s.io/api/authorization/v1"
 	corev1 "k8s.io/api/core/v1"
@@ -20,6 +22,7 @@ import (
 	"github.com/epheo/dotvirt/internal/argo"
 	"github.com/epheo/dotvirt/internal/auth"
 	"github.com/epheo/dotvirt/internal/changeset"
+	"github.com/epheo/dotvirt/internal/git"
 	"github.com/epheo/dotvirt/internal/model"
 	"github.com/epheo/dotvirt/internal/project"
 )
@@ -576,6 +579,73 @@ func TestNamespaceAdoptFiltersByTheGatesWeighing(t *testing.T) {
 	rec = do(g.s, lane, http.MethodPost, "/api/platform/adopt", "")
 	if rec.Code != http.StatusForbidden || !strings.Contains(rec.Body.String(), "egressips") {
 		t.Errorf("platform adopt without the right = %d %q, want 403 naming egressips", rec.Code, rec.Body.String())
+	}
+}
+
+// A VM adopted alone is refused what the namespace capture leaves out, before
+// anything is staged.
+func TestVMAdoptRefusesAHeldVM(t *testing.T) {
+	g := newGateRig(t)
+	now := metav1.Now()
+	g.fc.vms = []kubevirtcorev1.VirtualMachine{
+		{ObjectMeta: metav1.ObjectMeta{Namespace: "team-a-dev", Name: "pooled",
+			OwnerReferences: []metav1.OwnerReference{{Kind: "VirtualMachinePool", Name: "web"}}}},
+		{ObjectMeta: metav1.ObjectMeta{Namespace: "team-a-dev", Name: "dying", DeletionTimestamp: &now, Finalizers: []string{"x"}}},
+		{ObjectMeta: metav1.ObjectMeta{Namespace: "team-a-dev", Name: "free"}},
+	}
+	s := g.fc.server(g.d, Config{PlatformRepo: platformRepo})
+	tok := g.token([]grant{kind(verbUpdate, model.KindVM, "team-a-dev"), kind(verbCreate, model.KindVM, "team-a-dev")})
+	for name, why := range map[string]string{"pooled": "VirtualMachinePool web manages it", "dying": "it is being deleted"} {
+		rec := do(s, tok, http.MethodPost, "/api/vms/team-a-dev/"+name+"/adopt", "")
+		if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), why) {
+			t.Errorf("%s: %d %q, want 400 saying %q", name, rec.Code, rec.Body.String(), why)
+		}
+	}
+	wantStatus(t, do(s, tok, http.MethodPost, "/api/vms/team-a-dev/free/adopt", ""), http.StatusOK)
+}
+
+// A VM another live app declares is refused and says so in the frame; one the
+// project's own app claims, or a clone carrying another's id, is adoptable.
+func TestVMAdoptRefusesAnotherAppsVM(t *testing.T) {
+	g := newGateRig(t)
+	own := "file://" + seedPlatformRepo(t, map[string]string{"README.md": "x"})
+	g.fc.namespaces[0].Annotations["dotvirt.io/repo"] = own
+	app := func(name, repo string) map[string]any {
+		return map[string]any{"apiVersion": "argoproj.io/v1alpha1", "kind": "Application",
+			"metadata": map[string]any{"name": name, "namespace": "openshift-gitops", "resourceVersion": "1"},
+			"spec":     map[string]any{"source": map[string]any{"repoURL": repo}}}
+	}
+	g.fc.on(http.MethodGet, "/apis/argoproj.io/v1alpha1/applications", unstructuredList("argoproj.io/v1alpha1", "Application",
+		app("dotvirt-team-a", own), app("shop", "https://forge.example/acme/shop.git")))
+	claimed := func(name, app, object string) kubevirtcorev1.VirtualMachine {
+		return kubevirtcorev1.VirtualMachine{ObjectMeta: metav1.ObjectMeta{Namespace: "team-a-dev", Name: name,
+			Annotations: map[string]string{"argocd.argoproj.io/tracking-id": app + ":kubevirt.io/VirtualMachine:team-a-dev/" + object}}}
+	}
+	g.fc.vms = []kubevirtcorev1.VirtualMachine{claimed("cart", "shop", "cart"), claimed("cart-clone", "shop", "cart"), claimed("web", "dotvirt-team-a", "web")}
+	s := g.fc.server(g.d, Config{PlatformRepo: platformRepo})
+	s.drift = g.fc.syncedApps()
+	s.repos = git.NewRepoSet(t.Context(), "", "", nil, false, nil, time.Hour)
+	tok := g.token([]grant{kind(verbUpdate, model.KindVM, "team-a-dev"), kind(verbCreate, model.KindVM, "team-a-dev"), kind(verbList, model.KindVM, "team-a-dev")})
+
+	const why = "ArgoCD application shop manages it"
+	rec := do(s, tok, http.MethodPost, "/api/vms/team-a-dev/cart/adopt", "")
+	if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), why) {
+		t.Errorf("another app's VM: %d %q, want 400 saying %q", rec.Code, rec.Body.String(), why)
+	}
+	for _, name := range []string{"cart-clone", "web"} {
+		wantStatus(t, do(s, tok, http.MethodPost, "/api/vms/team-a-dev/"+name+"/adopt", ""), http.StatusOK)
+	}
+
+	seen := map[string]string{}
+	for _, p := range decodeBody[model.Inventory](t, do(s, tok, http.MethodGet, "/api/inventory", "")).Projects {
+		for _, ns := range p.Namespaces {
+			for _, vm := range ns.VMs {
+				seen[vm.Name] = vm.AdoptBlock
+			}
+		}
+	}
+	if want := map[string]string{"cart": why, "cart-clone": "", "web": ""}; !maps.Equal(seen, want) {
+		t.Errorf("adoptBlock by VM = %v, want %v", seen, want)
 	}
 }
 

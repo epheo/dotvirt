@@ -366,6 +366,8 @@ func TestAdoptProject(t *testing.T) {
 	wantStatus(t, do(s, adminToken, http.MethodPost, "/api/projects/orphans/adopt", `{"owners":`), http.StatusBadRequest)
 	d.none(t)
 
+	wantStatus(t, do(s, adminToken, http.MethodPost, "/api/projects/orphans/adopt?dryRun=true", ""), http.StatusOK)
+	d.only(t, "PreviewAdoptProject platform,orphans")
 	wantStatus(t, do(s, adminToken, http.MethodPost, "/api/projects/orphans/adopt", ""), http.StatusOK)
 	d.only(t, "AdoptProject platform,orphans ")
 	wantStatus(t, do(s, adminToken, http.MethodPost, "/api/projects/orphans/adopt", `{"owners":["alice","bob"]}`), http.StatusOK)

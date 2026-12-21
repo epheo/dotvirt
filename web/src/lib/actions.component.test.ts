@@ -140,6 +140,18 @@ describe('vmActions gates', () => {
 		);
 	});
 
+	it('a VM something else manages says why it stays out of git', () => {
+		const held = vm({
+			sourceFile: '',
+			sync: 'NotTracked',
+			adoptBlock: 'ArgoCD application shop manages it',
+		});
+		expect(action('adopt').enabled(held)).toBe(false);
+		expect(action('adopt').why?.(held)).toBe(
+			'Stays out of git: ArgoCD application shop manages it',
+		);
+	});
+
 	it('a paused VM can be unpaused, not paused again', () => {
 		const ids = enabledIds(vm({ paused: true }));
 		expect(ids).toContain('unpause');

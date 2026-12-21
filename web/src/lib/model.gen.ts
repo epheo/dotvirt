@@ -1301,6 +1301,30 @@ export interface StagePreview {
   files: PreviewFile[];
 }
 /**
+ * What attaching a repo to a project does on the forge.
+ */
+export const RepoCreate = "create"; // makes an empty repo
+/**
+ * What attaching a repo to a project does on the forge.
+ */
+export const RepoReuse = "reuse"; // takes the repo already there, whose contents deploy
+/**
+ * What attaching a repo to a project does on the forge.
+ */
+export const RepoRehome = "rehome"; // re-points the project at the same repo on this forge
+/**
+ * RepoPlan is what attaching or recovering a project's repo would do, answered
+ * by the adopt route called with ?dryRun=true.
+ */
+export interface RepoPlan {
+  action: string; // create | reuse | rehome
+  repo: string; // the repo the project ends on
+  /**
+   * From is the repo the project names today; empty for one that names none.
+   */
+  from?: string;
+}
+/**
  * PreviewFile is one file a staged create writes. Kind is "edit" when git
  * already declares the object: staging replaces that file instead.
  */
@@ -2955,6 +2979,11 @@ export interface VM {
    * MigrateBlock is KubeVirt's reason the running VM cannot live-migrate.
    */
   migrateBlock?: string;
+  /**
+   * AdoptBlock is why a VM git does not describe cannot be adopted: another
+   * ArgoCD application or its owner manages it, or it is being deleted.
+   */
+  adoptBlock?: string;
   /**
    * Provisioning: a DataVolume the VM needs is still being created, so it
    * cannot start yet, whatever phase its waiting instance reports.

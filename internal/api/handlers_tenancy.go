@@ -195,8 +195,8 @@ func (s *Server) handleCreateProject(w http.ResponseWriter, r *http.Request) {
 // handleAdoptProject wires a repo to an existing labeled-but-repoless project - the
 // "Attach repo" action on the inventory's no-repo dead-end. It lands a Namespace +
 // repo annotation per namespace in the platform tier, each gated on the claim on
-// that namespace; the target tenant (tenancyTarget) must currently be
-// repoless.
+// that namespace; the target tenant (tenancyTarget) must be repoless, or its
+// repo lost or moved. A dry run answers which, and stages nothing.
 func (s *Server) handleAdoptProject(w http.ResponseWriter, r *http.Request) {
 	body, ok := decodeOptional[struct {
 		Owners []string `json:"owners,omitempty"`
@@ -212,7 +212,13 @@ func (s *Server) handleAdoptProject(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	view, err := s.draft.AdoptProject(plat.id, plat.proj, target, body.Owners, s.claimNamespaces(r.Context(), plat, target.Name))
+	claims := s.claimNamespaces(r.Context(), plat, target.Name)
+	if isDryRun(r) {
+		plan, err := s.draft.PreviewAdoptProject(plat.id, plat.proj, target, body.Owners, claims)
+		respond(w, plan, err)
+		return
+	}
+	view, err := s.draft.AdoptProject(plat.id, plat.proj, target, body.Owners, claims)
 	respond(w, view, err)
 }
 

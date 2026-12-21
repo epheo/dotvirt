@@ -25,6 +25,7 @@ import (
 	"k8s.io/client-go/kubernetes/scheme"
 	kubevirtcorev1 "kubevirt.io/api/core/v1"
 
+	"github.com/epheo/dotvirt/internal/argo"
 	"github.com/epheo/dotvirt/internal/auth"
 	"github.com/epheo/dotvirt/internal/changeset"
 	"github.com/epheo/dotvirt/internal/cluster"
@@ -718,6 +719,16 @@ func (d *planeDraft) AdoptProject(_ auth.Identity, commit, target project.Projec
 	return stagedView, nil
 }
 
+func (d *planeDraft) PreviewAdoptProject(_ auth.Identity, commit, target project.ProjectInfo, _ []string, live changeset.LiveNamespaces) (model.RepoPlan, error) {
+	for _, ns := range target.Namespaces {
+		if _, err := live(ns); err != nil {
+			return model.RepoPlan{}, err
+		}
+	}
+	d.record("PreviewAdoptProject "+commit.Name+","+target.Name, nil)
+	return model.RepoPlan{Action: model.RepoCreate}, nil
+}
+
 func (d *planeDraft) StageSyncAccess(_ auth.Identity, commit, target project.ProjectInfo) (model.DraftView, error) {
 	d.record("StageSyncAccess "+commit.Name+","+target.Name, nil)
 	return stagedView, nil
@@ -841,4 +852,30 @@ func (d *planeDraft) Holds(auth.Identity, project.ProjectInfo) (bool, error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	return d.staged, nil
+}
+
+// syncedApps is the Application snapshot over fc's applications, which must
+// hold one naming a repo. Call after server.
+func (fc *fakeCluster) syncedApps() *argo.Snapshot {
+	t := fc.t
+	t.Helper()
+	kubeconfig := filepath.Join(t.TempDir(), "kubeconfig")
+	kc := fmt.Sprintf("apiVersion: v1\nkind: Config\nclusters:\n- name: t\n  cluster: {server: %s, insecure-skip-tls-verify: true}\ncontexts:\n- name: t\n  context: {cluster: t, user: t}\ncurrent-context: t\nusers:\n- name: t\n  user: {token: sa-token}\n", fc.srv.URL)
+	if err := os.WriteFile(kubeconfig, []byte(kc), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	ac, err := argo.NewSAClient(kubeconfig)
+	if err != nil {
+		t.Fatal(err)
+	}
+	snap := argo.NewSnapshot(ac, nil)
+	ctx, cancel := context.WithCancel(context.Background())
+	t.Cleanup(cancel)
+	snap.Run(ctx)
+	for deadline := time.Now().Add(10 * time.Second); len(snap.ProjectDrift()) == 0; time.Sleep(10 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("the Applications never synced")
+		}
+	}
+	return snap
 }

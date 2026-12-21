@@ -97,6 +97,7 @@ func (s *Server) InventoryForIdentity(ctx context.Context, id auth.Identity) (mo
 			// Same snapshot, same readiness gate: the per-project rollup covers every
 			// object kind the repo declares (networks, policies, tenancy), not just VMs.
 			in.ProjectDrift = s.drift.ProjectDrift()
+			in.ForeignApps = s.drift.ForeignApps
 			// Synced, but the watch is erroring: the drift shown is the last-good store.
 			// Warn so a permanent ArgoCD outage doesn't masquerade as fresh sync state.
 			if !s.drift.Healthy() {

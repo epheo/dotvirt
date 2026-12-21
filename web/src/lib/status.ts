@@ -78,7 +78,7 @@ export function vmState(vm: VM): VMStateView {
 			: vm.sync === 'OutOfSync'
 				? { tone: 'warn' as const, label: 'Differs from git' }
 				: vm.sync === 'NotTracked'
-					? { tone: 'info' as const, label: 'Not in git' }
+					? { tone: 'info' as const, label: 'Not in git', hint: vm.adoptBlock }
 					: vm.sync === 'Pending'
 						? { tone: 'info' as const, label: 'Pending sync' }
 						: undefined;

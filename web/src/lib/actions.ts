@@ -16,6 +16,7 @@ import { vmPath, vmRef } from './api';
 import { api, Unauthorized, type DraftView, type VM } from '#lib/api.js';
 import { friendlyError } from '#lib/format.js';
 import { drafts } from '#lib/state/drafts.svelte.js';
+import { adoptable } from '#lib/gitops.js';
 import { templateSaveGate, vmGate, type Gate } from '#lib/gates.js';
 import { ui, type AppModal } from '#lib/state/ui.svelte.js';
 import { vmHref } from '#lib/nav.js';
@@ -283,7 +284,8 @@ const entries: Entry[] = [
 		sep: true,
 		title: 'Stage this cluster-only VM into a PR to bring it under GitOps',
 		// The complement of inGit: only a NotTracked (live-but-ungitted) VM can be adopted.
-		enabled: (vm) => vm.sync === 'NotTracked',
+		enabled: adoptable,
+		why: (vm) => (vm.adoptBlock ? `Stays out of git: ${vm.adoptBlock}` : ''),
 		gate: vmGate.update,
 	},
 	{

@@ -262,11 +262,15 @@
 			Not in git — this VM exists only in the cluster
 		</div>
 		<p class="mt-1 text-xs text-warn-ink">
-			A VM created by Clone or outside {branding.name} has no manifest in git yet, so settings edits and
-			ArgoCD sync do not apply. Adopting stages its live manifest into
-			<strong>Changes</strong>, to propose as a PR.
+			{#if vm.adoptBlock}
+				Settings cannot be edited here, and it cannot be adopted: {vm.adoptBlock}.
+			{:else}
+				A VM created by Clone or outside {branding.name} has no manifest in git yet, so settings edits
+				and ArgoCD sync do not apply. Adopting stages its live manifest into
+				<strong>Changes</strong>, to propose as a PR.
+			{/if}
 		</p>
-		{#if onadopt}
+		{#if onadopt && !vm.adoptBlock}
 			<div class="mt-2">
 				<button
 					onclick={onadopt}

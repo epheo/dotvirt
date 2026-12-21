@@ -48,7 +48,7 @@ func (c *Coordinator) NamespaceNeeds(commitProj, joinProj project.ProjectInfo, r
 // AdoptNeeds is attaching a repo to target, owners named, staged into
 // commitProj.
 func (c *Coordinator) AdoptNeeds(commitProj, target project.ProjectInfo, owners []string) ([]Access, error) {
-	repoURL, err := tenantRepoURL(commitProj.Repo, target.Name)
+	repoURL, err := projectRepoURL(commitProj, target)
 	if err != nil {
 		return nil, err
 	}

@@ -1,4 +1,5 @@
 import type { DraftItem, EditRequest, VM } from '#lib/api.js';
+import { notInGit } from '#lib/authoring.js';
 
 // The fields a row of the Configuration card edits in place.
 export type InlineField = 'power' | 'cpuCores' | 'memory';
@@ -28,7 +29,7 @@ export function inlineBlock(
 	field: InlineField,
 	staged: DraftItem | null | undefined,
 ): string {
-	if (!vm.sourceFile) return 'Not in git: adopt this VM first';
+	if (!vm.sourceFile) return notInGit(vm);
 	if (staged && (staged.kind !== 'edit' || !staged.edit))
 		return `A staged ${staged.kind} of this VM is waiting; review it in Changes first`;
 	if (field !== 'power' && vm.instancetype)

@@ -22,6 +22,11 @@ export const declaredShape = (vm: VM): string =>
 		vm.networks?.map((n) => n.name),
 	]);
 
+// A VM git does not describe that adopting would bring under git: nothing else
+// manages it (adoptBlock says what does).
+export const adoptable = (vm: Pick<VM, 'sync' | 'adoptBlock'>): boolean =>
+	vm.sync === 'NotTracked' && !vm.adoptBlock;
+
 // The gitOps rollup carries two error planes in one syncError field: comparison
 // errors (unreachable or lost repo - no operation ran) and apply failures (the
 // merged change was refused by the cluster). Recovery flows key on the first

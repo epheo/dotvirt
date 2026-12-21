@@ -759,6 +759,9 @@ export const api = {
 	// Wire a repo to an existing labeled-but-repoless project (the "no repo" dead-end).
 	adoptProject: (project: string, owners?: string[]) =>
 		post<DraftView>(`/api/projects/${enc(project)}/adopt`, owners?.length ? { owners } : {}),
+	// What adoptProject would do to the project's repo, staging nothing.
+	planAdoptProject: (project: string) =>
+		post<gen.RepoPlan>(`/api/projects/${enc(project)}/adopt?dryRun=true`, {}),
 	// Dissolve a repoless project: declared tenancy stages a platform rewrite,
 	// label residue is stripped imperatively under the caller's token.
 	releaseProject: (project: string) =>

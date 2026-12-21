@@ -100,16 +100,9 @@ func (c *Client) LiveNamespace(ctx context.Context, name string) (*netgen.LiveNa
 // AdoptableObjects: everything running in namespaces that git does not describe,
 // plus the kinds the caller could not read.
 //
-// Skips foreign-app claims: that repo declares the object; capturing it would give
-// two sources. The OWN app is excluded from foreignApps: whether this repo
-// declares an object is git's call, and after repo loss the own app survives
-// while git declares nothing (the recovery case). A deleted app's annotation is
-// residue; skipping on it would strand the object.
-//
-// Skips ownerReferences: derived objects (dataVolumeTemplates DVs, UDN-rendered
-// NADs) must not be declared beside their owner. So a pool's desktop, and one
-// carrying a pool's labels past its pool (desktops.PoolHeld): DeskuBe makes
-// them, and refuses those labels to any other writer.
+// Skips what AdoptHold holds. So a pool's desktop, and one carrying a pool's
+// labels past its pool (desktops.PoolHeld): DeskuBe makes them, and refuses
+// those labels to any other writer.
 //
 // Forbidden kinds are named in unreadable, never an error: capture runs under the
 // caller's token and standard admin roles miss some kinds; failing hard would put
@@ -157,14 +150,7 @@ func (c *Client) capture(ctx context.Context, kinds []schema.GroupVersionResourc
 		}
 		for i := range list.Items {
 			obj := &list.Items[i]
-			if claimedByForeignApp(obj, foreignApps) || len(obj.GetOwnerReferences()) > 0 ||
-				gvr == desktops.GVRInstance && desktops.PoolHeld(obj) {
-				continue
-			}
-			// A terminating object still LISTs while a finalizer runs. adoptManifest
-			// strips deletionTimestamp and finalizers, so capturing one would produce a
-			// healthy-looking manifest whose merge re-creates what was just deleted.
-			if obj.GetDeletionTimestamp() != nil {
+			if AdoptHoldOf(obj).Why(foreignApps) != "" || gvr == desktops.GVRInstance && desktops.PoolHeld(obj) {
 				continue
 			}
 			m, err := adoptManifest(obj)
@@ -183,18 +169,55 @@ func (c *Client) capture(ctx context.Context, kinds []schema.GroupVersionResourc
 	return objs, unreadable, nil
 }
 
-// claimedByForeignApp: the tracking-id names a live app on another source. The
-// bare annotation proves only that some app once declared the object.
-func claimedByForeignApp(obj *unstructured.Unstructured, foreignApps map[string]bool) bool {
-	id := obj.GetAnnotations()[trackingIDAnnotation]
-	if id == "" {
-		return false
+// AdoptHold is what a running object's metadata says against declaring it in
+// git. Every adoption weighs it, so a VM adopted alone and one captured with
+// its namespace are refused alike.
+type AdoptHold struct {
+	// Claim is the ArgoCD application its tracking-id names, when the id is this
+	// object's own: a clone carries its source's. The annotation alone proves
+	// only that some app once declared the object: Why weighs it.
+	Claim string
+	// Owner is the object that derives it ("Kind name"): dataVolumeTemplates
+	// DVs and UDN-rendered NADs must not be declared beside their owner.
+	Owner string
+	// Deleting: it still LISTs while a finalizer runs, and the capture strips
+	// deletionTimestamp, so the merge would re-create what was just deleted.
+	Deleting bool
+}
+
+// AdoptHoldOf reads obj's hold.
+func AdoptHoldOf(obj metav1.Object) AdoptHold {
+	h := AdoptHold{Deleting: obj.GetDeletionTimestamp() != nil}
+	// A name may hold a colon, so only the first two split. A cluster-scoped
+	// object's id may carry its app's namespace: the name alone matches it.
+	if id := strings.SplitN(obj.GetAnnotations()[trackingIDAnnotation], ":", 3); len(id) == 3 {
+		ns, name, _ := strings.Cut(id[2], "/")
+		if name == obj.GetName() && (obj.GetNamespace() == "" || ns == obj.GetNamespace()) {
+			h.Claim = id[0]
+		}
 	}
-	app, _, ok := strings.Cut(id, ":")
-	if !ok {
-		return false
+	if refs := obj.GetOwnerReferences(); len(refs) > 0 {
+		h.Owner = refs[0].Kind + " " + refs[0].Name
 	}
-	return foreignApps[app]
+	return h
+}
+
+// Why is the reason the object stays out of git, "" when nothing holds it.
+// foreignApps are the live apps on other sources (argo.Snapshot.ForeignApps): one
+// of them declares the object, so a second repo would fight it. The OWN app is
+// not among them: whether this repo declares an object is git's call, and after
+// repo loss the own app survives while git declares nothing (the recovery case).
+// A deleted app's annotation is residue; holding on it would strand the object.
+func (h AdoptHold) Why(foreignApps map[string]bool) string {
+	switch {
+	case h.Deleting:
+		return "it is being deleted"
+	case h.Owner != "":
+		return h.Owner + " manages it"
+	case foreignApps[h.Claim]:
+		return "ArgoCD application " + h.Claim + " manages it"
+	}
+	return ""
 }
 
 // adoptManifest strips a live object to desired state: status, apply-time metadata, and
