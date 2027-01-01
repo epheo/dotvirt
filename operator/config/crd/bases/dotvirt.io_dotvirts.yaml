@@ -809,7 +809,8 @@ spec:
                 description: |-
                   SSOOAuthClient is a ready-to-apply command that registers the cluster-scoped
                   OAuthClient SSO needs, with the redirect URI filled from the assigned console host.
-                  Set only while auth.openShiftSSO is on; run it once to finish SSO.
+                  Set while auth.openShiftSSO is on; run it once to finish SSO. It stays once
+                  run: the operator may not read OAuthClients.
                 type: string
               syncImpersonationInstance:
                 description: |-

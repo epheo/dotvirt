@@ -32,7 +32,6 @@ D_OP="$(digest "$REG/dotvirt-operator:v$VERSION")"; echo "   operator digest: $D
 published "$REG/dotvirt-operator" "$D_OP"
 repin "$REG/dotvirt-operator" "$D_OP" "$CSV"
 sed -i -E "s#(digest: )sha256:[0-9a-f]{64}#\1${D_OP}#" operator/config/default/kustomization.yaml
-sed -i -E "s#(dotvirt-operator:)v[0-9.]+#\1v$VERSION#" operator/config/manager/manager.yaml
 
 echo ">> [3/4] bundle -> $REG/dotvirt-operator-bundle:v$VERSION"
 push_bundle
@@ -40,27 +39,7 @@ D_BUNDLE="$(digest "$REG/dotvirt-operator-bundle:v$VERSION")"; echo "   bundle d
 published "$REG/dotvirt-operator-bundle" "$D_BUNDLE"
 
 echo ">> [4/4] catalog -> $REG/dotvirt-operator-catalog:v$VERSION"
-cat >"$TMPL" <<YAML
-# File-Based Catalog source (opm basic template), written by hack/release.sh: hand edits are
-# lost at the next release. make catalog renders it into catalog/dotvirt-operator/catalog.yaml.
-schema: olm.template.basic
-entries:
-  - schema: olm.package
-    name: dotvirt-operator
-    defaultChannel: stable-v0
-  - schema: olm.channel
-    package: dotvirt-operator
-    name: stable-v0 # released versions only: the channel external consumers subscribe to
-    entries:
-$(entry "$VERSION" "$PREV")
-  - schema: olm.channel
-    package: dotvirt-operator
-    name: candidate-v0 # release-candidates + releases: the QA/preview channel (hetznet)
-    entries:
-$(entry "$VERSION" "$PREV")
-  - schema: olm.bundle
-    image: $REG/dotvirt-operator-bundle@$D_BUNDLE
-YAML
+write_catalog "$VERSION" "$PREV" "$REG/dotvirt-operator-bundle@$D_BUNDLE"
 push_catalog
 D_CAT="$(digest "$REG/dotvirt-operator-catalog:v$VERSION")"; echo "   catalog digest: $D_CAT"
 published "$REG/dotvirt-operator-catalog" "$D_CAT"

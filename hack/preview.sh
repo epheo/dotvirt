@@ -15,10 +15,9 @@ set -euo pipefail
 VERSION="${VERSION:?set VERSION=x.y.z-rc.N}"
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib.sh"
 
-# Current released head (preserved unchanged in the preview catalog's stable-v0 channel).
-REL_VER="$(current_stable_head)"
-REL_BUNDLE="$(current_stable_bundle)"
-[ -n "$REL_VER" ] && [ -n "$REL_BUNDLE" ] || { echo "could not read current release head from $TMPL"; exit 1; }
+[[ "$VERSION" == *-* ]] || { echo "a preview is a prerelease: VERSION=x.y.z-rc.N"; exit 1; }
+REL_VER="$(channel_head stable-v0)"
+[ -n "$REL_VER" ] || { echo "could not read current release head from $TMPL"; exit 1; }
 echo ">> preview v$VERSION into candidate-v0 (stable-v0 stays v$REL_VER)"
 
 restore() { git checkout -- "$CSV" "$TMPL" operator/internal/install/dotvirt.go operator/config/manager/manager.yaml \
@@ -46,27 +45,7 @@ D_BUNDLE="$(digest "$REG/dotvirt-operator-bundle:v$VERSION")"
 published "$REG/dotvirt-operator-bundle" "$D_BUNDLE"
 
 echo ">> catalog (stable-v0=v$REL_VER unchanged, candidate-v0=v$VERSION)"
-cat > "$TMPL" <<YAML
-schema: olm.template.basic
-entries:
-  - schema: olm.package
-    name: dotvirt-operator
-    defaultChannel: stable-v0
-  - schema: olm.channel
-    package: dotvirt-operator
-    name: stable-v0
-    entries:
-$(entry "$REL_VER")
-  - schema: olm.channel
-    package: dotvirt-operator
-    name: candidate-v0
-    entries:
-$(entry "$VERSION" "$REL_VER")
-  - schema: olm.bundle
-    image: $REL_BUNDLE
-  - schema: olm.bundle
-    image: $REG/dotvirt-operator-bundle@$D_BUNDLE
-YAML
+write_catalog "$VERSION" "$REL_VER" "$REG/dotvirt-operator-bundle@$D_BUNDLE"
 push_catalog
 D_CAT="$(digest "$REG/dotvirt-operator-catalog:v$VERSION")"
 published "$REG/dotvirt-operator-catalog" "$D_CAT"

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -216,6 +217,7 @@ func (r *DotvirtReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ct
 func (r *DotvirtReconciler) provision(ctx context.Context, key types.NamespacedName, dv *dotvirtv1alpha1.Dotvirt) (ctrl.Result, error) {
 	rc := r.newReconcileCtx(ctx, dv)
 	ctx, rendered := withRenderSet(ctx)
+	r.observePublishing(dv)
 
 	// The install pipeline, in dependency order. A phase that halts on a wait has
 	// already recorded why; one that fails is recorded here, so no error is
@@ -294,6 +296,25 @@ func (r *DotvirtReconciler) provision(ctx context.Context, key types.NamespacedN
 		wait = min(wait, grantLagRetry)
 	}
 	return ctrl.Result{RequeueAfter: wait}, nil
+}
+
+// observePublishing reports a spec.publishing filled in part, which the console
+// otherwise shows only as publishing never being offered.
+func (r *DotvirtReconciler) observePublishing(dv *dotvirtv1alpha1.Dotvirt) {
+	p := dv.Spec.Publishing
+	if p.On() || p == (dotvirtv1alpha1.PublishingSpec{}) {
+		meta.RemoveStatusCondition(&dv.Status.Conditions, dotvirtv1alpha1.ConditionPublishingConfigured)
+		return
+	}
+	var missing []string
+	if p.Domain == "" {
+		missing = append(missing, "spec.publishing.domain")
+	}
+	if p.GatewayClassName == "" {
+		missing = append(missing, "spec.publishing.gatewayClassName")
+	}
+	r.setCondition(dv, dotvirtv1alpha1.ConditionPublishingConfigured, metav1.ConditionFalse, "Incomplete",
+		"publishing is off: set "+strings.Join(missing, " and "))
 }
 
 // syncWait is when a pass waiting on sync impersonation comes back, since

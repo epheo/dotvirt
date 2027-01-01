@@ -186,7 +186,7 @@ func dotvirtEnv(dv *dotvirtv1alpha1.Dotvirt, argoNS string, tenantAllowed []tena
 			corev1.EnvVar{Name: "DOTVIRT_FORGE_ADMIN_USER", Value: ForgejoBotUser},
 		)
 	}
-	if p := dv.Spec.Publishing; p.Domain != "" && p.GatewayClassName != "" {
+	if p := dv.Spec.Publishing; p.On() {
 		env = append(env,
 			corev1.EnvVar{Name: "DOTVIRT_PUBLISH_DOMAIN", Value: p.Domain},
 			corev1.EnvVar{Name: "DOTVIRT_PUBLISH_GATEWAY_CLASS", Value: p.GatewayClassName},

@@ -63,7 +63,8 @@ and catalog to `quay.io/epheo`, resolves each immutable `@sha256`, and pins them
 `DefaultImage` + the manager's `RELATED_IMAGE_*` env (from which `operator-manifest-tools`
 assembles the bundle's `relatedImages` at `make bundle`), the operator Deployment, the
 catalog template, and the `CatalogSource`. Never pushes `:latest`. `PREV` (the version
-this replaces) is derived from the current `stable-v0` head.
+this replaces) is derived from the current `stable-v0` head. A prerelease tag
+(`v0.0.6-rc.1`) is cut the same way into `candidate-v0` only.
 
 ```sh
 git tag v0.0.6 && git push origin v0.0.6
