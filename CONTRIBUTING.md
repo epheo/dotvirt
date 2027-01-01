@@ -47,24 +47,13 @@ tool versions (`operator-sdk`, `opm`,
 the Makefile, the `hack/` scripts, and the workflows all read — so local and CI builds
 match.
 
-**Preview (QA on a test cluster), throwaway — never a published release:**
-`hack/preview.sh` builds + pushes preview images and a `candidate-v0`-only catalog, then
-restores the working tree (nothing committed). Run it locally, or trigger the `preview`
-workflow (`workflow_dispatch`, version input), which uploads the CatalogSource artifact.
-
-```sh
-VERSION=0.0.6-rc.1 hack/preview.sh
-kubectl apply -f operator/install/catalogsource-preview.yaml   # roll a candidate-v0 cluster
-```
-
 **Release:** push a `v*` tag — the `release` workflow cuts a digest-pinned, multi-arch
 (`linux/amd64` + `linux/arm64`) release: it builds and pushes the app, operator, bundle,
 and catalog to `quay.io/epheo`, resolves each immutable `@sha256`, and pins them into
 `DefaultImage` + the manager's `RELATED_IMAGE_*` env (from which `operator-manifest-tools`
 assembles the bundle's `relatedImages` at `make bundle`), the operator Deployment, the
 catalog template, and the `CatalogSource`. Never pushes `:latest`. `PREV` (the version
-this replaces) is derived from the current `stable-v0` head. A prerelease tag
-(`v0.0.6-rc.1`) is cut the same way into `candidate-v0` only.
+this replaces) is derived from the current `stable-v0` head.
 
 ```sh
 git tag v0.0.6 && git push origin v0.0.6
@@ -81,11 +70,16 @@ run `VERSION=0.0.6 PREV=0.0.5 hack/release.sh` and commit + tag the pinned tree 
 such a release ships UNSIGNED (the workflow finds it already pinned, skips the build and
 warns), so prefer the workflow.
 
-**Signing:** every image the release, preview and image workflows push is signed in a
+**Release candidate:** push a prerelease tag (`v0.0.6-rc.1`). It is cut the same way, into
+`candidate-v0` only. To QA it, apply the `catalogsource.yaml` of its draft Release on a
+cluster whose Subscription has `channel: candidate-v0`. Its pin PR need not merge: the next
+version repins everything. To leave an rc for the last release, delete the CSV and recreate
+the Subscription on `stable-v0`.
+
+**Signing:** every image the release and image workflows push is signed in a
 job of its own, after the build (`hack/sign-images.sh`), keyless and with the
 `operator/install/cosign.pub` key, and the pin PR opens only once every image verifies.
-Cut previews from `main`: an rc verifies against `preview.yaml@refs/heads/main`. Key
-custody and rotation: SECURITY.md, Image signing key.
+Key custody and rotation: SECURITY.md, Image signing key.
 
 Re-runs (Re-run on the tag, or a dispatch of the same version) reuse every `:vVERSION`
 image already on quay, so the digests the first run pinned are never pruned; they then

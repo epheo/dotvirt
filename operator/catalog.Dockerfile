@@ -1,5 +1,5 @@
 # Serves the File-Based Catalog under catalog/ (context = operator/; built by
-# hack/release.sh, hack/preview.sh and CI bundle-test). A CatalogSource points at the
+# hack/release.sh and CI bundle-test). A CatalogSource points at the
 # pushed image; OLM reads the package/channel/bundle graph from /configs.
 # The digest is what builds; the tag must equal OPM_VERSION in hack/versions.env (CI
 # validate checks it), so the server matches the opm that rendered the catalog.
