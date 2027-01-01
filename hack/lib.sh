@@ -1,8 +1,6 @@
-# Shared helpers for the release + preview orchestrators (hack/release.sh, hack/preview.sh).
-# SOURCED, not executed. Holds the parts that are byte-identical between the two flows:
+# Helpers of hack/release.sh, SOURCED by it and by the release workflow (channel_head):
 # image build/push (reusing what an earlier run of the version pushed), digest resolution +
 # pinning, the catalog template, and the recorded channel heads.
-# Each orchestrator keeps only its divergent tail (commit-vs-restore, validation).
 # Sourcing this also cds to the repo root and pins the tool versions.
 LIB_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "$LIB_DIR/versions.env"
@@ -145,7 +143,7 @@ entries:
 $stable
   - schema: olm.channel
     package: dotvirt-operator
-    name: candidate-v0 # release-candidates + releases: the QA/preview channel (hetznet)
+    name: candidate-v0 # release-candidates + releases: the QA channel (hetznet)
     entries:
 $candidate
   - schema: olm.bundle

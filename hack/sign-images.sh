@@ -2,7 +2,7 @@
 # Sign each image listed in $1 (one <name>@sha256:<hex> line per image) with sigstore and
 # verify it, failing on any image that does not verify. $2, when given, is the number of
 # images the caller pushed: a new image nobody records for signing fails here instead of
-# shipping unsigned. Run by the release, preview and image workflows in a job of its own,
+# shipping unsigned. Run by the release and image workflows in a job of its own,
 # after the push; each image is signed by digest, never by tag.
 #
 # Keyless, always: Fulcio certifies this workflow run's GitHub OIDC identity for minutes

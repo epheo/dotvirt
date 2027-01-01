@@ -15,9 +15,6 @@
 # Backups and local dumps
 *-backup-*.yaml
 
-# Throwaway preview CatalogSource (per-rc, digest-pinned; written by hack/preview.sh)
-/operator/install/catalogsource-preview.yaml
-
 # operator-manifest-tools pin side-output (extract/replace manifests); `make bundle` removes
 # them, this covers a manual `pinning pin` run
 /operator/references.json

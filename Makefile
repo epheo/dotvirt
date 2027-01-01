@@ -8,7 +8,7 @@ REGISTRY ?= quay.io
 IMAGE    ?= $(REGISTRY)/epheo/dotvirt
 TAG      ?= $(shell git rev-parse --short HEAD)
 
-.PHONY: build test web check e2e image push run release preview types
+.PHONY: build test web check e2e image push run release types
 
 build:
 	go build -o dotvirt ./cmd/dotvirt
@@ -43,12 +43,6 @@ run: build
 #   VERSION=0.0.6 PREV=0.0.5 make release
 release:
 	VERSION=$(VERSION) PREV=$(PREV) ./hack/release.sh
-
-# Cut a candidate-v0 preview (release-candidate) for QA on a test cluster —
-# never enters the stable-v0 channel. Throwaway. See hack/preview.sh.
-#   VERSION=0.0.6-rc.1 make preview
-preview:
-	VERSION=$(VERSION) ./hack/preview.sh
 
 # Regenerate the TS reference of internal/model (web/src/lib/model.gen.ts).
 # CI diffs it, so commit the result whenever model.go changes.

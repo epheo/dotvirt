@@ -37,8 +37,8 @@ its router removed.
 
 ## Install
 
-OLM from the self-hosted catalog: [`operator/install/README.md`](operator/install/README.md)
-(release and dev-branch preview). Plain manifests / Helm on any cluster:
+OLM from the self-hosted catalog: [`operator/install/README.md`](operator/install/README.md).
+Plain manifests / Helm on any cluster:
 `make -C operator deploy`. See [`operator/README.md`](operator/README.md) for the
 `Dotvirt` resource reference and [`CONTRIBUTING.md`](CONTRIBUTING.md) for releasing.
 

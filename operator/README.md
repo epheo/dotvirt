@@ -1033,7 +1033,7 @@ checks a signature when it pulls.
   image, with no key to leak. The identities, all with OIDC issuer
   `https://token.actions.githubusercontent.com`:
   - a release: `https://github.com/epheo/dotvirt/.github/workflows/release.yaml@refs/tags/vX.Y.Z`;
-  - a release candidate: `https://github.com/epheo/dotvirt/.github/workflows/preview.yaml@refs/heads/main`;
+  - a release candidate: `https://github.com/epheo/dotvirt/.github/workflows/release.yaml@refs/tags/vX.Y.Z-rc.N`;
   - a per-commit app image from main: `https://github.com/epheo/dotvirt/.github/workflows/ci.yaml@refs/heads/main`.
 - **By a key:** every image also carries a signature by the key whose public half is
   `operator/install/cosign.pub`. OpenShift can enforce only that one (below).
@@ -1117,8 +1117,8 @@ spec:
       url: https://rekor.sigstore.dev
 ```
 
-Add the preview identity to accept release candidates too. The policy-controller
-enforces only in namespaces labelled `policy.sigstore.dev/include=true`.
+To accept release candidates too, put `(-rc\.[0-9]+)?` before the final `$`. The
+policy-controller enforces only in namespaces labelled `policy.sigstore.dev/include=true`.
 
 ## Upgrading
 
