@@ -120,7 +120,7 @@ owns one status condition; a phase that fails or waits records why there, so
 `kubectl get dotvirt` / `describe` explains a stuck install.
 
 1. **Dependencies** (`DependenciesReady`): probes for ArgoCD, a hard prerequisite
-   it never installs (it waits and reports if it is absent), and for KubeVirt,
+   it never installs (if it is absent, it waits and says how to get it), and for KubeVirt,
    OVN-K, NMState and CDI (soft: noted, the install proceeds).
 2. **Operator guard** (`OperatorGuard`): renders ten ValidatingAdmissionPolicies and
    their bindings that bound the operator's own account, pinned to its exact username
@@ -228,7 +228,8 @@ owns one status condition; a phase that fails or waits records why there, so
    token. A bring-your-own forge is only observed: `BringYourOwn` when its
    `spec.forge.credentialsSecret` exists, `CredentialsSecretMissing` naming it when
    not (the dotvirt pod cannot start without it). No forge at all records
-   `NotConfigured` (push-only).
+   `NotConfigured` with the two ways to get one: the install then serves, with no
+   projects.
    A credential under any name but `dotvirt-forge` is a cluster admin's to grant:
    the operator's own role names only its own Secrets. `ForgeCredentialReady` is
    False (`NotGranted`) until the Role and RoleBinding `dotvirt-forge-credential`
@@ -266,10 +267,14 @@ owns one status condition; a phase that fails or waits records why there, so
    they survive restarts and are never regenerated.
 5. **Workload** (`WorkloadReady`): the ServiceAccount, drafts PVC, Service, Route,
    Ingress or HTTPRoute, NetworkPolicy (below) and the Deployment, owner-referenced to the CR for
-   automatic cleanup. `True` only once the dotvirt pod is ready; `Progressing` until
-   then, without holding back the later phases. Single replica, see below.
+   automatic cleanup. `True` only once the dotvirt pod is ready; until then,
+   without holding back the later phases, it says why: `NoDefaultStorageClass`,
+   `PodRefused` (a quota or an admission policy, in the cluster's words), else
+   `Progressing` with the command that shows the pod. The operator may not read pods:
+   RBAC could not keep that to the install namespace. Single replica, see below.
 6. **GitOps wiring** (`ArgoReady`): mirrors the plugin token into the ArgoCD
-   namespace and trusts the managed forge's Route there (below), then applies the
+   namespace (`ArgoNamespaceMissing` when there is none: `spec.argocd.namespace`)
+   and trusts the managed forge's Route there (below), then applies the
    bindings of the static operand ClusterRoles (shipped in
    `config/rbac/operand_roles.yaml`; the operator only `bind`s them, never authors
    roles), one AppProject per tenant project plus `dotvirt-platform`, the per-project

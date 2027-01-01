@@ -2,10 +2,12 @@ package controller
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/url"
 	"slices"
 	"strings"
+	"time"
 
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -53,7 +55,11 @@ func (r *DotvirtReconciler) reconcileArgo(ctx context.Context, dv *dotvirtv1alph
 	// generated, and the trust merge writes a shared, unlabeled ConfigMap outside
 	// the render. The rendered objects below still validate against the API server.
 	if !r.DryRun {
-		if err := r.mirrorAppsetToken(ctx, dv, argoNS); err != nil {
+		if err := r.mirrorAppsetToken(ctx, dv, argoNS); errors.Is(err, errNoArgoNamespace) {
+			return r.waitPhase(dv, dotvirtv1alpha1.ConditionArgoReady, "ArgoNamespaceMissing",
+				fmt.Sprintf("namespace %s does not exist: set spec.argocd.namespace to the one your Argo CD runs in", argoNS),
+				dotvirtv1alpha1.PhaseBlockedOnDependencies, time.Minute), nil
+		} else if err != nil {
 			return nil, err
 		}
 		if err := r.ensureForgeTLSTrust(ctx, dv, rc); err != nil {
@@ -150,6 +156,9 @@ func (r *DotvirtReconciler) reconcileArgoWebhook(ctx context.Context, dv *dotvir
 	return nil, nil
 }
 
+// errNoArgoNamespace: the install targets an ArgoCD namespace that does not exist.
+var errNoArgoNamespace = errors.New("the ArgoCD namespace does not exist")
+
 // mirrorAppsetToken copies the generated appset-plugin token into the ArgoCD
 // namespace, where Argo's plugin generator resolves it via the ConfigMap's
 // $dotvirt-appset-plugin:token reference.
@@ -181,11 +190,15 @@ func (r *DotvirtReconciler) mirrorAppsetToken(ctx context.Context, dv *dotvirtv1
 	}
 	// The labels adopt an unlabeled predecessor's mirror, so it is cleaned up with
 	// this instance.
-	return r.apply(ctx, &corev1.Secret{
+	err = r.apply(ctx, &corev1.Secret{
 		TypeMeta:   metav1.TypeMeta{APIVersion: "v1", Kind: "Secret"},
 		ObjectMeta: metav1.ObjectMeta{Name: install.AppsetSecretName, Namespace: argoNS, Labels: install.Labels(dv)},
 		Data:       map[string][]byte{"token": src.Data["token"]},
 	})
+	if apierrors.IsNotFound(err) {
+		return errNoArgoNamespace // all an apply can miss
+	}
+	return err
 }
 
 // argoWebhook registers one ORG-level forge webhook -> ArgoCD and sets the

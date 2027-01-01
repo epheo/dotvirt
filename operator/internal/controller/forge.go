@@ -52,7 +52,8 @@ func (r *DotvirtReconciler) reconcileForge(ctx context.Context, dv *dotvirtv1alp
 	// Apply the base workload (incl. the exposure) first: on OpenShift with no explicit
 	// URL that Route is hostless, so the router assigns a host we read back and fill into
 	// the effective spec, before rendering the Deployment whose ROOT_URL needs it.
-	if err := r.applyForgejoBase(ctx, dv, rc); err != nil {
+	data, err := r.applyForgejoBase(ctx, dv, rc)
+	if err != nil {
 		return nil, applyFailed(err)
 	}
 	// Set here, not at Ready: the admin secret exists once the base is applied, so the
@@ -64,7 +65,8 @@ func (r *DotvirtReconciler) reconcileForge(ctx context.Context, dv *dotvirtv1alp
 	}
 	applyEffectiveForgeSpec(dv, forgeURL)
 	dv.Status.ForgeURL = forgeURL
-	if err := r.applyForgejoDeployment(ctx, dv, rc); err != nil {
+	app, err := r.applyForgejoDeployment(ctx, dv, rc)
+	if err != nil {
 		return nil, err
 	}
 	if r.DryRun {
@@ -94,8 +96,8 @@ func (r *DotvirtReconciler) reconcileForge(ctx context.Context, dv *dotvirtv1alp
 		return nil, err
 	}
 	if !ready {
-		return r.waitPhase(dv, dotvirtv1alpha1.ConditionForgeReady, "Progressing",
-			"waiting for Forgejo to come up", dotvirtv1alpha1.PhaseProvisioning, 15*time.Second), nil
+		reason, msg := podWait(app, data)
+		return r.waitPhase(dv, dotvirtv1alpha1.ConditionForgeReady, reason, msg, dotvirtv1alpha1.PhaseProvisioning, 15*time.Second), nil
 	}
 	if _, why := r.forgejoExposure(dv); why != "" {
 		r.setCondition(dv, dotvirtv1alpha1.ConditionForgeReady, metav1.ConditionTrue, "InClusterOnly", "managed Forgejo bootstrapped; "+why)
@@ -117,7 +119,8 @@ func (r *DotvirtReconciler) observeForge(ctx context.Context, dv *dotvirtv1alpha
 			"spec.forge.url is set but spec.forge.credentialsSecret is not; name a Secret with url/username/token keys (or set forge.managed)")
 	case name == "":
 		r.setCondition(dv, dotvirtv1alpha1.ConditionForgeReady, metav1.ConditionFalse, "NotConfigured",
-			"no forge configured; propose pushes a branch but opens no pull request")
+			"no git forge: projects need one. Set spec.forge.url and spec.forge.credentialsSecret for your own Forgejo or Gitea, "+
+				"or spec.forge.managed: true for a trial Forgejo in this namespace, whose data you back up")
 	default:
 		_, err := r.forgeSecret(ctx, dv)
 		r.recordCredential(dv, err)
@@ -166,7 +169,7 @@ func (r *DotvirtReconciler) resolveForgeURL(ctx context.Context, dv *dotvirtv1al
 	// forever, so halt on the same predicate the exposure uses.
 	if r.Platform != platform.OpenShift || r.forgeExposureType(dv) != dotvirtv1alpha1.IngressRoute {
 		return "", r.waitPhase(dv, dotvirtv1alpha1.ConditionForgeReady, "ForgeURLRequired",
-			"set spec.forge.url: the operator can only discover a managed forge's hostname from an OpenShift Route, which this install does not create",
+			"set spec.forge.url to the address browsers will open the managed forge at: only an OpenShift Route gets one assigned, and this install creates none",
 			dotvirtv1alpha1.PhaseProvisioning, 0), nil
 	}
 	host, err := r.routeHost(ctx, dv.Namespace, install.ForgejoServiceName)
@@ -351,17 +354,18 @@ func (r *DotvirtReconciler) forgeExposureType(dv *dotvirtv1alpha1.Dotvirt) dotvi
 // after resolveForgeURL, because its ROOT_URL depends on the resolved host. The rootless
 // image runs under dotvirt's non-root securityContext (no SCC binding); the PVC is
 // orphaned (no ownerRef) so the git data survives uninstall.
-func (r *DotvirtReconciler) applyForgejoBase(ctx context.Context, dv *dotvirtv1alpha1.Dotvirt, rc *reconcileCtx) error {
+func (r *DotvirtReconciler) applyForgejoBase(ctx context.Context, dv *dotvirtv1alpha1.Dotvirt, rc *reconcileCtx) (*corev1.PersistentVolumeClaim, error) {
 	if !r.DryRun {
 		if err := r.ensureSecret(ctx, dv, install.ForgejoAdminSecret, install.ForgejoAdminKey); err != nil {
-			return err
+			return nil, err
 		}
 	}
 	// PVC first (orphan: no ownerRef, so the git data survives uninstall) - applied
 	// before the Deployment that mounts it, so a retry of any later resource can't
 	// strand the pod Pending on a missing volume.
-	if err := r.apply(ctx, install.ForgejoPVC(dv)); err != nil {
-		return err
+	data := install.ForgejoPVC(dv)
+	if err := r.apply(ctx, data); err != nil {
+		return nil, err
 	}
 	owned := []client.Object{
 		install.ForgejoServiceAccount(dv),
@@ -373,20 +377,20 @@ func (r *DotvirtReconciler) applyForgejoBase(ctx context.Context, dv *dotvirtv1a
 	if r.Platform == platform.OpenShift {
 		owned = append(owned, install.ForgejoNetworkPolicy(dv, rc.argoNS, r.OperatorNamespace))
 	}
-	return r.applyOwned(ctx, dv, owned...)
+	return data, r.applyOwned(ctx, dv, owned...)
 }
 
 // applyForgejoDeployment renders the Forgejo Deployment once the effective URL is filled,
 // so its ROOT_URL is the browser-facing host. Kept separate from applyForgejoBase for
 // that ordering. A failed read of a template input fails the phase: rendering it
 // blank would roll the Recreate pod twice for one read blip.
-func (r *DotvirtReconciler) applyForgejoDeployment(ctx context.Context, dv *dotvirtv1alpha1.Dotvirt, rc *reconcileCtx) error {
+func (r *DotvirtReconciler) applyForgejoDeployment(ctx context.Context, dv *dotvirtv1alpha1.Dotvirt, rc *reconcileCtx) (*appsv1.Deployment, error) {
 	// The webhook allowlist needs ArgoCD's externally-visible host (see forgejoEnv),
 	// the URL webhook registration posts to. Empty (no Argo URL yet) renders the
 	// baseline allowlist; the pass that resolves it re-renders the Deployment with
 	// the host in place.
 	if rc.argoURLErr != nil {
-		return fmt.Errorf("read the ArgoCD Route: %w", rc.argoURLErr)
+		return nil, fmt.Errorf("read the ArgoCD Route: %w", rc.argoURLErr)
 	}
 	argoHost := ""
 	if u, err := url.Parse(rc.argoURL); err == nil {
@@ -394,13 +398,13 @@ func (r *DotvirtReconciler) applyForgejoDeployment(ctx context.Context, dv *dotv
 	}
 	hash, err := r.adminSecretHash(ctx, dv)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	// fsGroup only on vanilla K8s; OpenShift's restricted-v2 injects its own.
-	if err := r.applyOwned(ctx, dv, install.ForgejoDeployment(dv, r.Platform != platform.OpenShift, argoHost, hash)); err != nil {
-		return applyFailed(err)
+	app := r.podOwnsVolumes(install.ForgejoDeployment(dv, argoHost, hash))
+	if err := r.applyOwned(ctx, dv, app); err != nil {
+		return nil, applyFailed(err)
 	}
-	return nil
+	return app, nil
 }
 
 // adminSecretHash rides the pod template so a rotated secret rolls the pod and

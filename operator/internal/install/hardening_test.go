@@ -13,7 +13,7 @@ import (
 // The managed forge is Route-exposed: no self-registration, no anonymous read,
 // and no API token in a pod that never calls the API.
 func TestForgejoLockedDown(t *testing.T) {
-	d := ForgejoDeployment(testDotvirt(), false, "", "")
+	d := ForgejoDeployment(testDotvirt(), "", "")
 	spec := d.Spec.Template.Spec
 	for _, c := range append(spec.InitContainers, spec.Containers...) {
 		// The sign-in form back, should an issuer have turned it off: app.ini
@@ -37,7 +37,7 @@ func TestForgejoSignsInThroughTheIssuer(t *testing.T) {
 	dv.Spec.Forge.OIDC = &dotvirtv1alpha1.ForgeOIDCSpec{IssuerURL: "https://idm.example/oauth2/openid/forgejo", ClientID: "forgejo",
 		ClientSecret: dotvirtv1alpha1.SecretKeyRef{Name: "forge-oidc", Key: "client-secret"}, Scopes: []string{"email", "profile"},
 		CA: &dotvirtv1alpha1.ConfigMapKeyRef{Name: "idm-ca", Key: "ca.crt"}}
-	spec := ForgejoDeployment(dv, false, "", "").Spec.Template.Spec
+	spec := ForgejoDeployment(dv, "", "").Spec.Template.Spec
 	for _, c := range append(spec.InitContainers, spec.Containers...) {
 		for name, want := range map[string]string{
 			"FORGEJO__service__DISABLE_REGISTRATION":             "false",

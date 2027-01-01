@@ -116,7 +116,7 @@ func TestRenderMatchesTheGuardsVolumes(t *testing.T) {
 		}
 	}
 
-	forge := ForgejoDeployment(dv, false, "", "").Spec.Template.Spec
+	forge := ForgejoDeployment(dv, "", "").Spec.Template.Spec
 	for _, c := range append(forge.InitContainers, forge.Containers...) {
 		for _, e := range c.Env {
 			if e.ValueFrom != nil && e.ValueFrom.SecretKeyRef != nil && e.ValueFrom.SecretKeyRef.Name != adminobjects.ForgeAdminSecret {

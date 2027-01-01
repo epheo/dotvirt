@@ -261,11 +261,11 @@ func (r *DotvirtReconciler) provision(ctx context.Context, key types.NamespacedN
 			"dry-run validated the render; nothing was persisted, so nothing serves")
 		return ctrl.Result{}, nil
 	}
-	if wr := meta.FindStatusCondition(dv.Status.Conditions, dotvirtv1alpha1.ConditionWorkloadReady); wr != nil && wr.Status == metav1.ConditionTrue {
+	if wr := meta.FindStatusCondition(dv.Status.Conditions, dotvirtv1alpha1.ConditionWorkloadReady); wr.Status == metav1.ConditionTrue {
 		r.setCondition(dv, dotvirtv1alpha1.ConditionAvailable, metav1.ConditionTrue, "Reconciled", "install reconciled and serving")
 		dv.Status.Phase = dotvirtv1alpha1.PhaseReady
 	} else {
-		r.markUnavailable(dv, dotvirtv1alpha1.ConditionWorkloadReady, "WorkloadProgressing", "the dotvirt pod is not ready yet")
+		r.markUnavailable(dv, dotvirtv1alpha1.ConditionWorkloadReady, wr.Reason, wr.Message)
 		dv.Status.Phase = dotvirtv1alpha1.PhaseProvisioning
 	}
 	// Only a completed pass knows the full render; a halted one would prune

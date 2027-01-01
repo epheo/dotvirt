@@ -256,7 +256,7 @@ func TestOperatorGuardMatchesTheOperand(t *testing.T) {
 	dv := &dotvirtv1alpha1.Dotvirt{ObjectMeta: metav1.ObjectMeta{Name: "x", Namespace: "dotvirt"}}
 	for _, sa := range []string{
 		install.Deployment(dv, "argocd", nil).Spec.Template.Spec.ServiceAccountName,
-		install.ForgejoDeployment(dv, false, "", "").Spec.Template.Spec.ServiceAccountName,
+		install.ForgejoDeployment(dv, "", "").Spec.Template.Spec.ServiceAccountName,
 	} {
 		if !slices.Contains(adminobjects.OperandAccounts, sa) {
 			t.Errorf("Deployment account %q is not one the guard admits (%v)", sa, adminobjects.OperandAccounts)
