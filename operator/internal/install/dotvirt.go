@@ -456,7 +456,7 @@ func Deployment(dv *dotvirtv1alpha1.Dotvirt, argoNS string, tenantAllowed []tena
 					// Restricted-v2 compatible (the app image is distroless-nonroot). No
 					// readOnlyRootFilesystem: the app writes git clones + temp under $HOME,
 					// and restricted-v2 doesn't require a read-only root.
-					SecurityContext: hardenedPodSecurityContext(false),
+					SecurityContext: hardenedPodSecurityContext(),
 					Containers: []corev1.Container{{
 						Name:            AppName,
 						Image:           image,

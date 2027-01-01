@@ -62,7 +62,7 @@ func TestForgejoRootURLFollowsTheWebURL(t *testing.T) {
 		}},
 	}
 	root := func() string {
-		v, _ := envValue(ForgejoDeployment(dv, false, "", "h").Spec.Template.Spec.Containers[0].Env, "FORGEJO__server__ROOT_URL")
+		v, _ := envValue(ForgejoDeployment(dv, "", "h").Spec.Template.Spec.Containers[0].Env, "FORGEJO__server__ROOT_URL")
 		return v
 	}
 	if got := root(); got != "http://dotvirt-forgejo.dotvirt.svc.cluster.local:3000/" {

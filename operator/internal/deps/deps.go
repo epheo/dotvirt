@@ -19,18 +19,20 @@ import (
 
 // Dependency is a CRD-providing operator dotvirt needs, identified by an API group
 // and a representative resource. Hard deps block the install; soft deps gate a
-// feature (Enables names what's lost when one is absent).
+// feature (Enables names what's lost when one is absent). Fix is how to get a hard one.
 type Dependency struct {
 	Label    string
 	Group    string
 	Resource string
 	Hard     bool
 	Enables  string
+	Fix      string
 }
 
 // Required is the full dependency set, in report order.
 var Required = []Dependency{
-	{Label: "OpenShift GitOps / Argo CD", Group: "argoproj.io", Resource: "applications", Hard: true},
+	{Label: "OpenShift GitOps / Argo CD", Group: "argoproj.io", Resource: "applications", Hard: true,
+		Fix: "install Red Hat OpenShift GitOps from the software catalog, or Argo CD (https://argo-cd.readthedocs.io/en/stable/getting_started/) elsewhere"},
 	{Label: "KubeVirt / OpenShift Virtualization", Group: "kubevirt.io", Resource: "virtualmachines", Enables: "virtual machines"},
 	{Label: "CDI", Group: "cdi.kubevirt.io", Resource: "datavolumes", Enables: "disk import + image upload"},
 	{Label: "OVN-Kubernetes UDN", Group: "k8s.ovn.org", Resource: "userdefinednetworks", Enables: "the networking tier (networks)"},
@@ -89,7 +91,7 @@ func classify(lists []*metav1.APIResourceList, err error) Result {
 		switch {
 		case ok:
 		case d.Hard:
-			res.MissingHard = append(res.MissingHard, d.Label)
+			res.MissingHard = append(res.MissingHard, d.Label+": "+d.Fix)
 		default:
 			res.MissingSoft = append(res.MissingSoft, d.Label+" ("+d.Enables+")")
 		}
@@ -115,7 +117,7 @@ func failed(err error, group string) bool {
 func (r Result) Summary() string {
 	switch {
 	case len(r.MissingHard) > 0:
-		return "missing required prerequisite(s): " + strings.Join(r.MissingHard, ", ")
+		return "missing " + strings.Join(r.MissingHard, "; ") + ". The install continues by itself within a minute of it"
 	case len(r.MissingSoft) > 0:
 		return "satisfied; degraded (absent: " + strings.Join(r.MissingSoft, ", ") + ")"
 	default:

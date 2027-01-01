@@ -63,25 +63,34 @@ spec:
         name: ""
         version: v1
       specDescriptors:
-      - description: dotvirt app image to deploy. Defaults to the operator's pinned
-          digest, so an operator upgrade rolls the app; set only to override.
-        displayName: App Image
-        path: image
+      - description: 'The git server holding every project: a trial Forgejo the operator
+          runs here, or your own Forgejo or Gitea.'
+        displayName: Git forge
+        path: forge
+      - description: On, the operator runs a small Forgejo in this namespace to try
+          dotvirt with; its data is yours to back up. Off, name your own forge below.
+        displayName: Trial Forgejo
+        path: forge.managed
+        x-descriptors:
+        - urn:alm:descriptor:com.tectonic.ui:booleanSwitch
+      - description: Address of your own Forgejo or Gitea. Leave empty for the trial
+          one on OpenShift, which assigns it a host.
+        displayName: Forge URL
+        path: forge.url
         x-descriptors:
         - urn:alm:descriptor:com.tectonic.ui:text
-      - description: 'Git forge holding the platform repo: its URL and platform repo,
-          the credentials secret, and whether the operator self-hosts a Forgejo.'
-        displayName: Forge
-        path: forge
-      - description: 'The ArgoCD (OpenShift GitOps) instance dotvirt drives: its namespace
-          and application-controller service account.'
-        displayName: ArgoCD
-        path: argocd
-      - description: How the UI is exposed (a Route on OpenShift, an Ingress on vanilla
-          Kubernetes or an HTTPRoute on a Gateway) and at which host.
+      - description: Secret of this namespace with the keys url, username and token
+          of an account on your own forge. Leave empty for the trial one.
+        displayName: Forge Credentials
+        path: forge.credentialsSecret
+        x-descriptors:
+        - urn:alm:descriptor:io.kubernetes:Secret
+      - description: Where browsers open the console. Leave empty on OpenShift, which
+          assigns a host; elsewhere set the host.
         displayName: Ingress
         path: ingress
-      - description: Prometheus/Thanos query API backing the Performance tab.
+      - description: Prometheus or Thanos query API behind the Performance tab. The
+          default is OpenShift's own; elsewhere name yours or clear it.
         displayName: Metrics
         path: metrics
       - description: Sign in with OpenShift beside the token login. Unset turns it
@@ -91,6 +100,18 @@ spec:
         path: auth.openShiftSSO
         x-descriptors:
         - urn:alm:descriptor:com.tectonic.ui:booleanSwitch
+      - description: The Argo CD dotvirt drives. Leave empty for the default OpenShift
+          GitOps instance, or for namespace argocd elsewhere.
+        displayName: ArgoCD
+        path: argocd
+        x-descriptors:
+        - urn:alm:descriptor:com.tectonic.ui:advanced
+      - description: Overrides the console image. Leave empty, so an operator upgrade
+          rolls the console too.
+        displayName: Console Image
+        path: image
+        x-descriptors:
+        - urn:alm:descriptor:com.tectonic.ui:advanced
       statusDescriptors:
       - displayName: Phase
         path: phase
@@ -123,10 +144,14 @@ spec:
 
     ### Get started
 
-    1. Install the operator. The console then offers to create a `Dotvirt`
-       resource; the defaults work as-is on OpenShift.
-    2. Wait for the `Available` condition, then open `status.consoleURL`.
-    3. On OpenShift, sign in once with a Kubernetes token (`oc whoami -t`) as
+    1. Install Red Hat OpenShift GitOps (or Argo CD) and a default StorageClass
+       if the cluster has none. dotvirt waits for them and says so.
+    2. Install the operator. The console then offers to create a `Dotvirt`
+       resource; the defaults work as-is on OpenShift and start a trial Forgejo.
+       To use your own Forgejo or Gitea, switch the trial off and name it.
+    3. Wait for the `Available` condition, then open `status.consoleURL`. While
+       it is False, its message says what is missing and what to do.
+    4. On OpenShift, sign in once with a Kubernetes token (`oc whoami -t`) as
        a cluster admin and click "Finish SSO setup"; everyone then signs in
        with OpenShift. A token always works too.
 

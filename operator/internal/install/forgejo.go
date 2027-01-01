@@ -226,7 +226,7 @@ const (
 // dir is group-writable (gid 0 on OpenShift via the SCC; fsGroup on vanilla K8s). The
 // PVC mounts at the image's default GITEA_WORK_DIR (/var/lib/gitea), its one declared
 // volume, which holds app.ini too.
-func ForgejoDeployment(dv *dotvirtv1alpha1.Dotvirt, setFSGroup bool, argoWebhookHost, adminSecretHash string) *appsv1.Deployment {
+func ForgejoDeployment(dv *dotvirtv1alpha1.Dotvirt, argoWebhookHost, adminSecretHash string) *appsv1.Deployment {
 	replicas := int32(1)
 	forgejoImg := imageFromEnv("RELATED_IMAGE_FORGEJO", forgejoImage)
 	dataMount := corev1.VolumeMount{Name: "data", MountPath: "/var/lib/gitea"}
@@ -317,7 +317,7 @@ fi`
 					ServiceAccountName: forgejoSAName,
 					// Forgejo never calls the Kubernetes API.
 					AutomountServiceAccountToken: &noAutomount,
-					SecurityContext:              hardenedPodSecurityContext(setFSGroup),
+					SecurityContext:              hardenedPodSecurityContext(),
 					InitContainers: []corev1.Container{{
 						Name:            "bootstrap",
 						Image:           forgejoImg,

@@ -510,7 +510,7 @@ func TestEnvtest(t *testing.T) {
 			t.Fatal(err)
 		}
 		app := func() *appsv1.Deployment { return install.Deployment(dv, "argocd", nil) }
-		forge := func() *appsv1.Deployment { return install.ForgejoDeployment(dv, false, "", "") }
+		forge := func() *appsv1.Deployment { return install.ForgejoDeployment(dv, "", "") }
 		newDigest := app()
 		newDigest.Spec.Template.Spec.Containers[0].Image = "quay.io/epheo/dotvirt@sha256:" + strings.Repeat("b", 64)
 		newTag := forge()
@@ -1189,7 +1189,7 @@ func TestEnvtest(t *testing.T) {
 		forgeOIDCDV.Spec.Forge.OIDC = &dotvirtv1alpha1.ForgeOIDCSpec{IssuerURL: "https://idm.example/oauth2/openid/forgejo", ClientID: "forgejo",
 			ClientSecret: dotvirtv1alpha1.SecretKeyRef{Name: "forge-oidc", Key: "client-secret"},
 			CA:           &dotvirtv1alpha1.ConfigMapKeyRef{Name: "forge-idm-ca", Key: "ca.crt"}}
-		forgeOIDC := install.ForgejoDeployment(forgeOIDCDV, false, "", "")
+		forgeOIDC := install.ForgejoDeployment(forgeOIDCDV, "", "")
 		forgeOIDCOtherKey := forgeOIDC.DeepCopy()
 		for i, e := range forgeOIDCOtherKey.Spec.Template.Spec.InitContainers[0].Env {
 			if e.Name == "FORGE_OIDC_SECRET" {
@@ -1400,7 +1400,7 @@ func TestEnvtest(t *testing.T) {
 		for _, o := range []client.Object{
 			install.Deployment(dv, "argocd", nil),
 			install.Deployment(withIssuer, "argocd", nil),
-			install.ForgejoDeployment(dv, false, "", ""),
+			install.ForgejoDeployment(dv, "", ""),
 			install.DotvirtClusterRoleBinding(dv),
 			install.ArgocdApplyClusterRoleBinding(dv, "argocd", "argocd-application-controller", true, true),
 			install.ArgocdReadClusterRoleBinding(dv, "argocd", "argocd-application-controller"),

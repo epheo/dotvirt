@@ -176,7 +176,7 @@ func TestDeploymentSecurityHardening(t *testing.T) {
 // (no anyuid): non-root, no privilege escalation, all caps dropped, an fsGroup for
 // PVC writability - plus bounded, probed, and digest-pinned.
 func TestForgejoDeploymentBoundedAndPinned(t *testing.T) {
-	d := ForgejoDeployment(testDotvirt(), true, "", "h")
+	d := ForgejoDeployment(testDotvirt(), "", "h")
 	c := d.Spec.Template.Spec.Containers[0]
 	if c.LivenessProbe == nil {
 		t.Error("forgejo must set a liveness probe")
@@ -206,7 +206,7 @@ func TestForgejoDeploymentBoundedAndPinned(t *testing.T) {
 // the fallback, a regenerated admin secret over a retained data PVC leaves the operator
 // authenticating against a stale password and the mint 401s forever.
 func TestForgejoBootstrapReconcilesAdminPassword(t *testing.T) {
-	cmd := ForgejoDeployment(testDotvirt(), true, "", "h").Spec.Template.Spec.InitContainers[0].Command
+	cmd := ForgejoDeployment(testDotvirt(), "", "h").Spec.Template.Spec.InitContainers[0].Command
 	script := cmd[len(cmd)-1] // sh -c "<script>"
 	if !strings.Contains(script, "user create") {
 		t.Error("bootstrap must create the admin user on a fresh volume")
@@ -219,14 +219,17 @@ func TestForgejoBootstrapReconcilesAdminPassword(t *testing.T) {
 	}
 }
 
-// fsGroup is set on vanilla K8s (PVC writability) but MUST be omitted on OpenShift,
-// where restricted-v2 rejects an out-of-range fsGroup and injects its own.
-func TestForgejoFSGroupIsPlatformConditional(t *testing.T) {
-	if fg := ForgejoDeployment(testDotvirt(), true, "", "h").Spec.Template.Spec.SecurityContext.FSGroup; fg == nil {
-		t.Error("vanilla K8s (setFSGroup=true): fsGroup must be set")
-	}
-	if fg := ForgejoDeployment(testDotvirt(), false, "", "h").Spec.Template.Spec.SecurityContext.FSGroup; fg != nil {
-		t.Errorf("OpenShift (setFSGroup=false): fsGroup must be nil, got %d", *fg)
+// A rendered pod names no fsGroup: OpenShift's restricted-v2 rejects an
+// out-of-range one and injects its own. Vanilla K8s needs it set.
+func TestFSGroupIsSetApart(t *testing.T) {
+	for _, d := range []*appsv1.Deployment{Deployment(testDotvirt(), "argocd", nil), ForgejoDeployment(testDotvirt(), "", "h")} {
+		if fg := d.Spec.Template.Spec.SecurityContext.FSGroup; fg != nil {
+			t.Errorf("%s: fsGroup = %d as rendered, want none", d.Name, *fg)
+		}
+		SetFSGroup(d)
+		if d.Spec.Template.Spec.SecurityContext.FSGroup == nil {
+			t.Errorf("%s: SetFSGroup left no fsGroup", d.Name)
+		}
 	}
 }
 
@@ -237,7 +240,7 @@ func TestForgejoFSGroupIsPlatformConditional(t *testing.T) {
 // renders app.ini from it).
 func TestForgejoWebhookAllowlistIncludesArgoHost(t *testing.T) {
 	const argo = "openshift-gitops-server-openshift-gitops.apps.example.com"
-	d := ForgejoDeployment(testDotvirt(), false, argo, "h")
+	d := ForgejoDeployment(testDotvirt(), argo, "h")
 	for _, env := range [][]corev1.EnvVar{
 		d.Spec.Template.Spec.InitContainers[0].Env,
 		d.Spec.Template.Spec.Containers[0].Env,
@@ -249,7 +252,7 @@ func TestForgejoWebhookAllowlistIncludesArgoHost(t *testing.T) {
 	}
 
 	// No Argo URL resolvable yet: the baseline list, no trailing separator.
-	got, _ := envValue(ForgejoDeployment(testDotvirt(), false, "", "h").Spec.Template.Spec.Containers[0].Env,
+	got, _ := envValue(ForgejoDeployment(testDotvirt(), "", "h").Spec.Template.Spec.Containers[0].Env,
 		"FORGEJO__webhook__ALLOWED_HOST_LIST")
 	if got != svcHost(AppName, testDotvirt().Namespace)+",external" {
 		t.Errorf("ALLOWED_HOST_LIST without an Argo host = %q", got)
@@ -347,8 +350,8 @@ func TestRepoCredsURLEndsAtTheOrg(t *testing.T) {
 // password), never wait on a human runbook.
 func TestForgejoRollsOnAdminSecretChange(t *testing.T) {
 	dv := testDotvirt()
-	a := ForgejoDeployment(dv, false, "", "hash-a").Spec.Template.Annotations["dotvirt.io/admin-secret-hash"]
-	b := ForgejoDeployment(dv, false, "", "hash-b").Spec.Template.Annotations["dotvirt.io/admin-secret-hash"]
+	a := ForgejoDeployment(dv, "", "hash-a").Spec.Template.Annotations["dotvirt.io/admin-secret-hash"]
+	b := ForgejoDeployment(dv, "", "hash-b").Spec.Template.Annotations["dotvirt.io/admin-secret-hash"]
 	if a == "" || a == b {
 		t.Fatalf("pod template must carry the changing admin-secret hash, got %q then %q", a, b)
 	}
@@ -473,7 +476,7 @@ func TestDeploymentMetricsCA(t *testing.T) {
 // Webhook TLS stays verified; the global SKIP_TLS_VERIFY (which also unverified
 // tenant webhooks) must never come back.
 func TestForgejoVerifiesWebhookTLS(t *testing.T) {
-	d := ForgejoDeployment(testDotvirt(), false, "", "h")
+	d := ForgejoDeployment(testDotvirt(), "", "h")
 	env := d.Spec.Template.Spec.Containers[0].Env
 	if _, ok := envValue(env, "FORGEJO__webhook__SKIP_TLS_VERIFY"); ok {
 		t.Fatal("webhook TLS verification must stay ON")

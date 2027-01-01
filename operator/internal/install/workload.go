@@ -1,6 +1,7 @@
 package install
 
 import (
+	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -45,22 +46,21 @@ func service(name string, dv *dotvirtv1alpha1.Dotvirt, selector map[string]strin
 }
 
 // hardenedPodSecurityContext is dotvirt's standard restricted-v2-compatible pod
-// context. On vanilla Kubernetes a fixed fsGroup makes a PVC group-writable for a
-// non-root image UID. On OpenShift fsGroup MUST be omitted: restricted-v2 rejects
-// any fsGroup outside the namespace's assigned range and injects its own, so the
-// caller passes setFSGroup=false there (verified live: fsGroup:1000 fails
-// admission with "1000 is not an allowed group").
-func hardenedPodSecurityContext(setFSGroup bool) *corev1.PodSecurityContext {
+// context.
+func hardenedPodSecurityContext() *corev1.PodSecurityContext {
 	runAsNonRoot := true
-	sc := &corev1.PodSecurityContext{
+	return &corev1.PodSecurityContext{
 		RunAsNonRoot:   &runAsNonRoot,
 		SeccompProfile: &corev1.SeccompProfile{Type: corev1.SeccompProfileTypeRuntimeDefault},
 	}
-	if setFSGroup {
-		fsGroup := int64(1000)
-		sc.FSGroup = &fsGroup
-	}
-	return sc
+}
+
+// SetFSGroup makes d's volumes group-writable for its non-root user. Vanilla
+// Kubernetes only: OpenShift's restricted-v2 refuses any group outside the
+// namespace's range ("1000 is not an allowed group") and injects its own.
+func SetFSGroup(d *appsv1.Deployment) {
+	fsGroup := int64(1000)
+	d.Spec.Template.Spec.SecurityContext.FSGroup = &fsGroup
 }
 
 func hardenedContainerSecurityContext() *corev1.SecurityContext {

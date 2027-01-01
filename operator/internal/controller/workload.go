@@ -5,8 +5,8 @@ import (
 	"fmt"
 
 	appsv1 "k8s.io/api/apps/v1"
+	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/apimachinery/pkg/types"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
@@ -26,9 +26,10 @@ func (r *DotvirtReconciler) reconcileWorkload(ctx context.Context, dv *dotvirtv1
 	// DOTVIRT_PUBLIC_URL (OAuth callback + webhook self-registration) is set this same
 	// pass. Not yet assigned: the Deployment renders without it and Owns(Route) re-triggers
 	// once the host lands.
+	drafts := install.DraftsPVC(dv)
 	base := []client.Object{
 		install.ServiceAccount(dv),
-		install.DraftsPVC(dv),
+		drafts,
 		install.Service(dv),
 	}
 	if exposure := r.exposure(dv); exposure != nil {
@@ -59,37 +60,54 @@ func (r *DotvirtReconciler) reconcileWorkload(ctx context.Context, dv *dotvirtv1
 		// command, not leave it inviting a needless OAuthClient forever.
 		dv.Status.SSOOAuthClient = ""
 	}
-	if err := r.applyOwned(ctx, dv, install.Deployment(dv, rc.argoNS, r.tenantKinds(ctx, dv, rc, nil))); err != nil {
+	app := r.podOwnsVolumes(install.Deployment(dv, rc.argoNS, r.tenantKinds(ctx, dv, rc, nil)))
+	if err := r.applyOwned(ctx, dv, app); err != nil {
 		return nil, applyFailed(err)
 	}
 	if r.DryRun {
 		r.dryRunSkip(dv, dotvirtv1alpha1.ConditionWorkloadReady, "the rollout check")
 		return nil, nil
 	}
-	ready, err := r.operandReady(ctx, dv)
-	if err != nil {
-		return nil, err
-	}
 	// Not a halt: the later phases do not need the pod, and a crashlooping pod
 	// must not stop the Argo wiring from converging. Available reads this
 	// condition at the end of the pass; the Deployment watch re-triggers.
-	if !ready {
-		r.setCondition(dv, dotvirtv1alpha1.ConditionWorkloadReady, metav1.ConditionFalse, "Progressing",
-			"workload applied; waiting for the dotvirt pod to become ready")
+	if app.Status.ReadyReplicas < 1 {
+		reason, msg := podWait(app, drafts)
+		r.setCondition(dv, dotvirtv1alpha1.ConditionWorkloadReady, metav1.ConditionFalse, reason, msg)
 		return nil, nil
 	}
-	r.setCondition(dv, dotvirtv1alpha1.ConditionWorkloadReady, metav1.ConditionTrue, "Ready", "dotvirt pod ready")
+	msg := "dotvirt pod ready"
+	if dv.Spec.Ingress.Host == "" && r.Platform != platform.OpenShift {
+		msg += fmt.Sprintf("; nothing outside the cluster reaches it: set spec.ingress.host, or try it with kubectl -n %s port-forward service/%s %d",
+			dv.Namespace, install.AppName, install.HTTPPort)
+	}
+	r.setCondition(dv, dotvirtv1alpha1.ConditionWorkloadReady, metav1.ConditionTrue, "Ready", msg)
 	return nil, nil
 }
 
-// operandReady reads the Deployment back; not-found is not-ready, since the
-// cache can lag the apply this same pass.
-func (r *DotvirtReconciler) operandReady(ctx context.Context, dv *dotvirtv1alpha1.Dotvirt) (bool, error) {
-	var d appsv1.Deployment
-	if err := r.Get(ctx, types.NamespacedName{Namespace: dv.Namespace, Name: install.AppName}, &d); err != nil {
-		return false, client.IgnoreNotFound(err)
+// podWait says why d has no ready pod and what to do, from the live state the
+// applies of d and its claim answered with. The operator may not read pods:
+// that grant would cover every namespace's, so the rest is a command to run.
+func podWait(d *appsv1.Deployment, claim *corev1.PersistentVolumeClaim) (reason, msg string) {
+	if claim.Status.Phase == corev1.ClaimPending && claim.Spec.StorageClassName == nil {
+		return "NoDefaultStorageClass", fmt.Sprintf(
+			"the volume claim %s waits for storage and the cluster has no default StorageClass: annotate one with storageclass.kubernetes.io/is-default-class=true", claim.Name)
 	}
-	return d.Status.ReadyReplicas >= 1, nil
+	for _, c := range d.Status.Conditions {
+		if c.Type == appsv1.DeploymentReplicaFailure && c.Status == corev1.ConditionTrue {
+			return "PodRefused", fmt.Sprintf("the cluster refuses the %s pod: %s", d.Name, c.Message)
+		}
+	}
+	return "Progressing", fmt.Sprintf("waiting for the %s pod to become ready; if it does not, see why: kubectl -n %s describe pod -l app=%s",
+		d.Name, d.Namespace, d.Name)
+}
+
+// podOwnsVolumes applies SetFSGroup where the platform assigns no group.
+func (r *DotvirtReconciler) podOwnsVolumes(d *appsv1.Deployment) *appsv1.Deployment {
+	if r.Platform != platform.OpenShift {
+		install.SetFSGroup(d)
+	}
+	return d
 }
 
 // resolveExposureType picks the exposure kind (adminobjects.ExposureType): a

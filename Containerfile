@@ -59,5 +59,6 @@ COPY --from=web /web/build /web
 COPY LICENSE.md /licenses/LICENSE.md
 ENV DOTVIRT_STATIC_DIR=/web
 EXPOSE 8080
-USER nonroot:nonroot
+# Numeric: the kubelet cannot check runAsNonRoot against a name.
+USER 65532:65532
 ENTRYPOINT ["/dotvirt"]
