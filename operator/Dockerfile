@@ -3,7 +3,7 @@
 #   docker build -f operator/Dockerfile -t quay.io/epheo/dotvirt-operator:<tag> .
 # CGO is disabled, so the manager cross-compiles for $TARGETARCH on the native build host
 # (no QEMU); buildx sets TARGETOS/TARGETARCH per target platform.
-FROM --platform=$BUILDPLATFORM golang:1.27.5@sha256:69a66737734b5ce5a8fd0d5f4a6f2cfa052d4c5771d9617947b0603680551deb AS build
+FROM --platform=$BUILDPLATFORM golang:1.27.5@sha256:3e9fdd830830e9c6005d172aefd8a14aa1fd193c9975c6cb244b7810173f6d1a AS build
 ENV GOTOOLCHAIN=auto CGO_ENABLED=0 GOFLAGS="-buildvcs=false -mod=readonly" \
     GOPROXY="https://proxy.golang.org|direct"
 WORKDIR /src/operator
