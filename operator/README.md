@@ -617,7 +617,9 @@ Settings:
 - `portailNamespace` (optional, default `portail-system`): where portail's
   controller and its proxy Role live.
 
-Publishing is off until `domain` and `gatewayClassName` are both set.
+Publishing is off until `domain` and `gatewayClassName` are both set. While only
+part of `spec.publishing` is, the `PublishingConfigured` condition is `False` and
+names what is missing.
 
 What stays with the platform:
 
@@ -933,6 +935,9 @@ rights. Or run the command yourself:
 $ oc -n <install ns> get dotvirt dotvirt -o jsonpath='{.status.ssoOAuthClient}'
 # copy-paste and run the printed `oc apply` command
 ```
+
+The field stays once the client is registered: the operator may not read
+OAuthClients, so it cannot tell. The console can, and its banner goes.
 
 Upgrading from 0.2.0 or earlier: an install that never set `spec.auth.openShiftSSO`
 turns SSO on. Until a cluster admin finishes setup, the console shows them the banner,

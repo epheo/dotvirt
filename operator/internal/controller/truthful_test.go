@@ -456,6 +456,43 @@ func TestSpecChangeRetiresStaleStatus(t *testing.T) {
 	}
 }
 
+// A spec.publishing filled in part says what it lacks and holds nothing else
+// back; completed or cleared, the verdict goes.
+func TestPublishingFilledInPartSaysWhatItLacks(t *testing.T) {
+	for name, tc := range map[string]struct {
+		spec dotvirtv1alpha1.PublishingSpec
+		want string
+	}{
+		"unset":        {},
+		"complete":     {spec: dotvirtv1alpha1.PublishingSpec{Domain: "apps.example.com", GatewayClassName: "edge"}},
+		"no class":     {dotvirtv1alpha1.PublishingSpec{Domain: "apps.example.com"}, "publishing is off: set spec.publishing.gatewayClassName"},
+		"no domain":    {dotvirtv1alpha1.PublishingSpec{GatewayClassName: "edge"}, "publishing is off: set spec.publishing.domain"},
+		"only options": {dotvirtv1alpha1.PublishingSpec{ClusterIssuer: "letsencrypt"}, "publishing is off: set spec.publishing.domain and spec.publishing.gatewayClassName"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			dv := testCR()
+			dv.Spec.Publishing = tc.spec
+			var seed DotvirtReconciler
+			seed.setCondition(dv, dotvirtv1alpha1.ConditionPublishingConfigured, metav1.ConditionFalse, "Incomplete", "an earlier verdict")
+			c := testBuilder(t).WithObjects(dv).Build()
+
+			reconcileOnce(t, newReconciler(c, depsOK), dv)
+			got := getCR(t, c, dv)
+			co := cond(got, dotvirtv1alpha1.ConditionPublishingConfigured)
+			if tc.want == "" {
+				if co != nil {
+					t.Errorf("PublishingConfigured = %+v, want none", co)
+				}
+			} else if co == nil || co.Status != metav1.ConditionFalse || co.Message != tc.want {
+				t.Errorf("PublishingConfigured = %+v, want False %q", co, tc.want)
+			}
+			if argo := cond(got, dotvirtv1alpha1.ConditionArgoReady); argo == nil {
+				t.Error("the pass stopped before the Argo phase")
+			}
+		})
+	}
+}
+
 // The status diff's base is read uncached: a cache still holding the Ready of
 // two passes ago, behind the Provisioning the last pass wrote, would make a
 // return to Ready an empty patch and leave Provisioning on the server.

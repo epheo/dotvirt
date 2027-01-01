@@ -1,10 +1,9 @@
 # Shared helpers for the release + preview orchestrators (hack/release.sh, hack/preview.sh).
 # SOURCED, not executed. Holds the parts that are byte-identical between the two flows:
 # image build/push (reusing what an earlier run of the version pushed), digest resolution +
-# pinning, the channel entry shape, and the stable-channel head extraction.
-# Each orchestrator keeps only its divergent tail (channel handling, commit-vs-restore,
-# validation, manager.yaml update). Sourcing this also cds to the repo root and pins the
-# tool versions, so the orchestrators stay thin.
+# pinning, the catalog template, and the recorded channel heads.
+# Each orchestrator keeps only its divergent tail (commit-vs-restore, validation).
+# Sourcing this also cds to the repo root and pins the tool versions.
 LIB_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "$LIB_DIR/versions.env"
 cd "$LIB_DIR/.."   # repo root — every path below is root-relative
@@ -106,10 +105,51 @@ entry() {
 	echo "        skipRange: '>=0.0.0 <$1'"
 }
 
-# current_stable_head -> the released version at the head of the stable-v0 channel (e.g. 0.0.6).
-# The catalog template is the single source for the channel graph; both preview (stable stays
-# put) and the release tag-path (PREV = what this release replaces) read the head from here.
-# stable-v0 is listed first in the template, so the first match is the released head.
-current_stable_head() { grep -m1 -oE 'dotvirt-operator\.v[0-9][^ ]*' "$TMPL" | sed 's/dotvirt-operator\.v//'; }
-# current_stable_bundle -> the stable head's pinned bundle image (preserved in the preview catalog).
-current_stable_bundle() { grep -m1 -oE "$REG/dotvirt-operator-bundle@sha256:[0-9a-f]{64}" "$TMPL"; }
+# channel_head <channel> -> the version at the head of that channel of $TMPL: stable-v0's is
+# the current release (what the next version replaces), candidate-v0's the last one cut.
+channel_head() {
+	awk -v ch="$1" '
+		$1 == "name:" { in_ch = ($2 == ch) }
+		in_ch && sub(/.*- name: dotvirt-operator\.v/, "") { print; exit }
+	' "$TMPL"
+}
+
+# stable_bundle -> the stable head's pinned bundle image. write_catalog lists it first.
+stable_bundle() { grep -m1 -oE "$REG/dotvirt-operator-bundle@sha256:[0-9a-f]{64}" "$TMPL"; }
+
+# write_catalog <version> <prev> <bundle image> -> $TMPL with <version> heading candidate-v0.
+# A release heads stable-v0 too. A prerelease leaves stable-v0 as it is: subscribers there
+# approve automatically, so an rc in it would roll onto production installs.
+write_catalog() {
+	local version="$1" prev="$2" bundle="$3" stable stable_img
+	local candidate; candidate="$(entry "$version" "$prev")"
+	if [[ "$version" == *-* ]]; then
+		stable="$(channel_head stable-v0)" stable_img="$(stable_bundle)"
+		[ -n "$stable" ] && [ -n "$stable_img" ] || { echo "no stable-v0 head in $TMPL" >&2; exit 1; }
+		stable="$(entry "$stable")"
+	else
+		stable="$candidate" stable_img="$bundle"
+	fi
+	cat >"$TMPL" <<YAML
+# File-Based Catalog source (opm basic template), written by hack/lib.sh (write_catalog): hand
+# edits are lost at the next release. make catalog renders it into catalog/dotvirt-operator/.
+schema: olm.template.basic
+entries:
+  - schema: olm.package
+    name: dotvirt-operator
+    defaultChannel: stable-v0
+  - schema: olm.channel
+    package: dotvirt-operator
+    name: stable-v0 # released versions only: the channel external consumers subscribe to
+    entries:
+$stable
+  - schema: olm.channel
+    package: dotvirt-operator
+    name: candidate-v0 # release-candidates + releases: the QA/preview channel (hetznet)
+    entries:
+$candidate
+  - schema: olm.bundle
+    image: $stable_img
+YAML
+	[ "$stable_img" = "$bundle" ] || printf '  - schema: olm.bundle\n    image: %s\n' "$bundle" >>"$TMPL"
+}

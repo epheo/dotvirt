@@ -58,10 +58,10 @@ jobs:
           go-version-file: go.mod
       - name: Resolve version + prev
         run: |
-          source hack/lib.sh   # current_stable_head + repo-root cd
+          source hack/lib.sh   # channel_head + repo-root cd
           if [ "${{ github.event_name }}" = push ]; then
             ver="${GITHUB_REF_NAME#v}"             # tag v1.2.3 -> 1.2.3
-            prev="$(current_stable_head || true)"  # what it replaces — the stable-v0 head recorded in git
+            prev="$(channel_head stable-v0)"  # what it replaces — the stable-v0 head recorded in git
           else
             ver="${{ inputs.version }}"; prev="${{ inputs.prev }}"
           fi
@@ -73,7 +73,7 @@ jobs:
           # release (hack/release.sh ran outside CI). Rebuilding would race the same
           # quay tags onto different digests — the moved-tag/pruned-digest failure
           # mode — so skip the build and let verify prove the published images instead.
-          if [ "${{ github.event_name }}" = push ] && [ "$(current_stable_head)" = "$ver" ]; then
+          if [ "${{ github.event_name }}" = push ] && [ "$(channel_head candidate-v0)" = "$ver" ]; then
             echo "::warning::v$ver is already digest-pinned at this commit, so CI skips the build and does NOT sign its images: a locally cut release ships unsigned (CONTRIBUTING.md)"
             echo "REL_SKIP=true" >> "$GITHUB_ENV"
           fi

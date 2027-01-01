@@ -50,6 +50,10 @@ jobs:
           if [ -n "${{ inputs.catalog-image }}" ]; then
             sed -i 's#^  image: .*#  image: ${{ inputs.catalog-image }}#' operator/install/catalogsource.yaml
           fi
+          # A release candidate is served by candidate-v0 only.
+          case "${{ inputs.expected-csv }}" in
+            *.v*-*) sed -i 's/^  channel: stable-v0$/  channel: candidate-v0/' operator/install/subscription.yaml ;;
+          esac
           kubectl apply -f operator/install/namespace.yaml -f operator/install/catalogsource.yaml
           kubectl apply -f operator/install/operatorgroup.yaml -f operator/install/subscription.yaml
       - name: Assert the subscription resolves and the CSV reaches Succeeded

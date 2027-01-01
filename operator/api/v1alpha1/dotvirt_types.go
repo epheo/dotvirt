@@ -56,6 +56,11 @@ const (
 	// operator provisioned, because no override names it and the operator's own
 	// namespace holds no Dotvirt. The message suggests naming it explicitly.
 	ConditionInstallNamespaceAdopted = "InstallNamespaceAdopted"
+	// ConditionPublishingConfigured is False while spec.publishing is filled in
+	// part, which leaves publishing off; absent otherwise. It never gates
+	// Available. A condition, not a schema rule: OLM refuses an upgrade whose
+	// schema an existing Dotvirt fails.
+	ConditionPublishingConfigured = "PublishingConfigured"
 	// ConditionAvailable is the roll-up: the full install is reconciled and serving.
 	ConditionAvailable = "Available"
 )
@@ -454,6 +459,9 @@ type PublishingSpec struct {
 	PortailNamespace string `json:"portailNamespace,omitempty"`
 }
 
+// On reports whether publishing has the two fields it needs.
+func (p PublishingSpec) On() bool { return p.Domain != "" && p.GatewayClassName != "" }
+
 // DotvirtSpec is the desired dotvirt install.
 type DotvirtSpec struct {
 	// Image is the dotvirt app image to deploy.
@@ -547,7 +555,8 @@ type DotvirtStatus struct {
 	ConsoleURL string `json:"consoleURL,omitempty"`
 	// SSOOAuthClient is a ready-to-apply command that registers the cluster-scoped
 	// OAuthClient SSO needs, with the redirect URI filled from the assigned console host.
-	// Set only while auth.openShiftSSO is on; run it once to finish SSO.
+	// Set while auth.openShiftSSO is on; run it once to finish SSO. It stays once
+	// run: the operator may not read OAuthClients.
 	SSOOAuthClient string `json:"ssoOAuthClient,omitempty"`
 	// AdminObjects are objects the install needs but the operator may not
 	// create, each with its purpose and state: a cluster admin installs them

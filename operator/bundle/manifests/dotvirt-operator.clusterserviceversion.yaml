@@ -120,10 +120,6 @@ spec:
             path: forgeURL
             x-descriptors:
               - urn:alm:descriptor:org.w3:link
-          - displayName: SSO OAuthClient (apply to finish SSO)
-            path: ssoOAuthClient
-            x-descriptors:
-              - urn:alm:descriptor:com.tectonic.ui:text
           - displayName: Forge Admin (reveal bootstrap password)
             path: forgeAdminHint
             x-descriptors:
@@ -186,7 +182,7 @@ spec:
       (`metrics.tenancyURL` and `metrics.ca` for one outside OpenShift monitoring)
 
     Status reports the rest: `consoleURL`, `forgeURL`, `forgeAdminHint` (the
-    command that reveals the managed forge's admin password), `ssoOAuthClient`,
+    command that reveals the managed forge's admin password),
     `adminObjects` (what a cluster admin installs from the console, such as
     the admission policies bounding the operator's own account), and one
     condition per install step, so
