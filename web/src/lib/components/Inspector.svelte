@@ -146,7 +146,9 @@
 		GitOps
 	</div>
 	<div class="flex items-center gap-2 px-3 py-1.5">
-		<GitOpsStepper stage={vm.sync === 'Synced' ? 'synced' : 'merged'} compact />
+		{#if vm.sourceFile}
+			<GitOpsStepper stage={vm.sync === 'Synced' ? 'synced' : 'merged'} compact />
+		{/if}
 		<SyncBadge sync={vm.sync} error={vm.syncError} compact />
 		{#if stagedItem}
 			<StagedBadge

@@ -106,7 +106,7 @@ const TENANT_KINDS = new Set([
 export const platformTier = (n: Network): boolean =>
 	n.scope !== 'shared' && !TENANT_KINDS.has(n.backing);
 export function canAdoptPolicy(p: Policy): boolean {
-	if (p.sourceFile) return false;
+	if (p.sourceFile || p.adoptBlock) return false;
 	if (p.namespace && !inventory.repoNamespaces.includes(p.namespace)) return false;
 	return objectAdoptGate(policyRef(p)).ok;
 }

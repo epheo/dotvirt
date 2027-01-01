@@ -84,7 +84,7 @@
 		gitOnly?: boolean;
 		link?: { label: string; href: string };
 	};
-	const rows = $derived.by((): Row[] => [
+	const fields = $derived.by((): Row[] => [
 		{
 			key: 'cpu',
 			label: 'vCPU',
@@ -168,6 +168,13 @@
 			link: vm.sourceFile ? { label: 'History', href: '?tab=changes' } : undefined,
 		},
 	]);
+	// What the inventory holds of a VM git does not declare is its live state
+	// or a default: git's column says none of it.
+	const rows = $derived(
+		vm.sourceFile
+			? fields
+			: fields.map((r) => (r.gitOnly ? r : { ...r, git: '-', inline: undefined })),
+	);
 
 	const owns = (r: Row, c: Change) => r.fields.some((f) => c.field === f || c.field.startsWith(f));
 	const show = (c: Change) =>

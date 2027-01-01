@@ -18,15 +18,13 @@
 	// pre-targets, as the tree's "New VM here" does.
 	const scopeNamespaces = $derived.by(() => {
 		const sc = scopeFromPath(page.url.pathname);
-		if (sc.kind === 'project' || sc.kind === 'namespace') {
-			const p = inventory.projects.find((proj) => proj.name === sc.project);
-			if (!p?.repo) return null;
-			return sc.kind === 'namespace' ? [sc.namespace] : p.namespaces.map((n) => n.namespace);
-		}
-		return null;
+		if (!('project' in sc)) return null;
+		const p = inventory.projects.find((proj) => proj.name === sc.project);
+		if (!p?.repo) return null;
+		return 'namespace' in sc ? [sc.namespace] : p.namespaces.map((n) => n.namespace);
 	});
-	// The namespace in view: a namespace scope, a VM page, or a project's
-	// first namespace. Empty leaves the sheet to its own first choice.
+	// The namespace in view: a namespace scope, a page inside one, or a
+	// project's first namespace. Empty leaves the sheet to its own first choice.
 	const scopeNamespace = $derived.by(() => {
 		const parts = page.url.pathname.split('/').slice(1).map(decodeURIComponent);
 		if (parts[0] === 'vm' && parts.length >= 2) return parts[1];

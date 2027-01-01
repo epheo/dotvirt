@@ -36,7 +36,9 @@ func rowsFrom(planes [6]*plane) []model.Policy {
 	out := []model.Policy{}
 	for _, pl := range planes {
 		for _, p := range pl.all {
-			out = append(out, p.view)
+			row := p.view
+			row.AdoptBlock = p.hold
+			out = append(out, row)
 		}
 	}
 	// One deterministic order for every consumer: tier (kind), then ANP

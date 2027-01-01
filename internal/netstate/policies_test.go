@@ -1,6 +1,7 @@
 package netstate
 
 import (
+	"maps"
 	"testing"
 
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
@@ -142,5 +143,40 @@ func TestPoliciesDefaultDeny(t *testing.T) {
 	got := s.Policies()
 	if len(got) != 1 || got[0].Target != "all pods" || len(got[0].Rules) != 0 {
 		t.Errorf("default-deny wrong: %+v", got)
+	}
+}
+
+// A policy another object derives says so where policies are listed, and only
+// there: the effective answer also reaches callers who may not read it.
+func TestPoliciesSayWhatHoldsThemOutOfGit(t *testing.T) {
+	s := New(nil, nil)
+	netpol := func(name string, meta map[string]any) {
+		meta["name"], meta["namespace"] = name, "team-a"
+		add(t, s.netpol, map[string]any{
+			"apiVersion": "networking.k8s.io/v1", "kind": "NetworkPolicy",
+			"metadata": meta,
+			"spec":     map[string]any{"podSelector": map[string]any{}},
+		})
+	}
+	netpol("brave", map[string]any{"ownerReferences": []any{map[string]any{
+		"apiVersion": "vdi.desku.be/v1alpha1", "kind": "VdiInstance", "name": "brave", "uid": "u1", "controller": true,
+	}}})
+	netpol("mine", map[string]any{})
+
+	got := map[string]string{}
+	for _, p := range s.Policies() {
+		got[p.Name] = p.AdoptBlock
+	}
+	if want := map[string]string{"brave": "VdiInstance brave manages it", "mine": ""}; !maps.Equal(got, want) {
+		t.Errorf("adopt blocks = %v, want %v", got, want)
+	}
+	eff := s.Effective("team-a", nil, nil, true, true, "")
+	if len(eff.EastWest) != 2 {
+		t.Fatalf("effective = %+v, want both policies", eff.EastWest)
+	}
+	for _, b := range eff.EastWest {
+		if b.Policy.AdoptBlock != "" {
+			t.Errorf("effective tells what owns %s: %q", b.Policy.Name, b.Policy.AdoptBlock)
+		}
 	}
 }

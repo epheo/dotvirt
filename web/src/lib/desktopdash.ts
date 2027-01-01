@@ -448,7 +448,10 @@ export function healthLines(d: Desktop): HealthLine[] {
 		out.push({ tone: 'ok', text: busy(d) ? 'Ready and streaming.' : 'Ready.' });
 	else if (ready?.status === 'False') {
 		const f = failure(cs) ?? ready;
-		out.push({ tone: 'danger', text: `Not ready: ${why(f, d.class)}.` });
+		// A stopped desktop has no pod because it is stopped.
+		if (d.phase === 'Stopped' && f.reason === 'NoPod')
+			out.push({ tone: 'neutral', text: 'Stopped: it runs no pod.' });
+		else out.push({ tone: 'danger', text: `Not ready: ${why(f, d.class)}.` });
 	} else if (ready) out.push({ tone: 'neutral', text: 'DeskuBe cannot tell whether it is ready.' });
 	const update = isTrue(cs, 'UpdatePending');
 	if (update)

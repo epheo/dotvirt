@@ -38,6 +38,9 @@ type policy struct {
 	fixed   []model.PolicyRuleView // rows not drawn from rules: an EgressIP pool, a route's next hops
 	// NetworkPolicy only: the directions a definite selection default-denies.
 	denyIngress, denyEgress bool
+	// hold is why it cannot be adopted. Only Policies tells it: view also
+	// feeds answers to callers who may not read the object.
+	hold string
 }
 
 func (p *policy) rules(dir string) []rule {
