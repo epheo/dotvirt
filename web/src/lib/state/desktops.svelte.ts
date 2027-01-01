@@ -4,8 +4,8 @@ import { projectOf, rights } from '#lib/desktops.js';
 import { friendlyError } from '#lib/format.js';
 import { inventory } from './inventory.svelte';
 
-// Pulled while the Desktops tree shows and when the frame's watermark moves,
-// never polled.
+// Pulled while the Desktops tree or a project's adopt banner shows and when
+// the frame's watermark moves, never polled.
 class DesktopsStore {
 	value = $state.raw<Desktops | null>(null);
 	error = $state('');

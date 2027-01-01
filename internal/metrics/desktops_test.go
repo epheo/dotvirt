@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -42,7 +43,7 @@ func vectorServer(t *testing.T, results map[string]string) (*httptest.Server, fu
 // A worker's room is what its live pods request against what it offers,
 // GPUs among them by kube-state-metrics' name.
 func TestCapacityCountsRequestsAndExtendedResources(t *testing.T) {
-	srv, _ := vectorServer(t, map[string]string{
+	srv, asked := vectorServer(t, map[string]string{
 		`kube_node_status_allocatable{resource="cpu"}`:    `[{"metric":{"node":"w1"},"value":[100,"16"]}]`,
 		`kube_node_status_allocatable{resource="memory"}`: `[{"metric":{"node":"w1"},"value":[100,"1000"]}]`,
 		`kube_node_role`: `[{"metric":{"node":"w1"},"value":[100,"1"]}]`,
@@ -58,6 +59,14 @@ func TestCapacityCountsRequestsAndExtendedResources(t *testing.T) {
 	w1 := cap.Nodes[0]
 	if w1.CPURequested != 6.5 || w1.MemRequested != 400 || w1.Extended["nvidia_com_gpu"].Allocatable != 12 || w1.Extended["nvidia_com_gpu"].Requested != 9 || len(w1.Extended) != 1 {
 		t.Fatalf("w1 = %+v", w1)
+	}
+	for _, match := range []string{`resource="cpu"`, `resource="memory"`, extendedResource} {
+		if !slices.ContainsFunc(asked(), func(q string) bool {
+			return strings.Contains(q, `or kube_pod_init_container_resource_requests{`+match+`}`) &&
+				strings.Contains(q, `kube_pod_init_container_info{restart_policy="Always"}`)
+		}) {
+			t.Errorf("no query counts the sidecars' %s", match)
+		}
 	}
 }
 

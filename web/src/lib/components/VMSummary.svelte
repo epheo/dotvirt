@@ -106,6 +106,36 @@
 	});
 </script>
 
+{#if !vm.sourceFile}
+	<Note tone="warn" border class="mb-4">
+		<div class="flex items-center gap-2 text-sm font-medium text-warn-ink">
+			<StatusDot tone="warn" size="xs" />
+			Not in git — this VM exists only in the cluster
+		</div>
+		<p class="mt-1 text-xs text-warn-ink">
+			{#if vm.adoptBlock}
+				Settings cannot be edited here, and it cannot be adopted: {vm.adoptBlock}.
+			{:else}
+				A VM created by Clone or outside {branding.name} has no manifest in git yet, so settings edits
+				and ArgoCD sync do not apply. Adopting stages its live manifest into
+				<strong>Changes</strong>, to propose as a PR.
+			{/if}
+		</p>
+		{#if onadopt && !vm.adoptBlock}
+			<div class="mt-2">
+				<button
+					onclick={onadopt}
+					disabled={reconciling}
+					title="Stage this VM's live manifest into a PR so git starts tracking it"
+					class="rounded border border-warn/70 bg-panel px-2.5 py-1 text-xs font-medium text-warn-ink hover:bg-warn-soft disabled:opacity-50"
+				>
+					Adopt into git
+				</button>
+			</div>
+		{/if}
+	</Note>
+{/if}
+
 <!-- Two columns: the configuration (git, live and staged per field) and the
      cards that carry a next action on the left; the guest, its placement and
      the console preview on the right. -->
@@ -125,11 +155,13 @@
 						</Button>
 					{/if}
 				{/snippet}
-				<div class="px-card pt-2 pb-1">
-					<GitOpsStepper
-						stage={stagedItem ? 'staged' : vm.sync === 'Synced' ? 'synced' : 'merged'}
-					/>
-				</div>
+				{#if stagedItem || vm.sourceFile}
+					<div class="px-card pt-2 pb-1">
+						<GitOpsStepper
+							stage={stagedItem ? 'staged' : vm.sync === 'Synced' ? 'synced' : 'merged'}
+						/>
+					</div>
+				{/if}
 				<dl class="divide-y divide-line-soft text-[13px]">
 					<Row label="Source" value={vm.sourceFile} mono />
 					<Row label="Sync"><SyncBadge sync={vm.sync} error={vm.syncError} /></Row>
@@ -251,39 +283,6 @@
 		{/if}
 	</div>
 </div>
-
-{#if !vm.sourceFile}
-	<!-- Cluster-only VM (e.g. a fresh clone target): no manifest on the
-	     base branch, so config stays read-only until adopted. The adopt
-	     stages a CREATE of the running-branch manifest into the PR flow. -->
-	<Note tone="warn" border class="mt-4">
-		<div class="flex items-center gap-2 text-sm font-medium text-warn-ink">
-			<StatusDot tone="warn" size="xs" />
-			Not in git — this VM exists only in the cluster
-		</div>
-		<p class="mt-1 text-xs text-warn-ink">
-			{#if vm.adoptBlock}
-				Settings cannot be edited here, and it cannot be adopted: {vm.adoptBlock}.
-			{:else}
-				A VM created by Clone or outside {branding.name} has no manifest in git yet, so settings edits
-				and ArgoCD sync do not apply. Adopting stages its live manifest into
-				<strong>Changes</strong>, to propose as a PR.
-			{/if}
-		</p>
-		{#if onadopt && !vm.adoptBlock}
-			<div class="mt-2">
-				<button
-					onclick={onadopt}
-					disabled={reconciling}
-					title="Stage this VM's live manifest into a PR so git starts tracking it"
-					class="rounded border border-warn/70 bg-panel px-2.5 py-1 text-xs font-medium text-warn-ink hover:bg-warn-soft disabled:opacity-50"
-				>
-					Adopt into git
-				</button>
-			</div>
-		{/if}
-	</Note>
-{/if}
 
 {#if driftChanges && driftChanges.length > 0}
 	<div class="mt-4 rounded border border-warn-soft bg-warn-soft/60">

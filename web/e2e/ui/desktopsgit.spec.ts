@@ -129,3 +129,33 @@ test('an install that applies no desktop as its project yet says what unblocks a
 	await expect(card).not.toContainText('You may not');
 	await expect(card.getByRole('button', { name: 'Adopt into git' })).toHaveCount(0);
 });
+
+test("a project's banner counts its desktops, never the policies DeskuBe makes for them", async ({
+	page,
+}) => {
+	await setScenario(page, 'desktopsgit');
+	await page.route('**/api/policies', (r) =>
+		r.fulfill({
+			json: {
+				policies: [
+					{
+						name: 'ops-desk',
+						kind: 'dfw',
+						namespace: 'db-prod',
+						backing: 'NetworkPolicy',
+						adoptBlock: 'VdiInstance ops-desk manages it',
+					},
+					{ name: 'loose', kind: 'dfw', namespace: 'batch-prod', backing: 'NetworkPolicy' },
+				],
+			},
+		}),
+	);
+	await login(page);
+	await page.goto('/compute/team-db');
+	const main = page.locator('main');
+	await expect(main.getByText('1 object runs')).toBeVisible();
+
+	await page.goto('/networking?tab=firewall');
+	await expect(main.getByText('Not in git: VdiInstance ops-desk manages it')).toBeVisible();
+	await expect(main.getByRole('button', { name: 'Adopt into git' })).toHaveCount(1);
+});

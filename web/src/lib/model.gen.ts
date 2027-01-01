@@ -2431,6 +2431,11 @@ export interface Policy {
    */
   sourceFile?: string;
   /**
+   * AdoptBlock is why a policy git does not declare cannot be adopted: the
+   * object that derives it, or its deletion. Empty when nothing holds it.
+   */
+  adoptBlock?: string;
+  /**
    * Withheld: the caller may not read this cluster-scoped policy, so Name is
    * a neutral label, distinct within the response, and names no object.
    */

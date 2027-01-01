@@ -296,7 +296,7 @@ func (s *Server) handleObjectAdopt(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if len(picked) != 1 {
-		fail(w, fmt.Errorf("%w: %s/%s is not running", model.ErrNotFound, ns, name))
+		fail(w, fmt.Errorf("%w: %s/%s is not running, or something else manages it", model.ErrNotFound, ns, name))
 		return
 	}
 	result, err := s.draft.AdoptObject(sc.id, sc.proj, picked[0])

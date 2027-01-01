@@ -16,10 +16,14 @@ import (
 const extendedResource = `resource!~"cpu|memory|pods|ephemeral_storage|storage|hugepages_.*|attachable_volumes_.*"`
 
 // podRequests sums what the running and pending pods request of the
-// resources match selects, by the labels of by. kube-state-metrics keeps a
-// finished pod's requests: the phase join drops them, as the scheduler does.
+// resources match selects, by the labels of by. A sidecar is an init
+// container that keeps running, so the scheduler counts its request beside
+// the containers'; a plain init container's is given back. kube-state-metrics
+// keeps a finished pod's requests: the phase join drops them, as the
+// scheduler does.
 func podRequests(match, by string) string {
-	return fmt.Sprintf(`sum by(%s)(kube_pod_container_resource_requests{%s} * on(namespace,pod) group_left() max by(namespace,pod)(kube_pod_status_phase{phase=~"Pending|Running"} == 1))`, by, match)
+	const sidecars = `max by(namespace,pod,container)(kube_pod_init_container_info{restart_policy="Always"})`
+	return fmt.Sprintf(`sum by(%s)((kube_pod_container_resource_requests{%s} or kube_pod_init_container_resource_requests{%s} * on(namespace,pod,container) group_left() %s) * on(namespace,pod) group_left() max by(namespace,pod)(kube_pod_status_phase{phase=~"Pending|Running"} == 1))`, by, match, match, sidecars)
 }
 
 // hostExtended is node's extended resources: what it offers, and what its

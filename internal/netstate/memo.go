@@ -8,6 +8,7 @@ import (
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/client-go/tools/cache"
 
+	"github.com/epheo/dotvirt/internal/cluster"
 	"github.com/epheo/dotvirt/internal/reflect"
 )
 
@@ -95,6 +96,7 @@ func (p *policyStore) plane() *plane {
 			pol := prev.pol
 			if !ok || !prev.holds(u) {
 				pol = p.dec(u)
+				pol.hold = cluster.AdoptHoldOf(u).Why(nil)
 			}
 			at := decodedAt{rv: u.GetResourceVersion(), pol: pol}
 			if at.rv == "" {

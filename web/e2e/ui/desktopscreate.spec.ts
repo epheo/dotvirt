@@ -205,6 +205,12 @@ test('New in Desktops opens on a pool, and on a class from the classes', async (
 	).toBeVisible();
 	await page.keyboard.press('Escape');
 
+	// It opens on the namespace of the page, not the first there is.
+	await page.goto('/desktops/team-batch/batch-prod/pool/render');
+	await create.click();
+	await expect(sheet(page).getByLabel('Project and namespace')).toContainText('batch-prod');
+	await page.keyboard.press('Escape');
+
 	await page.goto('/desktops?tab=classes');
 	await create.click();
 	await expect(sheet(page).getByRole('heading', { name: 'New desktop class' })).toBeVisible();

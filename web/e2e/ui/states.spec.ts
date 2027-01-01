@@ -63,6 +63,26 @@ test('untracked VM in a healthy project offers adoption where the user is', asyn
 	await expect(main.locator('tbody tr', { hasText: 'legacy-1' })).toContainText('Not in git');
 });
 
+test('a VM git does not declare leads with its adoption and claims nothing of git', async ({
+	page,
+}) => {
+	await page.goto('/vm/db-prod/legacy-1');
+	const main = page.locator('main');
+	const adopt = main.getByRole('button', { name: 'Adopt into git' });
+	const table = main.getByRole('table').filter({ hasText: 'In git (main)' });
+	const top = async (l: typeof adopt) => (await l.boundingBox())!.y;
+	await expect(adopt).toBeVisible();
+	await expect(table).toBeVisible();
+	expect(await top(adopt)).toBeLessThan(await top(table));
+	const row = (label: string) => table.getByRole('row').filter({ hasText: label });
+	await expect(row('vCPU').getByRole('cell')).toHaveText(['vCPU', '-', '2', '']);
+	await expect(row('Source file')).toContainText('Not in git');
+	await expect(main.getByText('Merged', { exact: true })).toHaveCount(0);
+
+	await page.goto('/vm/db-prod/db-1');
+	await expect(main.getByText('Merged', { exact: true })).toBeVisible();
+});
+
 test('prune risk needs an explicit yes before the PR opens', async ({ page }) => {
 	const tray = await openTray(page);
 	await expect(tray.getByText(/also deletes 2 objects/)).toBeVisible();

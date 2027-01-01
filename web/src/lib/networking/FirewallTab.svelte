@@ -138,7 +138,9 @@
 						Adopt into git
 					</button>
 				{:else}
-					<span class="text-ink-faint">Not in git</span>
+					<span class="text-ink-faint">
+						Not in git{p.adoptBlock ? `: ${p.adoptBlock}` : ''}
+					</span>
 				{/if}
 			</span>
 		</div>

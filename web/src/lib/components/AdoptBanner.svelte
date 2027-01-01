@@ -1,10 +1,14 @@
 <script lang="ts">
+	import { untrack } from 'svelte';
 	import { GitPullRequest } from '@lucide/svelte';
 	import { adoptNamespaces } from '#lib/actions.js';
+	import { desktopGitGate } from '#lib/gates.js';
 	import { adoptable } from '#lib/gitops.js';
+	import { canAdoptNetwork, canAdoptPolicy } from '#lib/objects.js';
 	import { action } from '#lib/resource.svelte.js';
+	import { desktops } from '#lib/state/desktops.svelte.js';
 	import { inventory } from '#lib/state/inventory.svelte.js';
-	import { vmsOff } from '#lib/state/modules.svelte.js';
+	import { desktopsOn, vmsOff } from '#lib/state/modules.svelte.js';
 	import { ui } from '#lib/state/ui.svelte.js';
 	import Banner from './Banner.svelte';
 	import Button from './Button.svelte';
@@ -18,49 +22,47 @@
 
 	const p = $derived(inventory.projects.find((x) => x.name === project));
 	const healthy = $derived(!!p?.repo && !p?.error && !p?.gitOps?.syncError);
-	// Only namespaces the caller may stage into: adopting anywhere else 403s.
 	const scoped = $derived(
 		(namespace ? [namespace] : (p?.namespaces.map((n) => n.namespace) ?? [])).filter((ns) =>
-			inventory.canAuthorVMs(ns),
+			inventory.canAuthor(ns),
 		),
 	);
-	// Untracked VMs, project networks and rules in the scope; the capture itself
-	// sweeps the whole namespace (disks too), so the copy says so.
-	const untrackedVMs = $derived.by(() => {
-		const want = new Set(scoped);
-		return inventory.allVMs.filter((v) => want.has(v.namespace) && adoptable(v));
+	// The layout pulls desktops only under their own section.
+	const pulls = $derived(healthy && desktopsOn());
+	$effect(() => {
+		void inventory.desktopsVersion;
+		if (pulls) untrack(() => desktops.pull());
 	});
-	const untrackedObjects = $derived.by(() => {
+
+	// The namespace of each object the capture would take; it sweeps disks too,
+	// so the copy says so.
+	const untrackedIn = $derived.by(() => {
 		const want = new Set(scoped);
-		return (
-			inventory.networks.filter(
-				(n) => n.scope === 'project' && want.has(n.namespace ?? '') && !n.sourceFile,
-			).length +
-			inventory.policies.filter((p) => !!p.namespace && want.has(p.namespace) && !p.sourceFile)
-				.length
-		);
+		// Before any gate: each first ask of one reads that namespace's rights.
+		const here = <T extends { namespace?: string }>(all: readonly T[] | undefined) =>
+			(all ?? []).filter((o) => want.has(o.namespace ?? ''));
+		const made = pulls ? desktops.value : null;
+		const makes = (resource: string, o: { namespace: string; sourceFile?: string }) =>
+			!o.sourceFile && desktopGitGate({ resource, namespace: o.namespace }).ok;
+		return [
+			...here(inventory.allVMs).filter((v) => adoptable(v) && inventory.canAuthorVMs(v.namespace)),
+			...here(inventory.networks).filter((n) => n.scope === 'project' && canAdoptNetwork(n)),
+			...here(inventory.policies).filter(canAdoptPolicy),
+			...here(made?.pools).filter((d) => makes('desktoppool', d)),
+			...here(made?.desktops).filter((d) => !d.pooled && makes('desktop', d)),
+		].map((o) => o.namespace ?? '');
 	});
-	const untracked = $derived(untrackedVMs.length + untrackedObjects);
+	const untracked = $derived(untrackedIn.length);
 	const kinds = $derived(
-		vmsOff() ? 'networks, policies, volumes' : 'VMs, networks, policies, disks',
+		`${vmsOff() ? 'networks, policies, volumes' : 'VMs, networks, policies, disks'}${desktopsOn() ? ', desktops' : ''}`,
 	);
 	// One string, so the sentence never wraps in the markup: locators match it whole.
 	const copy = $derived(
 		`in this ${namespace ? 'namespace' : 'project'} but ${untracked === 1 ? 'is' : 'are'} not described in git, so GitOps does not manage ${untracked === 1 ? 'it' : 'them'}. Adopting captures the live manifests of everything untracked here (${kinds}) into one pull request; nothing changes until it merges.`,
 	);
-	const adoptNS = $derived.by(() => {
-		const want = new Set(scoped);
-		const nss = new Set(untrackedVMs.map((v) => v.namespace));
-		for (const n of inventory.networks)
-			if (n.scope === 'project' && !n.sourceFile && want.has(n.namespace ?? ''))
-				nss.add(n.namespace!);
-		for (const p of inventory.policies)
-			if (p.namespace && !p.sourceFile && want.has(p.namespace)) nss.add(p.namespace);
-		return nss;
-	});
 
 	const op = action({ toast: ui.toastError });
-	const adopt = () => op.run(() => adoptNamespaces(adoptNS));
+	const adopt = () => op.run(() => adoptNamespaces(new Set(untrackedIn)));
 </script>
 
 {#if healthy && untracked > 0}

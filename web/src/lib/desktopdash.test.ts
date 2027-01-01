@@ -286,6 +286,24 @@ describe('words', () => {
 		]);
 	});
 
+	it('says a stopped desktop is stopped, and keeps what would fail its start', () => {
+		const noPod = { type: 'PodReady', status: 'False', reason: 'NoPod' };
+		const summed = { type: 'Ready', status: 'False', reason: 'Aggregate' };
+		const first = (over: Partial<Desktop>) => healthLines(desktop('a', over))[0];
+		expect(first({ phase: 'Stopped', conditions: [noPod, summed] })).toEqual({
+			tone: 'neutral',
+			text: 'Stopped: it runs no pod.',
+		});
+		expect(first({ phase: 'Failed', conditions: [noPod, summed] }).tone).toBe('danger');
+		expect(
+			first({
+				phase: 'Stopped',
+				class: 'gone',
+				conditions: [noPod, { ...summed, reason: 'ClassNotFound' }],
+			}),
+		).toEqual({ tone: 'danger', text: 'Not ready: class gone does not exist.' });
+	});
+
 	it("says a desktop's size as its desktop container sets it, never the bridge's", () => {
 		const GiB = 2 ** 30;
 		const pod = (requests: DesktopSize, limits: DesktopSize): DesktopPod => ({
